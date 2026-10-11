@@ -397,6 +397,9 @@ export function evaluateOwnedResourceBounds(snapshot, baseline = null) {
           check(Number.isSafeInteger(sample?.[group]?.[key]) && sample[group][key] >= value, `${kind.toUpperCase()}_COUNTERS_CHANGED`);
         }
       }
+      const previousPeak = previous?.usage?.pidsPeak;
+      check(previousPeak?.status !== "observed" || (sample?.usage?.pidsPeak?.status === "observed"
+        && sample.usage.pidsPeak.value >= previousPeak.value), `${kind.toUpperCase()}_PID_PEAK_CHANGED`);
     }
   }
   if (snapshot?.job?.identity?.bootIdStatus === "observed" && snapshot?.service?.identity?.bootIdStatus === "observed") {

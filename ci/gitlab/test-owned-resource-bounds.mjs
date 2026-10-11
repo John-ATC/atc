@@ -224,6 +224,8 @@ try {
   ]) rejection({ job: (value, state) => state.phase === "final" ? change(value) : value }, "final");
   rejection({ service: value => value.replace("parentState=absent\n", parentRaw()) });
   rejection({ service: value => value.replace("pids.current=20", "pids.current=513").replace("pids.peak=25", "pids.peak=514") });
+  for (const kind of ["job", "service"]) for (const peak of ["24", "unavailable"])
+    rejection({ [kind]: (value, state) => state.phase === "final" ? value.replace("pids.peak=25", "pids.peak=" + peak) : value }, "final");
   const parentCounterReset = structuredClone(test.resource.evidence.baseline);
   parentCounterReset.job.servicePidParent.events.max = 1;
   assert.ok(evaluateOwnedResourceBounds(test.resource.evidence.final, parentCounterReset).errors.includes("SERVICE_PID_ANCESTOR_COUNTERS_CHANGED")); cases++;
@@ -528,6 +530,7 @@ try {
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
+      ["ignore-live-pid-peak-reset", 'check(previousPeak?.status !== "observed" || (sample?.usage?.pidsPeak?.status === "observed"\n        && sample.usage.pidsPeak.value >= previousPeak.value), `${kind.toUpperCase()}_PID_PEAK_CHANGED`);', 'check(true, `${kind.toUpperCase()}_PID_PEAK_CHANGED`);'],
       ["reject-proven-inherited-max", 'inheritedPids && (sample?.limits?.pids?.status === "unbounded"\n      || (sample?.limits?.pids?.status === "observed" && Number.isSafeInteger(sample.limits.pids.value)\n      && sample.limits.pids.value > 0 && sample.limits.pids.value <= policy.pids))', 'sample?.limits?.pids?.status === "observed" && Number.isSafeInteger(sample.limits.pids.value) && sample.limits.pids.value > 0 && sample.limits.pids.value <= policy.pids'],
       ["skip-actual-ancestor-read", 'for name in pids.max pids.current pids.peak pids.events cgroup.events cgroup.stat; do', 'for name in pids.current pids.peak pids.events cgroup.events cgroup.stat; do'],
       ["accept-symlink-parent", '[ -d /run ] && [ ! -L /run ] && [ -d "$parent" ] && [ ! -L "$parent" ]', '[ -d /run ] && [ -d "$parent" ]'],
@@ -566,5 +569,5 @@ try {
       assert.match(result.stderr, /AssertionError/);
     }
   }
-  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 22 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 23 production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }
