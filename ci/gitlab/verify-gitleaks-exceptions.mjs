@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = path.dirname(realpathSync(fileURLToPath(import.meta.url)));
 const root = path.resolve(here, "../..");
 execFileSync("bash", [path.join(here, "assert-git-metadata.sh")], { stdio: "inherit" });
 const manifest = JSON.parse(readFileSync(path.join(here, "gitleaks-history-exceptions.json"), "utf8"));

@@ -1,8 +1,9 @@
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { bindingKeys, images, makeEnvironment } from "./owned-isolation-config.mjs";
 import { checkedSource, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
@@ -12,7 +13,7 @@ import { atomicEvidence, createRuntimeEvidence, observeOwnedContainers } from ".
 import { initializeIsolationChecks } from "./isolation-checks.mjs";
 import { createOwnedResourceBounds } from "./owned-resource-bounds.mjs";
 
-const root = path.resolve(import.meta.dirname, "../..");
+const root = path.resolve(path.dirname(realpathSync(fileURLToPath(import.meta.url))), "../..");
 const evidence = createRuntimeEvidence(root, "owned-isolation");
 evidence.begin("preflight");
 const resources = { containers: [], children: [], servers: [], network: false, volume: false };

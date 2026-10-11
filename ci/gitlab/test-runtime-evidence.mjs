@@ -317,6 +317,52 @@ process.exit(status==='failed'?19:0);
     assert.throws(() => invoke(realpathSync(filename), modes[0], false, true), /Every CLI identity/, "Removing the main-entry guard must fail the inert-import assertion."); controls++;
     writeFileSync(filename, production);
   }
+  for (const name of ["isolation-step.mjs", "owned-isolation.mjs", "verify-gitleaks-exceptions.mjs", "owned-isolation-lifecycle.mjs", "owned-isolation-gateway.mjs", "owned-resource-bounds.mjs"])
+    copyFileSync(path.join(root, "ci/gitlab", name), path.join(entry, name));
+  const preparationChild = path.join(fixture, "preparation-child");
+  const artifactNames = ["isolation-preparation.json", "isolation-families.json", "owned-isolation-diagnostic.json", "owned-isolation.json"];
+  const misplacedRoot = path.resolve(preservedAlias, "../..");
+  for (const name of ["isolation-step.mjs", "owned-isolation.mjs", "verify-gitleaks-exceptions.mjs"]) {
+    const filename = path.join(entry, name), production = readFileSync(filename, "utf8");
+    const sibling = path.join(entry, `root-alias-${name}`), external = path.join(fixture, `root-alias-${name}`);
+    symlinkSync(filename, sibling); symlinkSync(filename, external);
+    const invoke = (executable, mode, outcome = 0) => {
+      for (const directory of [fixture, misplacedRoot]) for (const artifact of artifactNames)
+        rmSync(path.join(directory, "ci-receipts", artifact), { force: true });
+      rmSync(rootProbe, { force: true }); rmSync(preparationChild, { force: true });
+      const args = name === "isolation-step.mjs" ? [outcome === "invalid" ? "unsupported" : "reset-main", process.execPath, "-e",
+        `require('node:fs').writeFileSync(process.env.PREPARATION_CHILD, 'executed');process.exit(${outcome === "invalid" ? 0 : outcome});`] : [];
+      const result = spawnSync(process.execPath, [...mode.flags, executable, ...args], { cwd: fixture, encoding: "utf8", timeout: 5000, maxBuffer: 131072,
+        env: { PATH: bin, ROOT_PROBE: rootProbe, PREPARATION_CHILD: preparationChild, ATC_OWNED_ISOLATION: "true", ...mode.env } });
+      const preserved = mode.flags.includes("--preserve-symlinks-main") || Boolean(mode.env.NODE_OPTIONS);
+      const unresolved = executable === external && name !== "verify-gitleaks-exceptions.mjs" && preserved;
+      assert.equal(result.error, undefined); assert.equal(result.stdout, ""); noSecrets(result.stderr);
+      assert.equal(result.status, !unresolved && name === "isolation-step.mjs" && outcome !== "invalid" ? outcome : 1, "Root-sensitive CLIs must preserve success and failure outcomes.");
+      if (unresolved) assert.match(result.stderr, /ERR_MODULE_NOT_FOUND/);
+      else if (name === "isolation-step.mjs") {
+        const destination = path.join(fixture, "ci-receipts/isolation-preparation.json");
+        assert.ok(existsSync(destination), "Preparation evidence must use the canonical checkout root.");
+        const saved = JSON.parse(readFileSync(destination, "utf8")); noSecrets(saved);
+        if (outcome === "invalid") { assert.equal(saved.status, "rejected"); assert.equal(saved.code, "EVIDENCE_UNAVAILABLE"); }
+        else { assert.equal(saved.steps.at(-1).completed, true); assert.equal(saved.steps.at(-1).exitCode, outcome); }
+      } else {
+        assert.deepEqual(JSON.parse(readFileSync(rootProbe, "utf8")), { cwd: realpathSync(fixture), script: path.join(realpathSync(fixture), "ci/gitlab/assert-git-metadata.sh") }, "Source preflight must use the canonical checkout root.");
+        if (name === "owned-isolation.mjs") {
+          for (const artifact of artifactNames) assert.ok(existsSync(path.join(fixture, "ci-receipts", artifact)), "Owned failure artifacts must use the canonical checkout root.");
+          const saved = read("owned-isolation.json"); assert.equal(saved.passed, false); assert.equal(saved.cleanup, true); noSecrets(saved);
+        }
+      }
+      assert.equal(existsSync(preparationChild), !unresolved && name === "isolation-step.mjs" && outcome !== "invalid", "Invalid preparation must not execute its child.");
+      for (const artifact of artifactNames) assert.ok(!existsSync(path.join(misplacedRoot, "ci-receipts", artifact)), "No receipt may escape the canonical checkout root.");
+    };
+    for (const mode of modes) for (const executable of [realpathSync(filename), path.join(preservedAlias, name), sibling, external]) {
+      for (const outcome of name === "isolation-step.mjs" ? [0, 23, "invalid"] : [0]) { invoke(executable, mode, outcome); controls++; }
+    }
+    const old = 'realpathSync(fileURLToPath(import.meta.url))'; assert.ok(production.includes(old));
+    writeFileSync(filename, production.replace(old, 'fileURLToPath(import.meta.url)'));
+    assert.throws(() => invoke(path.join(preservedAlias, name), modes[1]), /canonical checkout/, "Reverting any sibling root must fail the actual CLI artifact/provenance control."); controls++;
+    writeFileSync(filename, production);
+  }
   const ci = JSON.parse(spawnSync("ruby", ["-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))", path.join(root, ".gitlab-ci.yml")], { encoding: "utf8" }).stdout);
   for (const [job, files] of [["database_isolation", ["owned-isolation-diagnostic.json", "owned-resource-bounds.json", "isolation-families.json", "isolation-preparation.json"]], ["e2e_local", ["e2e-local-diagnostic.json", "owned-resource-bounds-e2e.json"]]]) {
     assert.equal(ci[job].artifacts.when, "always");

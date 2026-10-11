@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { atomicEvidence, readEvidence, safeFailure } from "./runtime-evidence.mjs";
 
 const allowed = ["bindings-before", "revision", "critical-decisions", "ledger-main", "reset-main", "migrate-main", "ledger-rag", "reset-rag", "migrate-rag", "schema-reload", "bindings-after"];
-const filename = path.resolve(import.meta.dirname, "../../ci-receipts/isolation-preparation.json");
+const filename = path.resolve(path.dirname(realpathSync(fileURLToPath(import.meta.url))), "../../ci-receipts/isolation-preparation.json");
 try {
   const [substage, command, ...args] = process.argv.slice(2);
   if (process.env.ATC_OWNED_ISOLATION !== "true" || !allowed.includes(substage) || !command) throw new Error("Unsupported preparation step.");
