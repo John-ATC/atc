@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -276,9 +276,23 @@ try {
   assert.equal(resumed.capture("final").passed, true);
   assert.equal(resumed.evidence.passed, true);
 
+  const alias = path.join(fixture, "resource-command-alias.mjs");
+  symlinkSync(modulePath, alias);
+  for (const entry of [modulePath, alias]) {
+    const rejected = spawnSync(process.execPath, [entry, "invalid-mode"], {
+      encoding: "utf8", timeout: 5000, maxBuffer: 65536,
+      env: { PATH: process.env.PATH },
+    });
+    assert.equal(rejected.error, undefined);
+    assert.equal(rejected.status, 1, "Both direct and symlink CLI paths must execute argument validation");
+    assert.match(rejected.stderr, /ERROR: owned resource evidence rejected \(INVALID_RESOURCE_COMMAND\)/);
+    cases++;
+  }
+
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
+      ["skip-symlink-cli", 'pathToFileURL(realpathSync(process.argv[1])).href', 'pathToFileURL(path.resolve(process.argv[1])).href'],
       ["retain-unvalidated-saved-values", 'assertClosedBaseline(previous.baseline, context);', '/* Reverted saved-domain boundary. */'],
       ["throw-before-final-diagnostics", 'catch (error) { baselineReadError = safeError(error); }', 'catch (error) { throw error; }'],
       ["require-tagged-witness", '/(?:supabase\\/postgres|pgvector\\/pgvector)(?::[^@]+)?@sha256:[0-9a-f]{64}$/', '/(?:supabase\\/postgres|pgvector\\/pgvector):/'],
@@ -301,5 +315,5 @@ try {
       assert.match(result.stderr, /AssertionError/);
     }
   }
-  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 6 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 7 production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }
