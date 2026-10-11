@@ -29,6 +29,7 @@ async function main(): Promise<void> {
   try {
     console.log("Dropping public schema...");
 
+    // The reset/migration owner keeps DDL; permissive default ACLs must not grant it to every role.
     await sql.unsafe(`
       DO $$
       BEGIN
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
       DROP SCHEMA IF EXISTS public CASCADE;
       CREATE SCHEMA public;
       GRANT USAGE  ON SCHEMA public TO public;
-      GRANT CREATE ON SCHEMA public TO public;
+      REVOKE CREATE ON SCHEMA public FROM public;
     `);
 
     console.log("Public schema dropped + recreated.");

@@ -119,7 +119,9 @@ async function main(): Promise<void> {
       `);
     }
 
-    // Drop + recreate public (restoring the default schema-level grants), then
+    // Keep the reset/migration owner's DDL without granting it through PUBLIC.
+    // Explicit revocation overrides permissive default ACLs. Preserve PUBLIC
+    // USAGE for object lookup, then
     // empty the migration ledger so `db push --include-all` reapplies every
     // migration and records it fresh. TRUNCATE (guarded by existence) keeps the
     // ledger table's exact CLI-created shape rather than guessing its columns;
@@ -128,7 +130,7 @@ async function main(): Promise<void> {
       DROP SCHEMA IF EXISTS public CASCADE;
       CREATE SCHEMA public;
       GRANT USAGE  ON SCHEMA public TO public;
-      GRANT CREATE ON SCHEMA public TO public;
+      REVOKE CREATE ON SCHEMA public FROM public;
       DO $$
       BEGIN
         IF EXISTS (
