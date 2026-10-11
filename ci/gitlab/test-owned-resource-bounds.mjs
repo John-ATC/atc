@@ -172,8 +172,42 @@ try {
   const tamperedEvidence = JSON.parse(readFileSync(tampered.resource.output, "utf8"));
   tamperedEvidence.baseline.service.environment = secret;
   writeFileSync(tampered.resource.output, JSON.stringify(tamperedEvidence), { mode: 0o600 });
-  assert.throws(() => createOwnedResourceBounds({ ...tampered.context, resume: true }, tampered.effect));
+  let tamperedResume;
+  assert.doesNotThrow(() => { tamperedResume = createOwnedResourceBounds({ ...tampered.context, resume: true }, tampered.effect); }, "A rejected baseline must not stop final diagnostics");
+  assert.equal(tamperedResume.capture("final").passed, false);
+  assert.ok(tamperedResume.evidence.final.errors.includes("UNRECOGNIZED_BASELINE_FIELD"));
+  assert.equal(readFileSync(tamperedResume.output, "utf8").includes(secret), false);
   cases++;
+  for (const preparation of ["missing", "rejected", "malformed"]) {
+    const early = setup();
+    if (preparation === "rejected") {
+      early.state.items[0].State.OOMKilled = true;
+      assert.equal(early.resource.capture("baseline").passed, false);
+    } else if (preparation === "malformed") {
+      early.resource.capture("baseline");
+      writeFileSync(early.resource.output, "{" + secret);
+    }
+    const end = createOwnedResourceBounds({ ...early.context, resume: true }, early.effect);
+    assert.equal(end.capture("final").passed, false, `The ${preparation} baseline must reject acceptance`);
+    const saved = JSON.parse(readFileSync(end.output, "utf8"));
+    assert.equal(saved.passed, false);
+    assert.equal(saved.final.result.passed, false);
+    assert.ok(saved.final.errors.includes("BASELINE_UNAVAILABLE"));
+    assert.ok(saved.final.job, "Early-final failure must retain freshly collected job evidence");
+    assert.equal(JSON.stringify(saved).includes(secret), false);
+    cases++;
+  }
+
+  const untagged = setup();
+  const e2eRun = "atc-e2e-1234-abcdef123456";
+  const immutableImage = "pgvector/pgvector@sha256:" + "8".repeat(64);
+  untagged.state.items[0].Name = "/" + e2eRun;
+  untagged.state.items[0].Config.Image = immutableImage;
+  untagged.state.items[0].Config.Labels["atc.owned-isolation"] = e2eRun;
+  const e2e = createOwnedResourceBounds({ ...untagged.context, run: e2eRun, witnessImage: immutableImage }, untagged.effect);
+  assert.equal(e2e.capture("baseline").passed, true, "An immutable image digest does not require a tag");
+  assert.equal(e2e.capture("final").passed, true);
+  assert.equal(e2e.evidence.passed, true);
 
   const resume = setup();
   assert.equal(resume.resource.capture("baseline").passed, true);
@@ -185,6 +219,8 @@ try {
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
+      ["throw-before-final-diagnostics", 'catch (error) { baselineReadError = safeError(error); }', 'catch (error) { throw error; }'],
+      ["require-tagged-witness", '/(?:supabase\\/postgres|pgvector\\/pgvector)(?::[^@]+)?@sha256:[0-9a-f]{64}$/', '/(?:supabase\\/postgres|pgvector\\/pgvector):/'],
       ["remove-parent-gate", 'snapshot.result = evaluateOwnedResourceBounds(snapshot, phase === "final" ? evidence.baseline : null);', 'snapshot.result = { passed: true, status: "observed-contained", errors: [], childEnforcement: false };'],
       ["mislabel-child-enforcement", 'childEnforcement: false,\n    nameIsHostInspectedOuterId', 'childEnforcement: true,\n    nameIsHostInspectedOuterId'],
       ["reuse-baseline-at-completion", 'snapshot.service = parseCgroupObservation(docker(["exec", witness.id, "sh", "-c", cgroupProbeScript, "--", serviceChallenge]), serviceChallenge);', 'snapshot.service = phase === "final" ? evidence.baseline.service : parseCgroupObservation(docker(["exec", witness.id, "sh", "-c", cgroupProbeScript, "--", serviceChallenge]), serviceChallenge);'],
@@ -204,5 +240,5 @@ try {
       assert.match(result.stderr, /AssertionError/);
     }
   }
-  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 3 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 5 production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }

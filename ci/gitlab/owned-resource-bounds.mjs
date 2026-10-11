@@ -314,14 +314,17 @@ export function createOwnedResourceBounds(context, effects = {}) {
   const output = path.join(context.root, "ci-receipts", context.run.startsWith("atc-e2e-") ? "owned-resource-bounds-e2e.json" : "owned-resource-bounds.json");
   let evidence = { schema: 1, binding: expected, policy: resourcePolicy, baseline: null, final: null,
     passed: false, runtimeAcceptance: false };
+  let baselineReadError;
   if (context.resume) {
-    const previous = readPrivateEvidence(output);
-    requireValue(previous.schema === 1 && same(previous.binding, expected) && previous.baseline?.result?.passed === true
-      && previous.final === null, "BASELINE_BINDING_CHANGED");
-    // Retain only the record this exact module emitted; an unrecognized shape cannot be healthy.
-    assertClosedBaseline(previous.baseline);
-    requireValue(evaluateOwnedResourceBounds(previous.baseline).passed, "INVALID_BASELINE_EVIDENCE");
-    evidence.baseline = previous.baseline;
+    try {
+      const previous = readPrivateEvidence(output);
+      requireValue(previous.schema === 1 && same(previous.binding, expected) && previous.baseline?.result?.passed === true
+        && previous.final === null, "BASELINE_BINDING_CHANGED");
+      // Retain only the record this exact module emitted; an unrecognized shape cannot be healthy.
+      assertClosedBaseline(previous.baseline);
+      requireValue(evaluateOwnedResourceBounds(previous.baseline).passed, "INVALID_BASELINE_EVIDENCE");
+      evidence.baseline = previous.baseline;
+    } catch (error) { baselineReadError = safeError(error); }
   }
   function write() {
     const json = JSON.stringify(evidence, null, 2) + "\n";
@@ -356,7 +359,7 @@ export function createOwnedResourceBounds(context, effects = {}) {
       });
       requireValue(listed.length === snapshot.containers.length && listed.every(id => snapshot.containers.some(value => value.id === id)), "FOREIGN_OR_REUSED_DAEMON");
       const witness = snapshot.containers.find(value => value.name === `${expected.run}-db` || value.name === expected.run);
-      requireValue(witness && /(?:supabase\/postgres|pgvector\/pgvector):/.test(witness.image), "LIVE_POSTGRES_WITNESS_UNAVAILABLE");
+      requireValue(witness && /(?:supabase\/postgres|pgvector\/pgvector)(?::[^@]+)?@sha256:[0-9a-f]{64}$/.test(witness.image), "LIVE_POSTGRES_WITNESS_UNAVAILABLE");
       snapshot.witnessId = witness.id;
       const jobChallenge = io.nonce();
       snapshot.job = parseCgroupObservation(io.local(jobChallenge), jobChallenge);
@@ -373,7 +376,10 @@ export function createOwnedResourceBounds(context, effects = {}) {
       snapshot.observationStatus = "observed";
     } catch (error) { snapshot.errors.push(safeError(error)); }
     snapshot.result = evaluateOwnedResourceBounds(snapshot, phase === "final" ? evidence.baseline : null);
-    if (phase === "final" && evidence.baseline === null) { snapshot.errors.push("BASELINE_UNAVAILABLE"); snapshot.result.errors.push("BASELINE_UNAVAILABLE"); }
+    if (phase === "final" && evidence.baseline === null) {
+      snapshot.errors.push("BASELINE_UNAVAILABLE", ...(baselineReadError ? [baselineReadError] : []));
+      snapshot.result.errors.push(...snapshot.errors.filter(code => !snapshot.result.errors.includes(code)));
+    }
     if (snapshot.errors.length) { snapshot.result.passed = false; snapshot.result.status = "rejected"; }
     evidence[phase] = snapshot;
     evidence.passed = phase === "final" && evidence.baseline?.result?.passed === true && snapshot.result.passed;
