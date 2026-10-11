@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,8 +14,19 @@ const id = "c".repeat(64);
 const secret = "PRIVATE_SENTINEL_MUST_NEVER_APPEAR";
 let cases = 0;
 let sequence = 0;
+const outerServiceId = "a".repeat(64);
+function parentRaw() {
+  let text = `parentState=observed\nmount=50 44 0:30 /../../atc-owned-services /run/atc-service-pids ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup2 rw\nparent.child.name=${outerServiceId}\nparent.finalChild=${outerServiceId}\n`;
+  for (const [prefix, inode, limit, descendants] of [["parent.", 150, "512", 1], ["parent.child.", 200, "max", 0]]) {
+    for (const [key, value] of [["filesystem", "cgroup2fs"], ["device", 30], ["inode", inode], ["finalDevice", 30], ["finalInode", inode],
+      ["pids.max", limit], ["pids.current", 20], ["pids.peak", 25], ["pids.events", "max 0"],
+      ["cgroup.events", "populated 1"], ["cgroup.events", "frozen 0"], ["cgroup.stat", `nr_descendants ${descendants}`], ["cgroup.stat", "nr_dying_descendants 0"]])
+      text += `${prefix}${key}=${value}\n`;
+  }
+  return text;
+}
 function raw(challenge, kind = "service") {
-  return `challenge=${challenge}\nhostname=${kind === "service" ? id.slice(0, 12) : "dddddddddddd"}\nbootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\nnamespace=cgroup:[${kind === "service" ? 456 : 123}]\ndevice=30\ninode=${kind === "service" ? 200 : 100}\nselfMembership=0::/\ninitMembership=0::/\nmount=45 44 0:30 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw\nmemory.max=${kind === "service" ? 1610612736 : 3221225472}\nmemory.swap.max=0\nmemory.current=32768\nmemory.peak=65536\nmemory.events=low 0\nmemory.events=high 0\nmemory.events=max 0\nmemory.events=oom 0\nmemory.events=oom_kill 0\nmemory.events=oom_group_kill 0\npids.max=${kind === "service" ? 512 : "max"}\npids.current=20\npids.peak=25\npids.events=max 0\ncpu.max=${kind === "service" ? 100000 : 300000} 100000\ncpu.stat=usage_usec 10\ncpu.stat=user_usec 5\ncpu.stat=system_usec 5\ncpu.stat=nr_periods 1\ncpu.stat=nr_throttled 0\ncpu.stat=throttled_usec 0\nSwapTotal:=0\nSwapFree:=0\n`;
+  return `challenge=${challenge}\nhostname=${kind === "service" ? id.slice(0, 12) : "dddddddddddd"}\nbootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\nnamespace=cgroup:[${kind === "service" ? 456 : 123}]\nfilesystem=cgroup2fs\ndevice=30\ninode=${kind === "service" ? 200 : 100}\nselfMembership=0::/\ninitMembership=0::/\nmount=45 44 0:30 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw\nmemory.max=${kind === "service" ? 1610612736 : 3221225472}\nmemory.swap.max=0\nmemory.current=32768\nmemory.peak=65536\nmemory.events=low 0\nmemory.events=high 0\nmemory.events=max 0\nmemory.events=oom 0\nmemory.events=oom_kill 0\nmemory.events=oom_group_kill 0\npids.max=max\npids.current=20\npids.peak=25\npids.events=max 0\ncpu.max=${kind === "service" ? 100000 : 300000} 100000\ncpu.stat=usage_usec 10\ncpu.stat=user_usec 5\ncpu.stat=system_usec 5\ncpu.stat=nr_periods 1\ncpu.stat=nr_throttled 0\ncpu.stat=throttled_usec 0\nSwapTotal:=0\nSwapFree:=0\n${kind === "job" ? parentRaw() : "parentState=absent\n"}`;
 }
 function inspected(role = "db") {
   const mib = { db: 768, auth: 128, "rest-main": 128, "rest-rag": 128, redis: 64 }[role];
@@ -73,9 +84,72 @@ function rejection(options, phase = "baseline") {
   assert.equal(saved.includes(secret), false);
   cases++;
 }
+// Execute the production shell with only its OS paths/stat transport mapped to
+// local fixtures. No container, cgroup mutation or live service is involved.
+function probeFixture(kind = "job") {
+  const directory = mkdtempSync(path.join(fixture, "probe-")), bin = path.join(directory, "bin");
+  const groups = new Map();
+  for (const line of raw("a".repeat(64), kind).trimEnd().split("\n")) {
+    const at = line.indexOf("="), key = line.slice(0, at);
+    groups.set(key, [...(groups.get(key) ?? []), line.slice(at + 1)]);
+  }
+  const save = (name, text) => { const filename = path.join(directory, name); mkdirSync(path.dirname(filename), { recursive: true }); writeFileSync(filename, text); };
+  const files = { "proc/sys/kernel/hostname": groups.get("hostname"), "proc/sys/kernel/random/boot_id": groups.get("bootId"),
+    "proc/self/cgroup": groups.get("selfMembership"), "proc/1/cgroup": groups.get("initMembership"),
+    "proc/self/mountinfo": groups.get("mount").map(line => line.replaceAll("/sys/", directory + "/sys/").replaceAll("/run/", directory + "/run/")),
+    "proc/meminfo": ["SwapTotal: 0 kB", "SwapFree: 0 kB"] };
+  for (const [name, values] of Object.entries(files)) save(name, values.join("\n") + "\n");
+  mkdirSync(path.join(directory, "proc/self/ns")); symlinkSync(groups.get("namespace")[0], path.join(directory, "proc/self/ns/cgroup"));
+  for (const [key, values] of groups) {
+    if (/^(?:memory\.|pids\.|cpu\.)/.test(key)) save("sys/fs/cgroup/" + key, values.join("\n") + "\n");
+    for (const [prefix, target] of [["parent.", "run/atc-service-pids/"], ["parent.child.", "run/atc-service-pids/" + outerServiceId + "/"]]) {
+      const name = key.slice(prefix.length);
+      if (key.startsWith(prefix) && /^(?:pids\.|cgroup\.)/.test(name)) save(target + name, values.join("\n") + "\n");
+    }
+  }
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "stat"), `#!${process.execPath}\nconst path = require('node:path'); const args = process.argv.slice(2), target = args.at(-1); const root = ${JSON.stringify(directory)}; const relative = path.relative(root, target); const identities = {'sys/fs/cgroup': ${kind === "job" ? 100 : 200}, 'run/atc-service-pids': 150, ['run/atc-service-pids/' + ${JSON.stringify(outerServiceId)}]: 200}; if (!Object.hasOwn(identities, relative)) process.exit(71); const format = args[args.indexOf('-c')+1]; if(format === '%T') console.log('cgroup2fs'); else if(format === '%d') console.log('30'); else if(format === '%i') console.log(identities[relative]); else process.exit(72);\n`, { mode: 0o755 });
+  const run = (mode = kind) => {
+    const script = cgroupProbeScript.replace(/(?<![A-Za-z0-9_/])\/(?:proc|sys|run)(?=\/|\b)/g, value => directory + value);
+    const result = spawnSync("sh", ["-c", script, "--", "a".repeat(64), mode], { encoding: "utf8", timeout: 5000, maxBuffer: 131072, env: { PATH: bin + ":/usr/bin:/bin", LANG: "C" } });
+    assert.equal(result.error, undefined);
+    return { ...result, stdout: result.stdout.replaceAll(directory, "") };
+  };
+  return { directory, save, run };
+}
+
 try {
   const syntax = spawnSync("sh", ["-n"], { input: cgroupProbeScript, encoding: "utf8", timeout: 5000 });
   assert.equal(syntax.status, 0, "The exact production probe must be valid shell.");
+  const native = probeFixture();
+  const nativeResult = native.run();
+  assert.equal(nativeResult.status, 0, nativeResult.stderr);
+  let nativeObservation;
+  assert.doesNotThrow(() => { nativeObservation = parseCgroupObservation(nativeResult.stdout, "a".repeat(64), "job"); }, "The actual producer must supply every required ancestor measurement.");
+  assert.equal(nativeObservation.servicePidParent.pids.value, 512);
+  assert.equal(nativeObservation.servicePidParent.descendant.inode, 200);
+  assert.equal(nativeObservation.servicePidParent.descendant.name, outerServiceId);
+  assert.equal(nativeResult.stdout.includes("cgroup.procs"), false, "An invisible PID list must not stand in for structural ancestry.");
+  const nativeCollected = setup({ job: value => nativeResult.stdout.replace("challenge=" + "a".repeat(64), value.split("\n")[0]) });
+  assert.equal(nativeCollected.resource.capture("baseline").passed, true, "The actual shell's parent measurement must reach acceptance.");
+  cases++;
+  const serviceProbe = probeFixture("service");
+  const serviceResult = serviceProbe.run();
+  assert.equal(serviceResult.status, 0, serviceResult.stderr);
+  assert.equal(parseCgroupObservation(serviceResult.stdout, "a".repeat(64)).servicePidParent, null);
+  assert.notEqual(native.run("service").status, 0, "The service must not receive the ancestor interface."); cases++;
+  for (const mutation of [
+    target => { rmSync(path.join(target.directory, "run/atc-service-pids/pids.max")); },
+    target => { rmSync(path.join(target.directory, "run/atc-service-pids/pids.events")); },
+    target => { mkdirSync(path.join(target.directory, "run/atc-service-pids", "f".repeat(64))); },
+    target => { const original = path.join(target.directory, "run/atc-service-pids/pids.max"); rmSync(original); symlinkSync("/dev/null", original); },
+    target => { const original = path.join(target.directory, "run/atc-service-pids"), hidden = path.join(target.directory, "run/hidden-parent"); renameSync(original, hidden); symlinkSync(hidden, original); },
+  ]) {
+    const damaged = probeFixture(); mutation(damaged); const result = damaged.run();
+    if (result.status === 0) assert.throws(() => parseCgroupObservation(result.stdout, "a".repeat(64), "job"));
+    else assert.notEqual(result.status, 0);
+    cases++;
+  }
   const test = setup({ all: true });
   assert.equal(test.resource.capture("baseline").passed, true);
   test.state.phase = "final";
@@ -91,6 +165,82 @@ try {
   assert.equal(test.resource.evidence.final.job.limits.pids.status, "unbounded");
   assert.equal(resourcePolicy.service.memoryBytes, 1610612736);
   assert.equal(resourcePolicy.job.memoryBytes, 3221225472);
+
+  assert.equal(test.resource.evidence.final.service.limits.pids.status, "unbounded", "Direct max remains an explicit raw observation.");
+  assert.deepEqual(test.resource.evidence.final.result.servicePidContainment, { status: "proven-inherited-upper-bound", upperBound: 512,
+    tightestLimitKnown: false, method: "live-service-object-is-sole-descendant-of-authenticated-read-only-parent" });
+  assert.notEqual(test.resource.evidence.final.job.identity.namespace, test.resource.evidence.final.service.identity.namespace,
+    "Different private namespaces are expected; live device/inode decides ancestry.");
+  const withoutParent = value => value.split("\n").filter(line => !line.startsWith("parent") && !line.includes(" /run/atc-service-pids ")).join("\n") + "parentState=absent\n";
+  const absent = setup({ job: withoutParent });
+  assert.equal(absent.resource.capture("baseline").passed, false);
+  assert.ok(absent.resource.evidence.baseline.result.errors.includes("SERVICE_PID_LIMIT_REJECTED"), "Direct max without ancestry still fails the original PID gate."); cases++;
+  for (const [from, to] of [
+    ["parent.pids.max=512", "parent.pids.max=max"], ["parent.pids.max=512", "parent.pids.max=513"],
+    ["parent.pids.max=512", "parent.pids.max=0"], ["parent.pids.max=512", "parent.pids.max=unavailable"],
+    ["parent.pids.max=512", "parent.pids.max=0512"], ["parent.pids.max=512", "parent.pids.max=" + secret],
+    ["parent.pids.max=512\n", ""], ["parent.pids.max=512", "parent.pids.max=512\nparent.pids.max=512"],
+    ["parent.filesystem=cgroup2fs", "parent.filesystem=tmpfs"], ["parent.child.filesystem=cgroup2fs", "parent.child.filesystem=ext4"],
+    ["parent.finalInode=150", "parent.finalInode=151"], ["parent.child.finalInode=200", "parent.child.finalInode=201"],
+    ["parent.pids.events=max 0", "parent.pids.events=max 1"], ["parent.child.pids.events=max 0", "parent.child.pids.events=max 1"],
+    ["parent.pids.events=max 0\n", ""], ["parent.child.pids.events=max 0\n", ""],
+    ["parent.cgroup.stat=nr_descendants 1", "parent.cgroup.stat=nr_descendants 2"],
+    ["parent.cgroup.stat=nr_dying_descendants 0", "parent.cgroup.stat=nr_dying_descendants 1"],
+    ["parent.child.cgroup.stat=nr_descendants 0", "parent.child.cgroup.stat=nr_descendants 1"],
+    ["parent.child.cgroup.stat=nr_dying_descendants 0", "parent.child.cgroup.stat=nr_dying_descendants 1"],
+    ["parent.cgroup.events=populated 1", "parent.cgroup.events=populated 0"], ["parent.cgroup.events=frozen 0", "parent.cgroup.events=frozen 1"],
+    ["parent.child.cgroup.events=populated 1", "parent.child.cgroup.events=populated 0"], ["parent.child.cgroup.events=frozen 0", "parent.child.cgroup.events=frozen 1"],
+    ["parent.pids.current=20", "parent.pids.current=0"], ["parent.pids.current=20", "parent.pids.current=513"], ["parent.pids.peak=25", "parent.pids.peak=513"],
+    ["parent.child.pids.current=20", "parent.child.pids.current=513"], ["parent.child.pids.peak=25", "parent.child.pids.peak=19"],
+    [" /../../atc-owned-services ", " /../../another-parent "], [" /../../atc-owned-services ", " /../../../atc-owned-services "],
+    [" /run/atc-service-pids ", " /run/another-parent "], ["mount=50 44", "mount=45 44"],
+    ["/run/atc-service-pids ro,nosuid", "/run/atc-service-pids rw,nosuid"],
+    ["/run/atc-service-pids ro,nosuid,nodev", "/run/atc-service-pids ro,nosuid"],
+    ["/run/atc-service-pids ro,nosuid", "/run/atc-service-pids ro,ro,nosuid"],
+    [" - cgroup2 cgroup2 ", " shared:42 - cgroup2 cgroup2 "], [" - cgroup2 cgroup2 ", " - tmpfs tmpfs "],
+    ["bootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "bootId=ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee"],
+    ["inode=100", "inode=150"],
+  ]) for (const phase of ["baseline", "final"])
+    rejection({ job: (value, state) => state.phase === phase ? value.replace(from, to) : value }, phase);
+  for (const change of [
+    value => value.replace("parent.child.inode=200", "parent.child.inode=201").replace("parent.child.finalInode=200", "parent.child.finalInode=201"),
+    value => value.replace("parent.device=30", "parent.device=31").replace("parent.finalDevice=30", "parent.finalDevice=31"),
+    value => value + "mount=51 44 0:30 /../../atc-owned-services /run/atc-service-pids ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup2 rw\n",
+    value => value + "mount=51 44 0:30 / /other-cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup2 rw\n",
+    value => value + "mount=51 44 0:31 / /run/atc-service-pids/pids.max ro,nosuid,nodev,noexec,relatime - tmpfs tmpfs rw\n",
+    value => value + `parent.child.name=${"f".repeat(64)}\n`,
+    value => value.replace("parent.pids.events=max 0", "parent.pids.events=max 1").replace("cgroup2 rw\n", "cgroup2 rw,pids_localevents\n"),
+    value => value.replace("parent.child.pids.events=max 0", "parent.child.pids.events=max 1").replace("cgroup2 rw\n", "cgroup2 rw,pids_localevents\n"),
+  ]) rejection({ job: change });
+  for (const change of [
+    value => value.replace("parent.inode=150", "parent.inode=151").replace("parent.finalInode=150", "parent.finalInode=151"),
+    value => value.replaceAll(outerServiceId, "e".repeat(64)),
+    value => value.replace("mount=50 44", "mount=51 44"),
+    value => value.replace("parent.pids.max=512", "parent.pids.max=256"),
+    value => value.replace("parent.pids.peak=25", "parent.pids.peak=24"),
+    value => value.replace("parent.child.pids.peak=25", "parent.child.pids.peak=24"),
+    value => value.replace("cgroup2 rw\n", "cgroup2 rw,pids_localevents\n"),
+    withoutParent,
+  ]) rejection({ job: (value, state) => state.phase === "final" ? change(value) : value }, "final");
+  rejection({ service: value => value.replace("parentState=absent\n", parentRaw()) });
+  rejection({ service: value => value.replace("pids.current=20", "pids.current=513").replace("pids.peak=25", "pids.peak=514") });
+  const parentCounterReset = structuredClone(test.resource.evidence.baseline);
+  parentCounterReset.job.servicePidParent.events.max = 1;
+  assert.ok(evaluateOwnedResourceBounds(test.resource.evidence.final, parentCounterReset).errors.includes("SERVICE_PID_ANCESTOR_COUNTERS_CHANGED")); cases++;
+  for (const options of [
+    { job: value => value.replace(" /../../atc-owned-services ", " /atc-owned-services ") },
+    { service: value => value.replace("/sys/fs/cgroup ro,nosuid", "/sys/fs/cgroup rw,nosuid") },
+    { job: value => value.replaceAll("cgroup2 rw\n", "cgroup2 rw,pids_localevents\n") },
+    { job: value => value.replace("parent.pids.max=512", "parent.pids.max=256") },
+    { job: value => value.replaceAll("pids.peak=25", "pids.peak=unavailable") },
+    { job: value => value.replace("parent.child.pids.max=max", "parent.child.pids.max=128"), service: value => value.replace("pids.max=max", "pids.max=128") },
+  ]) {
+    const positive = setup(options);
+    assert.equal(positive.resource.capture("baseline").passed, true);
+    positive.state.phase = "final";
+    const restored = createOwnedResourceBounds({ ...positive.context, resume: true }, positive.effect);
+    assert.equal(restored.capture("final").passed, true, "Valid inherited-limit variants must survive saved reconstruction."); cases++;
+  }
 
   // Read-only Linux 6.8.0-100-generic VM snapshot; vocabulary evidence, not the failed job's cgroup.
   const capturedCpuStat = "usage_usec 17826581000\nuser_usec 14151772000\nsystem_usec 3674809000\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n";
@@ -145,7 +295,7 @@ try {
     ["memory.max=1610612736\n", ""], ["memory.max=1610612736", "memory.max=unavailable"],
     ["cpu.max=100000 100000", "cpu.max=max 100000"], ["cpu.max=100000 100000", "cpu.max=100001 100000"],
     ["cpu.max=100000 100000", "cpu.max=100000 0"], ["cpu.max=100000 100000", "cpu.max=1"],
-    ["pids.max=512", "pids.max=max"], ["pids.max=512", "pids.max=513"], ["pids.max=512", "pids.max=-1"],
+    ["pids.max=max", "pids.max=513"], ["pids.max=max", "pids.max=-1"], ["pids.max=max", "pids.max=0"],
     ["memory.events=oom 0", "memory.events=oom 1"], ["memory.events=oom_kill 0", "memory.events=oom_kill 1"],
     ["memory.events=oom_kill 0\n", ""], ["pids.events=max 0", "pids.events=max 1"], ["pids.events=max 0", "pids.events=unavailable"],
     ["selfMembership=0::/", "selfMembership=0::/foreign"], ["initMembership=0::/", "initMembership=0::/foreign"],
@@ -378,6 +528,16 @@ try {
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
+      ["reject-proven-inherited-max", 'inheritedPids && (sample?.limits?.pids?.status === "unbounded"\n      || (sample?.limits?.pids?.status === "observed" && Number.isSafeInteger(sample.limits.pids.value)\n      && sample.limits.pids.value > 0 && sample.limits.pids.value <= policy.pids))', 'sample?.limits?.pids?.status === "observed" && Number.isSafeInteger(sample.limits.pids.value) && sample.limits.pids.value > 0 && sample.limits.pids.value <= policy.pids'],
+      ["skip-actual-ancestor-read", 'for name in pids.max pids.current pids.peak pids.events cgroup.events cgroup.stat; do', 'for name in pids.current pids.peak pids.events cgroup.events cgroup.stat; do'],
+      ["accept-symlink-parent", '[ -d /run ] && [ ! -L /run ] && [ -d "$parent" ] && [ ! -L "$parent" ]', '[ -d /run ] && [ -d "$parent" ]'],
+      ["skip-object-ancestry", 'child?.device === service?.identity?.device && child?.inode === service?.identity?.inode', 'true'],
+      ["skip-mount-authentication", 'requireValue(options.length === new Set(options).size', 'requireValue(true || options.length === new Set(options).size'],
+      ["ignore-parent-and-child-denials", 'parent?.events?.max === 0 && child?.events?.max === 0', 'true'],
+      ["ignore-service-denials", 'check(sample?.pidsEvents?.max === 0,', 'check(kind === "service" || sample?.pidsEvents?.max === 0,'],
+      ["ignore-extra-descendants", 'parent?.cgroupStat?.nr_descendants === 1', 'true'],
+      ["skip-ancestor-continuity", 'requireProof(["device", "inode", "filesystem", "mount"].every(key => same(parent?.[key], previous?.[key]))\n      && ["name", "device", "inode", "filesystem"].every(key => same(child?.[key], previous?.descendant?.[key])), "SERVICE_PID_ANCESTOR_CHANGED");', 'requireProof(true, "SERVICE_PID_ANCESTOR_CHANGED");'],
+      ["reuse-ancestor-baseline-at-completion", 'snapshot.job = parseCgroupObservation(io.local(jobChallenge), jobChallenge, "job");', 'snapshot.job = phase === "final" ? evidence.baseline.job : parseCgroupObservation(io.local(jobChallenge), jobChallenge, "job");'],
       ["reject-live-kernel-counter", '/^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$/', '/^[a-z_]+$/'],
       ["ignore-duplicate-unretained-counter", '!seen.has(pair[0])', '!Object.hasOwn(result, pair[0])'],
       ["skip-symlink-cli", 'pathToFileURL(realpathSync(process.argv[1])).href', 'pathToFileURL(path.resolve(process.argv[1])).href'],
@@ -406,5 +566,5 @@ try {
       assert.match(result.stderr, /AssertionError/);
     }
   }
-  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 12 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 22 production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }

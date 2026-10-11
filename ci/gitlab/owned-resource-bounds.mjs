@@ -55,33 +55,100 @@ function optionalNumeric(value) { return value === "unavailable" ? { status: "un
 
 // Fixed metadata only. The ordinary PostgreSQL image supplies this shell; no shell
 // is assumed in PostgREST or any other sibling, and no extra container is created.
-export const cgroupProbeScript = `set -eu
-printf 'challenge=%s\\n' "$1"
+export const cgroupProbeScript = String.raw`set -eu
+printf 'challenge=%s\n' "$1"
 printf 'hostname='; cat /proc/sys/kernel/hostname
-if [ -r /proc/sys/kernel/random/boot_id ]; then printf 'bootId='; cat /proc/sys/kernel/random/boot_id; else printf 'bootId=unavailable\\n'; fi
+if [ -r /proc/sys/kernel/random/boot_id ]; then printf 'bootId='; cat /proc/sys/kernel/random/boot_id; else printf 'bootId=unavailable\n'; fi
 printf 'namespace='; readlink /proc/self/ns/cgroup
+for item in /sys /sys/fs /sys/fs/cgroup; do [ -d "$item" ] && [ ! -L "$item" ]; done
+printf 'filesystem='; stat -f -c '%T' /sys/fs/cgroup
 printf 'device='; stat -c '%d' /sys/fs/cgroup
 printf 'inode='; stat -c '%i' /sys/fs/cgroup
 printf 'selfMembership='; cat /proc/self/cgroup
 printf 'initMembership='; cat /proc/1/cgroup
 while IFS= read -r line; do
-  case "$line" in *' - cgroup2 '*) printf 'mount=%s\\n' "$line";; esac
+  case "$line" in *' - cgroup2 '*|*' /run/atc-service-pids '*|*' /run/atc-service-pids/'*|*' /sys/fs/cgroup/'*) printf 'mount=%s\n' "$line";; esac
 done < /proc/self/mountinfo
 for name in memory.max memory.swap.max memory.current memory.peak memory.events pids.max pids.current pids.peak pids.events cpu.max cpu.stat; do
   if [ -r "/sys/fs/cgroup/$name" ]; then
-    while IFS= read -r value || [ -n "$value" ]; do printf '%s=%s\\n' "$name" "$value"; done < "/sys/fs/cgroup/$name"
-  else printf '%s=unavailable\\n' "$name"; fi
+    while IFS= read -r value || [ -n "$value" ]; do printf '%s=%s\n' "$name" "$value"; done < "/sys/fs/cgroup/$name"
+  else printf '%s=unavailable\n' "$name"; fi
 done
+parent=/run/atc-service-pids
+if [ ! -e "$parent" ] && [ ! -L "$parent" ]; then
+  printf 'parentState=absent\n'
+else
+  [ "$2" = job ]
+  [ -d /run ] && [ ! -L /run ] && [ -d "$parent" ] && [ ! -L "$parent" ]
+  printf 'parentState=observed\n'
+  printf 'parent.filesystem='; stat -f -c '%T' "$parent"
+  printf 'parent.device='; stat -c '%d' "$parent"
+  printf 'parent.inode='; stat -c '%i' "$parent"
+  for name in pids.max pids.current pids.peak pids.events cgroup.events cgroup.stat; do
+    [ ! -L "$parent/$name" ]
+    if [ -r "$parent/$name" ]; then
+      while IFS= read -r value || [ -n "$value" ]; do printf 'parent.%s=%s\n' "$name" "$value"; done < "$parent/$name"
+    else printf 'parent.%s=unavailable\n' "$name"; fi
+  done
+  count=0
+  for child in "$parent"/*; do
+    [ ! -L "$child" ]
+    [ -d "$child" ] || continue
+    count=$((count + 1)); [ "$count" -le 1 ]
+    child_name=$(basename "$child")
+    case "$child_name" in *[!0-9a-f]*|'') exit 1;; esac
+    [ "$(printf '%s' "$child_name" | wc -c)" -eq 64 ]
+    printf 'parent.child.name=%s\n' "$child_name"
+    printf 'parent.child.filesystem='; stat -f -c '%T' "$child"
+    printf 'parent.child.device='; stat -c '%d' "$child"
+    printf 'parent.child.inode='; stat -c '%i' "$child"
+    for name in pids.max pids.current pids.peak pids.events cgroup.events cgroup.stat; do
+      [ ! -L "$child/$name" ]
+      if [ -r "$child/$name" ]; then
+        while IFS= read -r value || [ -n "$value" ]; do printf 'parent.child.%s=%s\n' "$name" "$value"; done < "$child/$name"
+      else printf 'parent.child.%s=unavailable\n' "$name"; fi
+    done
+  done
+  [ "$count" -eq 1 ]
+  printf 'parent.finalDevice='; stat -c '%d' "$parent"
+  printf 'parent.finalInode='; stat -c '%i' "$parent"
+  for child in "$parent"/*; do
+    [ ! -L "$child" ]
+    [ -d "$child" ] || continue
+    printf 'parent.finalChild=%s\n' "$(basename "$child")"
+    printf 'parent.child.finalDevice='; stat -c '%d' "$child"
+    printf 'parent.child.finalInode='; stat -c '%i' "$child"
+  done
+fi
 while read -r name value unit rest; do
-  case "$name" in SwapTotal:|SwapFree:) printf '%s=%s\\n' "$name" "$value";; esac
+  case "$name" in SwapTotal:|SwapFree:) printf '%s=%s\n' "$name" "$value";; esac
 done < /proc/meminfo
 `;
 
-/** Parse the mounted namespace root only; other layouts fail closed, not guessed. */
-export function parseCgroupObservation(text, challenge) {
+const parentPath = "/run/atc-service-pids";
+const parentRoots = ["/atc-owned-services", "/../../atc-owned-services"];
+const mountOptions = ["ro", "rw", "nosuid", "nodev", "noexec", "relatime"];
+const superOptions = ["rw", "nsdelegate", "memory_recursiveprot", "pids_localevents"];
+function mountLine(mount) {
+  return `${mount.id} ${mount.parentId} ${mount.device} ${mount.root} ${mount.point} ${mount.options.join(",")} - cgroup2 ${mount.source} ${mount.superOptions.join(",")}`;
+}
+function mountDeviceNumber(mount) {
+  const [major, minor] = mount.device.split(":").map(value => BigInt(numeric(value)));
+  requireValue(major <= 0xffffffffn && minor <= 0xffffffffn, "INVALID_MOUNT_DEVICE");
+  const device = ((major & 0xfffn) << 8n) | ((major & 0xfffff000n) << 32n) | (minor & 0xffn) | ((minor & 0xffffff00n) << 12n);
+  requireValue(device <= BigInt(Number.MAX_SAFE_INTEGER), "INVALID_MOUNT_DEVICE");
+  return Number(device);
+}
+
+/** Parse only the two authenticated interfaces; never resolve mount-root metadata as a path. */
+export function parseCgroupObservation(text, challenge, kind = "service") {
+  requireValue(["job", "service"].includes(kind), "INVALID_OBSERVER_KIND");
   requireValue(typeof text === "string" && Buffer.byteLength(text) <= maxBytes, "INVALID_OBSERVATION_SIZE");
   const fields = new Map();
-  const allowed = new Set(["challenge", "hostname", "bootId", "namespace", "device", "inode", "selfMembership", "initMembership", "mount",
+  const parentFields = ["parentState", "parent.filesystem", "parent.device", "parent.inode", "parent.finalDevice", "parent.finalInode", "parent.finalChild",
+    "parent.child.name", "parent.child.filesystem", "parent.child.device", "parent.child.inode", "parent.child.finalDevice", "parent.child.finalInode",
+    ...["parent.", "parent.child."].flatMap(prefix => ["pids.max", "pids.current", "pids.peak", "pids.events", "cgroup.events", "cgroup.stat"].map(key => prefix + key))];
+  const allowed = new Set(["challenge", "hostname", "bootId", "namespace", "filesystem", "device", "inode", "selfMembership", "initMembership", "mount", ...parentFields,
     "memory.max", "memory.swap.max", "memory.current", "memory.peak", "memory.events", "pids.max", "pids.current", "pids.peak", "pids.events", "cpu.max", "cpu.stat", "SwapTotal:", "SwapFree:"]);
   for (const line of text.trimEnd().split("\n")) {
     const at = line.indexOf("=");
@@ -100,10 +167,33 @@ export function parseCgroupObservation(text, challenge) {
   const self = one("selfMembership");
   const init = one("initMembership");
   requireValue(self === "0::/" && init === self, "UNSUPPORTED_CGROUP_MEMBERSHIP");
-  const mount = one("mount").split(" ");
-  const separator = mount.indexOf("-");
-  requireValue(separator >= 6 && mount[separator + 1] === "cgroup2" && mount[3] === "/" && mount[4] === "/sys/fs/cgroup"
-    && /^[0-9]{1,20}:[0-9]{1,20}$/.test(mount[2]), "UNSUPPORTED_CGROUP_MOUNT");
+  requireValue(one("filesystem") === "cgroup2fs", "UNSUPPORTED_CGROUP_FILESYSTEM");
+  const mounts = (fields.get("mount") ?? []).map(line => {
+    const parts = line.split(" ");
+    const options = parts[5]?.split(","), supers = parts[9]?.split(",");
+    requireValue(parts.length === 10 && parts[6] === "-" && parts[7] === "cgroup2"
+      && ["cgroup", "cgroup2"].includes(parts[8]) && /^[0-9]{1,10}:[0-9]{1,10}$/.test(parts[2]), "UNSUPPORTED_CGROUP_MOUNT");
+    // No optional propagation fields means a private mount. The existing service
+    // root may be rw; the added ancestor interface must have a VFS ro flag.
+    requireValue(options.length === new Set(options).size && options.every(value => mountOptions.includes(value))
+      && options.includes("ro") !== options.includes("rw") && ["nosuid", "nodev", "noexec"].every(value => options.includes(value))
+      && (parts[4] !== parentPath || options.includes("ro"))
+      && supers.length === new Set(supers).size && supers.includes("rw") && supers.every(value => superOptions.includes(value)), "UNSAFE_CGROUP_MOUNT");
+    requireValue((parts[3] === "/" && parts[4] === "/sys/fs/cgroup")
+      || (parentRoots.includes(parts[3]) && parts[4] === parentPath), "UNEXPECTED_CGROUP_MOUNT");
+    return { id: numeric(parts[0], true), parentId: numeric(parts[1]), device: parts[2], root: parts[3], point: parts[4],
+      options: options.sort(), source: parts[8], superOptions: supers.sort(), propagation: "private" };
+  });
+  const canonical = mounts.filter(value => value.point === "/sys/fs/cgroup");
+  const parents = mounts.filter(value => value.point === parentPath);
+  requireValue(canonical.length === 1 && parents.length <= 1 && new Set(mounts.map(value => value.id)).size === mounts.length, "AMBIGUOUS_CGROUP_MOUNT");
+  const mount = canonical[0];
+  requireValue(mountDeviceNumber(mount) === numeric(one("device")), "MOUNT_OBJECT_DEVICE_MISMATCH");
+  const parentState = one("parentState");
+  requireValue(["absent", "observed"].includes(parentState), "INVALID_SERVICE_PID_PARENT");
+  requireValue(kind === "job" || (parentState === "absent" && parents.length === 0), "SERVICE_PARENT_MOUNT_EXPOSED");
+  requireValue(parentState === "observed" ? parents.length === 1 : parents.length === 0
+    && [...fields.keys()].every(key => !key.startsWith("parent.")), "SERVICE_PID_PARENT_MOUNT_MISSING");
   const cpu = one("cpu.max").split(/\s+/);
   requireValue(cpu.length === 2, "INVALID_CPU_LIMIT");
   const quota = numeric(cpu[0], true);
@@ -122,6 +212,25 @@ export function parseCgroupObservation(text, challenge) {
     for (const key of required) requireValue(Object.hasOwn(result, key), "COUNTERS_UNAVAILABLE");
     return result;
   };
+  const pidLimit = key => one(key) === "max" ? { status: "unbounded" } : { status: "observed", value: numeric(one(key), true) };
+  let servicePidParent = null;
+  if (parentState === "observed") {
+    const object = prefix => {
+      requireValue(one(`${prefix}filesystem`) === "cgroup2fs", "UNSUPPORTED_PARENT_FILESYSTEM");
+      const device = numeric(one(`${prefix}device`)), inode = numeric(one(`${prefix}inode`), true);
+      requireValue(device === numeric(one(`${prefix}finalDevice`)) && inode === numeric(one(`${prefix}finalInode`), true), "PARENT_CHANGED_DURING_OBSERVATION");
+      return { device, inode, filesystem: "cgroup2fs", pids: pidLimit(`${prefix}pids.max`),
+        current: numeric(one(`${prefix}pids.current`)), peak: optionalNumeric(one(`${prefix}pids.peak`)),
+        events: counters(`${prefix}pids.events`, ["max"], ["max"]),
+        cgroupEvents: counters(`${prefix}cgroup.events`, ["populated", "frozen"], ["populated", "frozen"]),
+        cgroupStat: counters(`${prefix}cgroup.stat`, ["nr_descendants", "nr_dying_descendants"], ["nr_descendants", "nr_dying_descendants"]) };
+    };
+    const childName = limited(one("parent.child.name"), containerId, "INVALID_SERVICE_DESCENDANT");
+    requireValue(one("parent.finalChild") === childName, "PARENT_CHANGED_DURING_OBSERVATION");
+    servicePidParent = { observationStatus: "observed", mount: parents[0], ...object("parent."),
+      descendant: { name: childName, ...object("parent.child.") } };
+    requireValue(mountDeviceNumber(parents[0]) === servicePidParent.device, "MOUNT_OBJECT_DEVICE_MISMATCH");
+  }
   const swap = one("memory.swap.max");
   const pids = one("pids.max");
   const hostSwapTotalBytes = numeric(one("SwapTotal:")) * 1024;
@@ -135,7 +244,7 @@ export function parseCgroupObservation(text, challenge) {
       hostname: limited(one("hostname"), /^[a-zA-Z0-9_.-]{1,64}$/, "INVALID_HOSTNAME"),
       namespace: limited(one("namespace"), /^cgroup:\[[0-9]{1,20}\]$/, "INVALID_NAMESPACE"),
       device: numeric(one("device")), inode: numeric(one("inode"), true),
-      membership: self, initMembership: init, mountRoot: "/", mountPoint: "/sys/fs/cgroup", mountDevice: mount[2],
+      membership: self, initMembership: init, mountRoot: "/", mountPoint: "/sys/fs/cgroup", mountDevice: mount.device, mount,
       method: "live-proc-membership-and-cgroup-v2-mounted-root",
     },
     limits: {
@@ -150,7 +259,7 @@ export function parseCgroupObservation(text, challenge) {
     },
     memoryEvents: counters("memory.events", ["oom", "oom_kill"], memoryKeys),
     pidsEvents: counters("pids.events", ["max"], ["max"]),
-    cpuStat: counters("cpu.stat", cpuKeys, cpuKeys),
+    cpuStat: counters("cpu.stat", cpuKeys, cpuKeys), servicePidParent,
   };
 }
 
@@ -217,15 +326,53 @@ function containerObservation(raw, name, run, expectedImage) {
 }
 function same(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
 function sameParent(left, right) {
-  return ["bootId", "bootIdStatus", "device", "inode", "membership", "initMembership", "mountRoot", "mountPoint", "mountDevice"].every(key => left?.[key] === right?.[key]);
+  return ["bootId", "bootIdStatus", "device", "inode", "membership", "initMembership", "mountRoot", "mountPoint", "mountDevice"].every(key => left?.[key] === right?.[key])
+    && same(left?.mount, right?.mount);
 }
-
 /** This gate accepts collected evidence only; it does not attest test completion. */
 export function evaluateOwnedResourceBounds(snapshot, baseline = null) {
   const errors = [];
   const check = (condition, code) => { if (!condition && !errors.includes(code)) errors.push(code); };
   check(snapshot?.observationStatus === "observed", "OBSERVATION_UNAVAILABLE");
   check(snapshot?.daemon?.childEnforcement === false, "CHILD_ENFORCEMENT_MISREPRESENTED");
+  let inheritedPids = true;
+  const requireProof = (condition, code) => { if (!condition) inheritedPids = false; check(condition, code); };
+  const parent = snapshot?.job?.servicePidParent, child = parent?.descendant;
+  const service = snapshot?.service, job = snapshot?.job;
+  requireProof(parent?.observationStatus === "observed", "SERVICE_PID_ANCESTOR_UNAVAILABLE");
+  requireProof(parent?.pids?.status === "observed" && Number.isSafeInteger(parent.pids.value)
+    && parent.pids.value > 0 && parent.pids.value <= resourcePolicy.service.pids, "SERVICE_PID_ANCESTOR_LIMIT_REJECTED");
+  requireProof(child?.device === service?.identity?.device && child?.inode === service?.identity?.inode
+    && parent?.device === child?.device && parent?.mount?.device === service?.identity?.mountDevice
+    && parent?.device === job?.identity?.device && parent?.mount?.device === job?.identity?.mountDevice
+    && Number.isSafeInteger(child?.inode), "SERVICE_PID_ANCESTRY_MISMATCH");
+  requireProof(parent?.inode !== child?.inode && job?.identity?.inode !== child?.inode
+    && job?.identity?.inode !== parent?.inode, "SERVICE_PID_PARENT_NOT_EXCLUSIVE");
+  requireProof(parent?.cgroupStat?.nr_descendants === 1 && parent?.cgroupStat?.nr_dying_descendants === 0
+    && child?.cgroupStat?.nr_descendants === 0 && child?.cgroupStat?.nr_dying_descendants === 0
+    && parent?.cgroupEvents?.populated === 1 && parent?.cgroupEvents?.frozen === 0
+    && child?.cgroupEvents?.populated === 1 && child?.cgroupEvents?.frozen === 0, "SERVICE_PID_DESCENDANTS_REJECTED");
+  requireProof(same(child?.pids, service?.limits?.pids), "SERVICE_PID_DESCENDANT_LIMIT_MISMATCH");
+  // Linux can attribute an ancestor-enforced denial to the forking child. Both
+  // lifetime counters must be zero, including events before our first sample.
+  requireProof(parent?.events?.max === 0 && child?.events?.max === 0, "SERVICE_PID_ANCESTOR_DENIAL_REJECTED");
+  for (const object of [parent, child, { current: service?.usage?.pidsCurrent, peak: service?.usage?.pidsPeak }]) {
+    requireProof(Number.isSafeInteger(object?.current) && object.current > 0 && object.current <= parent?.pids?.value
+      && (object?.peak?.status === "unavailable" || (object?.peak?.status === "observed"
+        && Number.isSafeInteger(object.peak.value) && object.peak.value >= object.current && object.peak.value <= parent?.pids?.value)), "SERVICE_PID_USAGE_REJECTED");
+  }
+  requireProof(service?.servicePidParent === null, "SERVICE_PARENT_MOUNT_EXPOSED");
+  if (baseline) {
+    const previous = baseline.job?.servicePidParent;
+    requireProof(["device", "inode", "filesystem", "mount"].every(key => same(parent?.[key], previous?.[key]))
+      && ["name", "device", "inode", "filesystem"].every(key => same(child?.[key], previous?.descendant?.[key])), "SERVICE_PID_ANCESTOR_CHANGED");
+    requireProof(same(parent?.pids, previous?.pids) && same(child?.pids, previous?.descendant?.pids), "SERVICE_PID_ANCESTOR_LIMIT_CHANGED");
+    for (const [current, prior] of [[parent, previous], [child, previous?.descendant]]) {
+      requireProof(Number.isSafeInteger(current?.events?.max) && current.events.max >= prior?.events?.max
+        && (prior?.peak?.status !== "observed" || (current?.peak?.status === "observed" && current.peak.value >= prior.peak.value)), "SERVICE_PID_ANCESTOR_COUNTERS_CHANGED");
+    }
+  }
+
   for (const [kind, policy] of [["job", resourcePolicy.job], ["service", resourcePolicy.service]]) {
     const sample = snapshot?.[kind];
     check(sample?.observationStatus === "observed", `${kind.toUpperCase()}_OBSERVATION_UNAVAILABLE`);
@@ -233,8 +380,9 @@ export function evaluateOwnedResourceBounds(snapshot, baseline = null) {
     check(Number.isSafeInteger(sample?.limits?.cpu?.quota) && sample.limits.cpu.quota > 0
       && Number.isSafeInteger(sample?.limits?.cpu?.period) && sample.limits.cpu.period > 0
       && sample.limits.cpu.quota <= policy.cpuRatio * sample.limits.cpu.period, `${kind.toUpperCase()}_CPU_LIMIT_REJECTED`);
-    if (kind === "service") check(sample?.limits?.pids?.status === "observed" && Number.isSafeInteger(sample.limits.pids.value)
-      && sample.limits.pids.value > 0 && sample.limits.pids.value <= policy.pids, "SERVICE_PID_LIMIT_REJECTED");
+    if (kind === "service") check(inheritedPids && (sample?.limits?.pids?.status === "unbounded"
+      || (sample?.limits?.pids?.status === "observed" && Number.isSafeInteger(sample.limits.pids.value)
+      && sample.limits.pids.value > 0 && sample.limits.pids.value <= policy.pids)), "SERVICE_PID_LIMIT_REJECTED");
     check(sample?.memoryEvents?.oom === 0 && sample?.memoryEvents?.oom_kill === 0
       && (sample?.memoryEvents?.oom_group_kill ?? 0) === 0, `${kind.toUpperCase()}_OOM_EVENTS_REJECTED`);
     check(sample?.pidsEvents?.max === 0, `${kind.toUpperCase()}_PID_DENIAL_REJECTED`);
@@ -272,6 +420,8 @@ export function evaluateOwnedResourceBounds(snapshot, baseline = null) {
     }
   }
   return { passed: errors.length === 0, status: errors.length ? "rejected" : "observed-contained", errors,
+    servicePidContainment: inheritedPids ? { status: "proven-inherited-upper-bound", upperBound: snapshot.job.servicePidParent.pids.value,
+      tightestLimitKnown: false, method: "live-service-object-is-sole-descendant-of-authenticated-read-only-parent" } : { status: "unavailable" },
     childEnforcement: false, runtimeAcceptance: false };
 }
 
@@ -280,15 +430,15 @@ function assertClosedBaseline(snapshot, context) {
     && Object.keys(value).every(key => allowed.includes(key)), "UNRECOGNIZED_BASELINE_FIELD");
   keys(snapshot, ["binding", "phase", "observationStatus", "observedAt", "daemon", "job", "service", "witnessId", "containers", "errors", "result"]);
   keys(snapshot.binding, ["commit", "tree", "jobId", "run"]);
-  keys(snapshot.result, ["passed", "status", "errors", "childEnforcement", "runtimeAcceptance"]);
+  keys(snapshot.result, ["passed", "status", "errors", "servicePidContainment", "childEnforcement", "runtimeAcceptance"]);
   requireValue(snapshot.phase === "baseline" && snapshot.observationStatus === "observed"
     && snapshot.errors?.length === 0 && snapshot.result.errors?.length === 0, "INVALID_BASELINE_EVIDENCE");
   keys(snapshot.daemon, ["id", "name", "architecture", "cgroupDriver", "cgroupVersion", "rootless", "securityOptions", "controllerSupport", "childEnforcement", "nameIsHostInspectedOuterId"]);
   keys(snapshot.daemon.controllerSupport, ["MemoryLimit", "SwapLimit", "CpuCfsPeriod", "CpuCfsQuota", "PidsLimit"]);
   requireValue(snapshot.daemon.securityOptions.every(value => ["rootless", "seccomp"].includes(value)), "INVALID_BASELINE_EVIDENCE");
   for (const sample of [snapshot.job, snapshot.service]) {
-    keys(sample, ["observationStatus", "challenge", "identity", "limits", "usage", "memoryEvents", "pidsEvents", "cpuStat"]);
-    keys(sample.identity, ["bootId", "bootIdStatus", "hostname", "namespace", "device", "inode", "membership", "initMembership", "mountRoot", "mountPoint", "mountDevice", "method"]);
+    keys(sample, ["observationStatus", "challenge", "identity", "limits", "usage", "memoryEvents", "pidsEvents", "cpuStat", "servicePidParent"]);
+    keys(sample.identity, ["bootId", "bootIdStatus", "hostname", "namespace", "device", "inode", "membership", "initMembership", "mountRoot", "mountPoint", "mountDevice", "mount", "method"]);
     keys(sample.limits, ["memoryBytes", "cpu", "pids", "swap"]);
     keys(sample.limits.cpu, ["quota", "period", "ratio"]);
     keys(sample.limits.pids, ["status", "value"]);
@@ -310,16 +460,16 @@ function assertClosedBaseline(snapshot, context) {
   // Re-enter the production parsers instead of trusting a JSON field merely because
   // its key is known. Exact comparison also rejects coercions, missing fields and
   // forged derived/enum values before the saved object can reach an artifact.
-  const restoreSample = sample => {
+  const restoreSample = (sample, kind) => {
     const identity = sample.identity;
     const scalar = value => value.status === "unbounded" ? "max" : value.value;
     const peak = value => value.status === "unavailable" ? "unavailable" : value.value;
     const lines = [
       ["challenge", sample.challenge], ["hostname", identity.hostname],
       ["bootId", identity.bootIdStatus === "unavailable" ? "unavailable" : identity.bootId],
-      ["namespace", identity.namespace], ["device", identity.device], ["inode", identity.inode],
+      ["namespace", identity.namespace], ["filesystem", "cgroup2fs"], ["device", identity.device], ["inode", identity.inode],
       ["selfMembership", identity.membership], ["initMembership", identity.initMembership],
-      ["mount", `1 0 ${identity.mountDevice} ${identity.mountRoot} ${identity.mountPoint} ro - cgroup2 cgroup rw`],
+      ["mount", mountLine(identity.mount)],
       ["memory.max", sample.limits.memoryBytes], ["memory.swap.max", scalar(sample.limits.swap)],
       ["memory.current", sample.usage.memoryCurrentBytes], ["memory.peak", peak(sample.usage.memoryPeakBytes)],
       ["pids.max", scalar(sample.limits.pids)], ["pids.current", sample.usage.pidsCurrent], ["pids.peak", peak(sample.usage.pidsPeak)],
@@ -329,7 +479,20 @@ function assertClosedBaseline(snapshot, context) {
     for (const [field, values] of [["memory.events", sample.memoryEvents], ["pids.events", sample.pidsEvents], ["cpu.stat", sample.cpuStat]]) {
       for (const [key, value] of Object.entries(values)) lines.push([field, `${key} ${value}`]);
     }
-    return parseCgroupObservation(lines.map(([key, value]) => `${key}=${value}\n`).join(""), sample.challenge);
+    const parent = sample.servicePidParent;
+    lines.push(["parentState", parent === null ? "absent" : "observed"]);
+    if (parent !== null) {
+      lines.push(["mount", mountLine(parent.mount)], ["parent.child.name", parent.descendant.name], ["parent.finalChild", parent.descendant.name]);
+      for (const [prefix, object] of [["parent.", parent], ["parent.child.", parent.descendant]]) {
+        for (const [key, value] of [["filesystem", object.filesystem], ["device", object.device], ["inode", object.inode],
+          ["finalDevice", object.device], ["finalInode", object.inode], ["pids.max", scalar(object.pids)],
+          ["pids.current", object.current], ["pids.peak", peak(object.peak)]]) lines.push([prefix + key, value]);
+        for (const [field, values] of [["pids.events", object.events], ["cgroup.events", object.cgroupEvents], ["cgroup.stat", object.cgroupStat]]) {
+          for (const [key, value] of Object.entries(values)) lines.push([prefix + field, `${key} ${value}`]);
+        }
+      }
+    }
+    return parseCgroupObservation(lines.map(([key, value]) => `${key}=${value}\n`).join(""), sample.challenge, kind);
   };
   const daemon = snapshot.daemon;
   const restored = {
@@ -337,7 +500,7 @@ function assertClosedBaseline(snapshot, context) {
     daemon: daemonObservation({ ID: daemon.id, Name: daemon.name, Architecture: daemon.architecture,
       CgroupDriver: daemon.cgroupDriver, CgroupVersion: daemon.cgroupVersion,
       SecurityOptions: daemon.securityOptions.map(value => `name=${value}`), ...daemon.controllerSupport }),
-    job: restoreSample(snapshot.job), service: restoreSample(snapshot.service),
+    job: restoreSample(snapshot.job, "job"), service: restoreSample(snapshot.service, "service"),
     witnessId: limited(snapshot.witnessId, containerId, "INVALID_CONTAINER_ID"),
     containers: snapshot.containers.map(container => {
       const run = snapshot.binding.run;
@@ -381,7 +544,7 @@ export function createOwnedResourceBounds(context, effects = {}) {
   const expected = binding(context);
   const io = {
     source: () => checkedSource(context.root, expected.commit),
-    local: challenge => execFileSync("sh", ["-c", cgroupProbeScript, "--", challenge], { encoding: "utf8", timeout: 5000, maxBuffer: maxBytes, stdio: ["ignore", "pipe", "pipe"] }),
+    local: challenge => execFileSync("sh", ["-c", cgroupProbeScript, "--", challenge, "job"], { encoding: "utf8", timeout: 5000, maxBuffer: maxBytes, stdio: ["ignore", "pipe", "pipe"] }),
     nonce: () => randomBytes(32).toString("hex"),
     ...effects,
   };
@@ -436,7 +599,7 @@ export function createOwnedResourceBounds(context, effects = {}) {
       requireValue(witness && /(?:supabase\/postgres|pgvector\/pgvector)(?::[^@]+)?@sha256:[0-9a-f]{64}$/.test(witness.image), "LIVE_POSTGRES_WITNESS_UNAVAILABLE");
       snapshot.witnessId = witness.id;
       const jobChallenge = io.nonce();
-      snapshot.job = parseCgroupObservation(io.local(jobChallenge), jobChallenge);
+      snapshot.job = parseCgroupObservation(io.local(jobChallenge), jobChallenge, "job");
       const serviceChallenge = io.nonce();
       snapshot.service = parseCgroupObservation(docker(["exec", witness.id, "sh", "-c", cgroupProbeScript, "--", serviceChallenge]), serviceChallenge);
       requireValue(snapshot.service.identity.hostname === witness.id.slice(0, 12), "WITNESS_PROCESS_IDENTITY_MISMATCH");
