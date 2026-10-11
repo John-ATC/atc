@@ -9,7 +9,9 @@ Pass the explicit full HTTPS merge-request URL to each independent audit agent.
 The producer verifies a clean checkout of the MR source branch and exact head,
 then uses the same `ci/gitlab/audit-diff-hash.sh` recipe as the gate: a raw binary,
 full-index Git diff from the MR diff base to its source head. It never uses the
-GitHub files-API recipe. Both marker lines include the full head SHA:
+GitHub files-API recipe. Bot-authored application and workflow changes require both audits; author names
+confer no exemption. The existing documentation-only path exception still applies.
+Both marker lines include the full head SHA:
 
 - `<!-- d091-audit:v1 diff:<hash> head:<head-sha> -->`
 - `<!-- prepr-audit:v1 diff:<hash> head:<head-sha> -->`
