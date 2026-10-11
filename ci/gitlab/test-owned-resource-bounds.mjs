@@ -92,6 +92,53 @@ try {
   assert.equal(resourcePolicy.service.memoryBytes, 1610612736);
   assert.equal(resourcePolicy.job.memoryBytes, 3221225472);
 
+  // Read-only Linux 6.8.0-100-generic VM snapshot; vocabulary evidence, not the failed job's cgroup.
+  const capturedCpuStat = "usage_usec 17826581000\nuser_usec 14151772000\nsystem_usec 3674809000\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n";
+  const withCapturedCpu = value => value.replace(/^cpu\.stat=.*\n/gm, "") + capturedCpuStat.trimEnd().split("\n").map(row => `cpu.stat=${row}\n`).join("");
+  const challenge = "a".repeat(64), plain = raw(challenge);
+  let observed;
+  assert.doesNotThrow(() => { observed = parseCgroupObservation(withCapturedCpu(plain), challenge); }, "Actual kernel counter vocabulary must be accepted.");
+  assert.deepEqual(observed.cpuStat, { usage_usec: 17826581000, user_usec: 14151772000, system_usec: 3674809000, nr_periods: 0, nr_throttled: 0, throttled_usec: 0 }, "Actual kernel counter rows must retain exactly the reviewed CPU fields."); cases++;
+  const observedRun = setup({ job: withCapturedCpu, service: withCapturedCpu });
+  assert.equal(observedRun.resource.capture("baseline").passed, true, "The actual kernel counter vocabulary must pass baseline collection.");
+  const capturedBaseline = JSON.parse(readFileSync(observedRun.resource.output, "utf8"));
+  observedRun.state.phase = "final";
+  const observedResume = createOwnedResourceBounds({ ...observedRun.context, resume: true }, observedRun.effect);
+  assert.equal(observedResume.capture("final").passed, true, "The same vocabulary must pass final collection after strict saved-baseline validation.");
+  for (const key of ["core_sched.force_idle_usec", "nr_bursts", "burst_usec"])
+    assert.equal(readFileSync(observedResume.output, "utf8").includes(key), false, "Unreviewed counter names must never enter artifacts.");
+  cases++;
+  const savedWithExtra = structuredClone(capturedBaseline);
+  savedWithExtra.baseline.service.cpuStat["core_sched.force_idle_usec"] = 0;
+  writeFileSync(observedResume.output, JSON.stringify(savedWithExtra));
+  let rejectedExtra;
+  assert.doesNotThrow(() => { rejectedExtra = createOwnedResourceBounds({ ...observedRun.context, resume: true }, observedRun.effect); }, "Invalid saved counters must leave final diagnostics reachable.");
+  assert.equal(rejectedExtra.capture("final").passed, false, "Live ignored counters cannot expand the saved-evidence schema.");
+  assert.equal(rejectedExtra.evidence.baseline, null); assert.ok(rejectedExtra.evidence.final.job);
+  assert.ok(rejectedExtra.evidence.final.errors.includes("UNRECOGNIZED_BASELINE_FIELD"));
+  assert.equal(readFileSync(rejectedExtra.output, "utf8").includes("core_sched.force_idle_usec"), false); cases++;
+  const parseRejects = (value, code) => {
+    assert.throws(() => parseCgroupObservation(value, challenge), error => error.code === code, "Invalid kernel counter input must fail at the production parser."); cases++;
+  };
+  for (const [field, required] of [["memory.events", ["oom", "oom_kill"]], ["pids.events", ["max"]], ["cpu.stat", Object.keys(observed.cpuStat)]]) {
+    for (const key of ["future_counter2", "core_sched.force_idle_usec", "a".repeat(64)]) {
+      assert.deepEqual(parseCgroupObservation(plain + `${field}=${key} 0\n`, challenge), parseCgroupObservation(plain, challenge), "Valid ignored counters must leave the retained schema unchanged."); cases++;
+      parseRejects(plain + `${field}=${key} 0\n${field}=${key} 1\n`, "INVALID_COUNTER");
+    }
+    for (const key of required) {
+      parseRejects(plain.split("\n").filter(row => !row.startsWith(`${field}=${key} `)).join("\n"), "COUNTERS_UNAVAILABLE");
+      parseRejects(plain + `${field}=${key} 0\n`, "INVALID_COUNTER");
+    }
+    for (const key of ["core..idle", ".idle", "idle.", "idle.0value", "core/idle", "core:idle", "CORE", "a".repeat(65), "private\u0000name"])
+      parseRejects(plain + `${field}=${key} 0\n`, "INVALID_COUNTER");
+    for (const value of ["-1", "+1", "01", "1.5", "1e3", "NaN", "unavailable", "9007199254740992", "10000000000000000", ""])
+      parseRejects(plain + `${field}=core_sched.force_idle_usec ${value}\n`, value === "" ? "INVALID_COUNTER" : "INVALID_NUMERIC_MEASUREMENT");
+    for (const row of ["counter", "counter 0 extra", " counter 0", "counter 0 "])
+      parseRejects(plain + `${field}=${row}\ncpu.stat=valid_extra_after 0\n`, "INVALID_COUNTER");
+  }
+  for (const field of ["memory.events", "pids.events", "cpu.stat"])
+    rejection({ service: (value, state) => state.phase === "final" ? value + `${field}=extra_counter 0\n${field}=extra_counter 1\n` : value }, "final");
+
   for (const [from, to] of [
     ["memory.max=1610612736", "memory.max=max"], ["memory.max=1610612736", "memory.max=1610612737"],
     ["memory.max=1610612736", "memory.max=0"], ["memory.max=1610612736", "memory.max=garbage"],
@@ -331,6 +378,8 @@ try {
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
+      ["reject-live-kernel-counter", '/^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$/', '/^[a-z_]+$/'],
+      ["ignore-duplicate-unretained-counter", '!seen.has(pair[0])', '!Object.hasOwn(result, pair[0])'],
       ["skip-symlink-cli", 'pathToFileURL(realpathSync(process.argv[1])).href', 'pathToFileURL(path.resolve(process.argv[1])).href'],
       ["skip-preserved-symlink-cli", 'moduleUrl.href ===', 'import.meta.url ==='],
       ["alias-relative-checkout-root", 'path.dirname(fileURLToPath(moduleUrl))', 'import.meta.dirname'],
@@ -357,5 +406,5 @@ try {
       assert.match(result.stderr, /AssertionError/);
     }
   }
-  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 10 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 12 production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }

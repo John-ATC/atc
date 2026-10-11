@@ -109,11 +109,13 @@ export function parseCgroupObservation(text, challenge) {
   const quota = numeric(cpu[0], true);
   const period = numeric(cpu[1], true);
   const counters = (field, required, allowedKeys) => {
-    const result = {};
+    const result = {}, seen = new Set();
     requireValue(fields.has(field), "COUNTERS_UNAVAILABLE");
     for (const entry of fields.get(field)) {
       const pair = entry.split(/\s+/);
-      requireValue(pair.length === 2 && /^[a-z_]+$/.test(pair[0]) && !Object.hasOwn(result, pair[0]), "INVALID_COUNTER");
+      // Kernel extensions include namespaced counters; only reviewed keys enter receipts.
+      requireValue(pair.length === 2 && pair[0].length <= 64 && /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/.test(pair[0]) && !seen.has(pair[0]), "INVALID_COUNTER");
+      seen.add(pair[0]);
       const value = numeric(pair[1]);
       if (allowedKeys.includes(pair[0])) result[pair[0]] = value;
     }
