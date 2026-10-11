@@ -73,6 +73,11 @@ Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
   FileUtils.cp_r(File.join(root, ".github/workflows"), File.join(fixture, ".github/workflows"))
   FileUtils.cp(File.join(root, ".gitlab-ci.yml"), File.join(fixture, ".gitlab-ci.yml"))
   %w[renovate.json .gitleaks.toml].each { |name| FileUtils.cp(File.join(root, name), File.join(fixture, name)) }
+  JSON.parse(File.read(File.join(root, "ci/gitlab/pipeline-contract.json"))).fetch("helpers").each do |helper|
+    name = helper.fetch("path")
+    FileUtils.mkdir_p(File.dirname(File.join(fixture, name)))
+    FileUtils.cp(File.join(root, name), File.join(fixture, name), preserve: true)
+  end
   abort "ERROR: isolated positive contract failed" unless system("ruby", verifier, "--root", fixture)
   {
     "ci/gitlab/gitleaks-history.ignore" => [

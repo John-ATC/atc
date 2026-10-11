@@ -26,6 +26,7 @@ default:
   interruptible: true
   before_script:
     - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
+    - . ci/gitlab/comparison-base.sh
     - ci/gitlab/bootstrap.sh
   cache:
     key:
@@ -135,6 +136,7 @@ unit_tests:
   extends: .code_rules
   stage: verify
   script:
+    - node ci/gitlab/test-comparison-base.mjs --consumers
     - pnpm vitest run tests/unit/scripts/check-critical-rag-db.test.ts tests/unit/workflows/deploy-test-db-provenance.test.ts tests/unit/workflows/gitlab-ci-provenance.test.ts
     - pnpm test
   artifacts:
@@ -208,6 +210,8 @@ gitlab_migration_validation:
     - ci/gitlab/test-pg-restore-filter.sh
     - ci/gitlab/test-docker-api-ready.sh
     - node ci/gitlab/test-audit-roundtrip.mjs
+    - node ci/gitlab/test-comparison-base.mjs
+    - node ci/gitlab/test-test-drift.mjs
 
 semgrep_source_analysis:
   extends: .code_rules
@@ -254,6 +258,24 @@ database_isolation:
     paths:
       - ci-receipts/database.sha
       - ci-receipts/isolation-preflight.env
+
+test_database_drift:
+  stage: integration
+  needs: []
+  environment:
+    name: monitoring/test-drift
+  resource_group: atc-shared-test-db
+  interruptible: false
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - when: never
+  script:
+    - ci/gitlab/test-drift.sh
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - ci-receipts/test-drift.json
 
 e2e_local:
   stage: browser

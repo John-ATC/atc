@@ -139,13 +139,14 @@
           "unit_tests",
           "secret_scan",
           "cve_scan",
+          "test_database_drift",
           "database_isolation",
           "contract_tests",
           "deploy_rag_beta",
           "deploy_staging",
           "deploy_production"
         ],
-        "evidence": "GitLab rules replace event detection; validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync, release creation, and merge-back are executable jobs."
+        "evidence": "GitLab rules replace event detection; protected default-push read-only TEST RLS/grants drift checks retain both outcomes, validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync, release creation, and merge-back are executable jobs."
       },
       {
         "source": ".github/workflows/e2e.yml",
@@ -269,6 +270,7 @@
       "interruptible": true,
       "before_script": [
         "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\"",
+        ". ci/gitlab/comparison-base.sh",
         "ci/gitlab/bootstrap.sh"
       ],
       "cache": {
@@ -396,6 +398,7 @@
       "extends": ".code_rules",
       "stage": "verify",
       "script": [
+        "node ci/gitlab/test-comparison-base.mjs --consumers",
         "pnpm vitest run tests/unit/scripts/check-critical-rag-db.test.ts tests/unit/workflows/deploy-test-db-provenance.test.ts tests/unit/workflows/gitlab-ci-provenance.test.ts",
         "pnpm test"
       ],
@@ -492,7 +495,9 @@
         "ruby ci/gitlab/verify-falsifiers.rb",
         "ci/gitlab/test-pg-restore-filter.sh",
         "ci/gitlab/test-docker-api-ready.sh",
-        "node ci/gitlab/test-audit-roundtrip.mjs"
+        "node ci/gitlab/test-audit-roundtrip.mjs",
+        "node ci/gitlab/test-comparison-base.mjs",
+        "node ci/gitlab/test-test-drift.mjs"
       ]
     },
     "semgrep_source_analysis": {
@@ -553,6 +558,35 @@
         "paths": [
           "ci-receipts/database.sha",
           "ci-receipts/isolation-preflight.env"
+        ]
+      }
+    },
+    "test_database_drift": {
+      "stage": "integration",
+      "needs": [
+
+      ],
+      "environment": {
+        "name": "monitoring/test-drift"
+      },
+      "resource_group": "atc-shared-test-db",
+      "interruptible": false,
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/test-drift.sh"
+      ],
+      "artifacts": {
+        "when": "always",
+        "expire_in": "14 days",
+        "paths": [
+          "ci-receipts/test-drift.json"
         ]
       }
     },
@@ -993,8 +1027,12 @@
       "path": "ci/gitlab/check-pg-restore.sh"
     },
     {
-      "sha256": "96739f6a570fa888fd2cf0a7976f1bf2650365aa1606592a2d5ef988a131aff6",
+      "sha256": "de89e3f63d14c4bc60f9ff76af9b06f3242f6708784cb98cc65ccf37877c6878",
       "path": "ci/gitlab/compare-contract-schemas.mjs"
+    },
+    {
+      "sha256": "cac57829345311abeedc2c0da3cad11d8e83cb2bd39490879df13d24aed8e00c",
+      "path": "ci/gitlab/comparison-base.sh"
     },
     {
       "sha256": "bf3a3f3ffb55eea66fbcc8b63776d67e66fc4e3cb9abc8bbeb52a007681d1caa",
@@ -1037,7 +1075,7 @@
       "path": "ci/gitlab/inngest-sync.sh"
     },
     {
-      "sha256": "9af7d16ae6431f5de95d185b855a5d5d62be65d7c33e5faa4b4d6cd138ce5784",
+      "sha256": "df85dcf8ebda5180dbcdb5af950e823f12c55b25794cc6aec540b25b6b4987d4",
       "path": "ci/gitlab/install-tools.sh"
     },
     {
@@ -1077,8 +1115,16 @@
       "path": "ci/gitlab/test-audit-roundtrip.mjs"
     },
     {
+      "sha256": "c1d2ac7db6e328225a6ffdca775c49cecb4fb1d8c774c04daa7adc9cebebef27",
+      "path": "ci/gitlab/test-comparison-base.mjs"
+    },
+    {
       "sha256": "45fbc46df4a2bc1d3e3ffec50fb23def2435f477908857c0f5b131df43dc4f36",
       "path": "ci/gitlab/test-docker-api-ready.sh"
+    },
+    {
+      "sha256": "3d57466698e5297519ec77f7465c0fc5d0164dce813307de910c83c7c628dec5",
+      "path": "ci/gitlab/test-drift.sh"
     },
     {
       "sha256": "6632a2723d11a1a2c52fcee868e139b853601d933d4a939ae28e1ca51d08db5b",
@@ -1095,6 +1141,10 @@
     {
       "sha256": "0fe964ef08098c81b05312874a4a9422434074dc846b2521c9a689049e27739b",
       "path": "ci/gitlab/test-semgrep-fail-closed.sh"
+    },
+    {
+      "sha256": "a5b26f3ce857cc54f766d33eb0c168c6070f6a9fe175aaea507fd477388801b7",
+      "path": "ci/gitlab/test-test-drift.mjs"
     },
     {
       "sha256": "e60cf8f9c340a3359eec17370580651b14a312b57cd5e38204973a25603ba4a1",
@@ -1119,6 +1169,26 @@
     {
       "sha256": "73ea2e66fe503f4d125550b0138521a8202e17063202cffc75100d435887f3e1",
       "path": "scripts/check-critical-rag-db.ts"
+    },
+    {
+      "sha256": "95fe0797b04fbcdc67ef050901b24409cff880c911b924c822573a619994cf84",
+      "path": "scripts/check-memory-decision-collision.ts"
+    },
+    {
+      "sha256": "881fcac93fa7e5677bdda4b6d5797ff1a15e3073ae8332641554bf4c26a75bec",
+      "path": "scripts/check-migration-collision.ts"
+    },
+    {
+      "sha256": "99affcd7660bb25554ed802f0c20989100568fdd0336d596c94f6e0e03a0d4bf",
+      "path": "scripts/check-migration-ledger.ts"
+    },
+    {
+      "sha256": "88ed220453199dc33df6d1f5b1b1be8d1c11eb468c4d409b58831f1580a785bb",
+      "path": "scripts/check-policy-snapshot.ts"
+    },
+    {
+      "sha256": "d1b3ab05f1c02dd52c51b1ac850a1ec04b86b2ac744484a97261b0e6b4b5a9d2",
+      "path": "scripts/lib/ci-comparison-base.ts"
     },
     {
       "sha256": "85c83a92a572a75f890c5ad352a1aeea606df558bda4c9dbc118b1a6b6370f0c",

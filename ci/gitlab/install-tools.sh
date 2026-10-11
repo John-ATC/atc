@@ -15,13 +15,13 @@ postgres=false
 docker_cli=false
 secret=false
 case "$job" in
-  gitlab_migration_validation) packages+=(ruby=1:3.1) ;;
+  gitlab_migration_validation|unit_tests) packages+=(ruby=1:3.1) ;;
   semgrep_source_analysis) packages+=(python3-venv=3.11.2-1+b1) ;;
   secret_scan) secret=true ;;
   database_isolation|nightly_full_test|deploy_staging|deploy_production|prod_drift) postgres=true ;;
   e2e_local) postgres=true; docker_cli=true; packages+=(qemu-user-static=1:7.2+dfsg-7+deb12u18+b3) ;;
   all) postgres=true; docker_cli=true; secret=true; packages+=(ruby=1:3.1 python3-venv=3.11.2-1+b1 qemu-user-static=1:7.2+dfsg-7+deb12u18+b3) ;;
-  guards_build|typecheck|lint|unit_tests|cve_scan|dependency_review|contract_tests|audit_marker_gate|contract_canary|supabase_advisor|deploy_rag_beta|inngest_sync|create_release_branch|dependency_updates|dependency_controls_gap|dependency_ignore_signal_blocked) ;;
+  guards_build|typecheck|lint|cve_scan|dependency_review|contract_tests|test_database_drift|audit_marker_gate|contract_canary|supabase_advisor|deploy_rag_beta|inngest_sync|create_release_branch|dependency_updates|dependency_controls_gap|dependency_ignore_signal_blocked) ;;
   *) echo "ERROR: unreviewed CI tool profile: $job" >&2; exit 1 ;;
 esac
 
@@ -68,6 +68,6 @@ if "$postgres"; then
   for tool in psql pg_dump pg_restore createdb; do "$tool" --version | grep -E ' 17\.11([ .]|$)'; done
   jq --version
 fi
-case "$job" in gitlab_migration_validation|all) ruby -rjson -ryaml -e 'puts RUBY_VERSION';; esac
+case "$job" in gitlab_migration_validation|unit_tests|all) ruby -rjson -ryaml -e 'puts RUBY_VERSION';; esac
 case "$job" in semgrep_source_analysis|all) python3 -m venv "$tmp/venv"; "$tmp/venv/bin/pip" --version;; esac
 printf 'OK: installed and executed the %s tool profile on %s.\n' "$job" "$arch"

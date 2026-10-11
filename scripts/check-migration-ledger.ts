@@ -27,6 +27,8 @@
 // RLS_ALLOW_NO_TARGETS: a secret-less run (Dependabot) can't check anything,
 // and blocking it would be a false failure, not a caught collision.
 //
+// GitLab requires the fetched target SHA and fails closed on comparison errors.
+// The fallback behavior below is retained for local/GitHub callers.
 // Exit 0 if no collision (or nothing to check, or DB unreachable — logged as
 // a warning, since a flaky test DB shouldn't block every PR; this is a
 // pre-check ahead of `supabase db push`, which will itself fail loudly on a
@@ -37,9 +39,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { redactSecrets } from "./lib/redact-secrets";
+import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE_REF = process.env.MIGRATION_LEDGER_BASE_REF ?? "origin/dev";
+const BASE_REF = comparisonBase("MIGRATION_LEDGER_BASE_REF", REPO_ROOT);
 
 type Target = "main" | "rag";
 
@@ -137,12 +140,14 @@ async function main(): Promise<void> {
   const dbUrl = process.env[envVar];
 
   if (!dbUrl) {
+    requireGitLabComparison(false, `migration-ledger [${target}]: required TEST database target is missing`);
     console.log(`migration-ledger guard [${target}]: SKIPPED — ${envVar} not set.`);
     return;
   }
 
   const { files: added, ok } = addedMigrationsVsBase(target);
   if (!ok) {
+    requireGitLabComparison(false, "migration-ledger comparison failed");
     console.warn(
       `migration-ledger guard [${target}]: could not compute 'git diff ${BASE_REF}...HEAD' — skipping.`,
     );
@@ -157,6 +162,7 @@ async function main(): Promise<void> {
   try {
     ledger = await fetchLedger(dbUrl);
   } catch (err) {
+    requireGitLabComparison(false, `migration-ledger [${target}]: TEST ledger could not be read`);
     console.warn(
       `migration-ledger guard [${target}]: could not query the ledger (${(err as Error).message}) — skipping. ` +
         "'supabase db push' will still fail loudly on a real conflict.",

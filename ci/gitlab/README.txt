@@ -11,6 +11,11 @@ The pipeline is intentionally split by cost and blast radius:
 
 - Merge requests, dev, and release branches automatically run the quality,
   unit, secret, CVE, contract, dependency, and audit-marker gates.
+- Protected default-branch pushes independently run TEST database RLS and grants
+  drift checks, keeping both outcomes in ci-receipts/test-drift.json. This job
+  shares the test database lock and performs no reset or migration. Missing
+  either TEST target fails the job. Drift fails the pipeline and retains the
+  result artifact; GitHub tracking-issue creation is not claimed equivalent.
 - Database isolation and local Playwright are blocking manual jobs on merge
   requests and releases. A named nightly schedule runs database isolation and
   the complete serialized suites automatically.
@@ -42,6 +47,11 @@ checksum. Unavailable pins fail the job; update them through a reviewed change.
 Playwright installs its lockfile-selected Chromium and Linux dependencies in
 both E2E and staging before browser tests.
 The runner must permit full, non-shallow clones; GIT_DEPTH=0 is enforced.
+The effective before_script sources comparison-base.sh before bootstrap. It
+fetches the actual MR target in the target project (the default branch for other
+events), requires a common ancestor, and exports one immutable SHA to all four comparison guards.
+Missing or mismatched GitLab bindings and failed fetches/comparisons fail closed.
+Historical GitHub/local invocation retains its origin/dev fallback.
 
 Only e2e_local receives a privileged service: the official
 docker:28.5.1-dind-rootless image, capped by runner configuration at 1 CPU and
@@ -146,6 +156,8 @@ URL a wildcard variable.
   INNGEST_SERVE_URL, GITLAB_RELEASE_TOKEN.
 - beta/atc-rag: VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_RAG_PROJECT_ID,
   RAG_BETA_HEALTH_URL.
+- monitoring/test-drift: SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL
+  (protected, masked, read-only TEST monitoring roles; no production credentials).
 - monitoring/prod-drift: SUPABASE_PROD_DB_URL,
   SUPABASE_RAG_PROD_DB_URL (read-only monitoring roles).
 - monitoring/supabase-advisor: SUPABASE_ACCESS_TOKEN.
@@ -200,7 +212,7 @@ WORKFLOW ACCOUNTING
 - dependency-ignore-watch.yml -> dependency_ignore_signal_blocked
 - dependency-review.yml -> dependency_review
 - deploy.yml -> automatic gates, database_isolation, deploy_rag_beta,
-  deploy_staging, and deploy_production
+  test_database_drift, deploy_staging, and deploy_production
 - e2e.yml -> e2e_local
 - inngest-sync.yml -> inngest_sync
 - nightly-full-test.yml -> nightly_full_test
@@ -212,7 +224,9 @@ WORKFLOW ACCOUNTING
 VERIFICATION AND FIRST RUN
 
 1. Run ruby ci/gitlab/verify-falsifiers.rb, ci/gitlab/test-pg-restore-filter.sh,
-   ci/gitlab/test-docker-api-ready.sh, and node ci/gitlab/test-audit-roundtrip.mjs.
+   ci/gitlab/test-docker-api-ready.sh, node ci/gitlab/test-audit-roundtrip.mjs,
+   node ci/gitlab/test-comparison-base.mjs --consumers, and
+   node ci/gitlab/test-test-drift.mjs.
    CI runs these consumers. The verifier compares the complete pipeline against
    pipeline-contract.json before crossing every reviewed input partition. New
    variables, literals, inherited settings, commands, environments, cache paths,

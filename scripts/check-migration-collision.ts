@@ -22,6 +22,8 @@
 //   tsx scripts/check-migration-collision.ts
 //   MIGRATION_COLLISION_BASE_REF=origin/release/x tsx scripts/check-migration-collision.ts
 //
+// GitLab requires the fetched target SHA and fails closed on comparison errors.
+// The fallback behavior below is retained for local/GitHub callers.
 // Exit 0 if no collision (or nothing to check). Exit 1 on any violation. A
 // git-diff/ls-tree failure (e.g. base ref not fetched) is a warning + exit 0 —
 // never block a PR on CI plumbing; the DB-based ledger pre-check still gates.
@@ -39,9 +41,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE_REF = process.env.MIGRATION_COLLISION_BASE_REF ?? "origin/dev";
+const BASE_REF = comparisonBase("MIGRATION_COLLISION_BASE_REF", REPO_ROOT);
 const BASELINE_FILE = path.join(REPO_ROOT, "db", "migration-collision-baseline.txt");
 
 const APPS = ["main", "rag"] as const;
@@ -210,6 +213,7 @@ function main(): void {
   }
 
   if (!gitOk) {
+    requireGitLabComparison(false, "migration-collision comparison failed");
     console.warn(
       `migration-collision guard: could not compute git diff/ls-tree against ${BASE_REF} — ` +
         "skipping the branch-vs-dev check (same-app duplicate check still ran; the DB-based " +

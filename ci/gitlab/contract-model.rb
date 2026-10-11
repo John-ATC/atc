@@ -68,6 +68,7 @@ module ATCContract
         if source == "merge_request_event" || release
           %w[database_isolation e2e_local].each { |name| expected[name] = "manual" }
         end
+        expected["test_database_drift"] = "on_success" if source == "push" && branch == "dev"
         expected["deploy_rag_beta"] = "manual" if source == "push" && branch == "dev" && rag
         if source == "push" && release && staging == "true"
           %w[deploy_staging deploy_production].each { |name| expected[name] = "manual" }

@@ -75,8 +75,8 @@
       "source": ".github/workflows/deploy.yml",
       "source_jobs": ["detect-changes", "typecheck", "lint", "test", "secret-scan", "cve-scan", "rls-snapshot-diff", "integration-tests-critical", "contract-tests", "cross-tenant-probe", "deploy-rag-beta", "db-copy", "deploy-staging", "deploy-production"],
       "status": "ported",
-      "gitlab_jobs": ["typecheck", "lint", "unit_tests", "secret_scan", "cve_scan", "database_isolation", "contract_tests", "deploy_rag_beta", "deploy_staging", "deploy_production"],
-      "evidence": "GitLab rules replace event detection; validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync, release creation, and merge-back are executable jobs."
+      "gitlab_jobs": ["typecheck", "lint", "unit_tests", "secret_scan", "cve_scan", "test_database_drift", "database_isolation", "contract_tests", "deploy_rag_beta", "deploy_staging", "deploy_production"],
+      "evidence": "GitLab rules replace event detection; protected default-push read-only TEST RLS/grants drift checks retain both outcomes, validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync, release creation, and merge-back are executable jobs."
     },
     {
       "source": ".github/workflows/e2e.yml",
