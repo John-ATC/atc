@@ -33,6 +33,10 @@ OWNED RUNNER CONTRACT
 Every job is tagged atc, owned, and linux. Register the owned 4-CPU/6-GB Linux
 runner with a single-job limit and a 3-CPU/3-GB unprivileged build allocation.
 The job image is a pinned multi-architecture Node 24 Bookworm digest.
+Typecheck runs through ci/gitlab/run-workspace.sh with one workspace at a time
+and a 2048-MiB Node old-space ceiling. It retains the full recursive workspace
+selection and propagates failures. The ceiling applies only to this command,
+leaving the 3-GB runner allocation and other gates unchanged.
 ci/gitlab/install-tools.sh installs the exact reviewed packages and checksum-
 verified binaries needed by each job, then executes them to validate availability.
 This includes Ruby, Docker CLI 28.5.1, gitleaks 8.24.3, jq, PostgreSQL client
@@ -175,6 +179,8 @@ to GitLab. The audit gate uses GitLab's ephemeral same-project CI_JOB_TOKEN for 
 MR and notes access (https://docs.gitlab.com/ci/jobs/ci_job_token/). Audit agents
 post through the operator's existing authenticated glab session, never through
 a job token: scripts/post-audit-comment.sh --gitlab HTTPS_MR_URL PREFIX REPORT.
+The publisher explicitly sends Content-Type: application/json for its JSON
+request body; the roundtrip fixture rejects a missing header without creating a note.
 The exact head and shared raw Git diff hash must match; all notes are paginated.
 A changed head invalidates both audits even if the diff is unchanged.
 GITLAB_RELEASE_TOKEN and RENOVATE_TOKEN remain separate narrowly scoped

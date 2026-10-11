@@ -384,7 +384,8 @@
       "extends": ".code_rules",
       "stage": "verify",
       "script": [
-        "pnpm -r typecheck"
+        "node ci/gitlab/test-workspace-resources.mjs",
+        "ci/gitlab/run-workspace.sh typecheck"
       ]
     },
     "lint": {
@@ -1083,7 +1084,7 @@
       "path": "ci/gitlab/nightly-tests.sh"
     },
     {
-      "sha256": "45da0114301b7bf20d02fc5cf86b6afff8eb43f55644f813cc69906df1afea11",
+      "sha256": "03742b3f4871a8e310abb4766e69b5b27879717eee6d8f8109ee62196ddfb5e7",
       "path": "ci/gitlab/post-audit-comment.sh"
     },
     {
@@ -1103,6 +1104,10 @@
       "path": "ci/gitlab/require-vars.sh"
     },
     {
+      "sha256": "7b07d40803df2fcdbe7fd3a8fe0c2a7753f270988a592fd315fac67e19292ef9",
+      "path": "ci/gitlab/run-workspace.sh"
+    },
+    {
       "sha256": "130c0fdcfa2c7382726da5c87382c87aa8cb517fe778e83ac91d75a8aa1dbd1e",
       "path": "ci/gitlab/scan-secrets.sh"
     },
@@ -1111,7 +1116,7 @@
       "path": "ci/gitlab/semgrep.yml"
     },
     {
-      "sha256": "90812b71ca59a3582627fee05ca8e0cb2daa4c05266ebb2d1c2d10374dbe9c03",
+      "sha256": "3ed4a6c400e2efeee1c20063f3fe2addbbc872b41f4d8b0423ae7ebe85e22aa2",
       "path": "ci/gitlab/test-audit-roundtrip.mjs"
     },
     {
@@ -1145,6 +1150,10 @@
     {
       "sha256": "a5b26f3ce857cc54f766d33eb0c168c6070f6a9fe175aaea507fd477388801b7",
       "path": "ci/gitlab/test-test-drift.mjs"
+    },
+    {
+      "sha256": "4db18a0d5c35f1e9719aed67a205729f74468fecab6b281e46d67425b6a09c84",
+      "path": "ci/gitlab/test-workspace-resources.mjs"
     },
     {
       "sha256": "e60cf8f9c340a3359eec17370580651b14a312b57cd5e38204973a25603ba4a1",

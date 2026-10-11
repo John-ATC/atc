@@ -59,7 +59,7 @@ node -e '
   const m=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));
   if(m.sha!==process.argv[2] || m.diff_refs?.base_sha!==process.argv[3]) throw new Error("MR changed while preparing the audit note");
 ' "$tmp/current.json" "$head" "$base"
-glab api --hostname "$host" --method POST "${endpoint}/notes" --input "$tmp/payload.json" >"$tmp/posted.json"
+glab api --hostname "$host" --method POST "${endpoint}/notes" --header 'Content-Type: application/json' --input "$tmp/payload.json" >"$tmp/posted.json"
 node -e '
   const fs=require("node:fs"), note=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
   if(!Number.isInteger(note.id) || note.body!==fs.readFileSync(process.argv[2],"utf8")) throw new Error("GitLab did not return the exact posted audit note");

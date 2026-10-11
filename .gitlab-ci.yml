@@ -124,7 +124,8 @@ typecheck:
   extends: .code_rules
   stage: verify
   script:
-    - pnpm -r typecheck
+    - node ci/gitlab/test-workspace-resources.mjs
+    - ci/gitlab/run-workspace.sh typecheck
 
 lint:
   extends: .code_rules
