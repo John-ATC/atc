@@ -236,3 +236,24 @@ Vercel CLI authentication still requires VERCEL_TOKEN; runtime OIDC does not
 replace it. Supabase migrations remain CLI-ledgered, and product request,
 database, and Inngest execution stay on their existing services rather than on
 CI runners.
+
+Exact historical secret exceptions
+----------------------------------
+The production secret scan uses Gitleaks 8.24.3 default rules and passes
+ci/gitlab/gitleaks-history.ignore explicitly through scan-secrets.sh. Its 25
+commit-qualified fingerprints cover 17 independently proven local fixtures and
+8 noncredential detections. gitleaks-history-exceptions.json documents every
+row's reason, review ID, rule, path, line, commit, blob SHA-256, and authority
+SHA-256. The prior migration credential review is private; its content hash
+binds the approval without publishing credential values or private records.
+
+No new path, rule, global fingerprint, or future commit exception is authorized.
+The runtime checker validates the exact count, membership, and historical blobs.
+The finite pipeline contract binds both exception files, the checker, and the
+explicit scanner command; changes require independent review and contract refresh.
+The actual scanner test proves a new credential in apps/main/.env.example still
+fails, and removing an old fingerprint makes its exact historical finding fail.
+Use ci/gitlab/scan-secrets.sh for the complete current Git history scan.
+
+The supported commit-fingerprint mechanism is defined by Gitleaks v8.24.3:
+https://github.com/gitleaks/gitleaks/blob/v8.24.3/detect/detect.go

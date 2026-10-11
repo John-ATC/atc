@@ -73,6 +73,23 @@ Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
   FileUtils.cp(File.join(root, ".gitlab-ci.yml"), File.join(fixture, ".gitlab-ci.yml"))
   %w[renovate.json .gitleaks.toml].each { |name| FileUtils.cp(File.join(root, name), File.join(fixture, name)) }
   abort "ERROR: isolated positive contract failed" unless system("ruby", verifier, "--root", fixture)
+  {
+    "ci/gitlab/gitleaks-history.ignore" => [
+      ->(bytes) { bytes.lines.reject.with_index { |line, index| index == 1 }.join },
+      ->(bytes) { bytes + "apps/main/.env.example:generic-api-key:269\n" }
+    ],
+    "ci/gitlab/gitleaks-history-exceptions.json" => [->(bytes) { bytes.sub('"exception_count": 25', '"exception_count": 26') }]
+  }.each do |name, edits|
+    file = File.join(fixture, name)
+    original = File.binread(file)
+    edits.each do |edit|
+      File.write(file, edit.call(original))
+      accepted = system("ruby", verifier, "--root", fixture, out: File::NULL, err: File::NULL)
+      abort "ERROR: validator accepted changed historical exception policy #{name}" if accepted
+      File.binwrite(file, original)
+      rejected += 1
+    end
+  end
   helpers = JSON.parse(File.read(File.join(root, "ci/gitlab/pipeline-contract.json"))).fetch("helpers")
   helpers.each_key do |name|
     next unless name.end_with?(".sh")

@@ -153,7 +153,7 @@ secret_scan:
     - ci/gitlab/require-vars.sh ATC_GITLEAKS_VERSION
     - test "$(gitleaks version)" = "$ATC_GITLEAKS_VERSION"
     - ci/gitlab/test-gitleaks-fail-closed.sh
-    - gitleaks git --config=ci/gitlab/gitleaks.toml --redact --no-banner .
+    - ci/gitlab/scan-secrets.sh
 
 cve_scan:
   extends: .code_rules

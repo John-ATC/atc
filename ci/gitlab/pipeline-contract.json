@@ -418,7 +418,7 @@
         "ci/gitlab/require-vars.sh ATC_GITLEAKS_VERSION",
         "test \"$(gitleaks version)\" = \"$ATC_GITLEAKS_VERSION\"",
         "ci/gitlab/test-gitleaks-fail-closed.sh",
-        "gitleaks git --config=ci/gitlab/gitleaks.toml --redact --no-banner ."
+        "ci/gitlab/scan-secrets.sh"
       ]
     },
     "cve_scan": {
@@ -972,19 +972,23 @@
     "ci/gitlab/deploy-rag-beta.sh": "5008bf3c809d796ab4fac1929e33b7862b1d068a36e8fb25d4a67c34ec23e57b",
     "ci/gitlab/deploy-staging.sh": "f319eb9c1803c65aef84015f32582a81476e21fb77fcbf0c6d697b1bc7f25d56",
     "ci/gitlab/e2e-local.sh": "fdd1a38d08a343067c69e37fedfe377e4be4d39d6c7a6ce23df37674f6fcf22a",
+    "ci/gitlab/gitleaks-history-exceptions.json": "5d7ce18014604b2c76437513d4def215a78ffa0514931805746618032501df52",
+    "ci/gitlab/gitleaks-history.ignore": "531a9a0ccbae197fbeef5b3beb3710bcfab72745787b8627cde1617af2d835d1",
     "ci/gitlab/gitleaks.toml": "062cced57f8bc2e7767e2f7a5168553c207fd5601e2f5f96e5a09d86fe077581",
     "ci/gitlab/inngest-sync.sh": "e8078b919abfc62e2d509be418f03024981467cb5e097e45451001851058d4e6",
     "ci/gitlab/install-tools.sh": "9af7d16ae6431f5de95d185b855a5d5d62be65d7c33e5faa4b4d6cd138ce5784",
     "ci/gitlab/post-audit-comment.sh": "45da0114301b7bf20d02fc5cf86b6afff8eb43f55644f813cc69906df1afea11",
     "ci/gitlab/prepare-postgrest.sh": "2d7a1f78b1b47a88b501a2f635e59c90c6f6d23ccf460cbd54383d77bfc6713c",
     "ci/gitlab/require-vars.sh": "531d157edac265db1d18562a874010bf42945737db14e3f5d9f5e5d3c4c123d8",
+    "ci/gitlab/scan-secrets.sh": "130c0fdcfa2c7382726da5c87382c87aa8cb517fe778e83ac91d75a8aa1dbd1e",
     "ci/gitlab/semgrep.yml": "f1d8910f45b4116df0072de708abb1a198b6fb00c87ca1755d8c82148a78dbbf",
     "ci/gitlab/test-audit-roundtrip.mjs": "d51b68f9f92cd411ac2d31a7774311d1e7807aae49507f89270b9387d6f6e507",
     "ci/gitlab/test-docker-api-ready.sh": "45fbc46df4a2bc1d3e3ffec50fb23def2435f477908857c0f5b131df43dc4f36",
-    "ci/gitlab/test-gitleaks-fail-closed.sh": "9b756a980bae89a5d2980d9e6b8820fcf447fc0e58ed13fd5ddcf7ac949a0146",
+    "ci/gitlab/test-gitleaks-fail-closed.sh": "561148766b9a8467b00f870bd2a046ed942903cb75f7349e71fed4ca4ce8fe74",
     "ci/gitlab/test-pg-restore-filter.sh": "d6292efd3db7dca69faf681eb99adbcc718c9e43a029339f8bce1bd46333d576",
     "ci/gitlab/test-semgrep-fail-closed.sh": "0fe964ef08098c81b05312874a4a9422434074dc846b2521c9a689049e27739b",
     "ci/gitlab/verify-audit-markers.sh": "be1b0dd6d1eef96a58c52eaaf7b4b7283fe74938fbb1efc4736a2f1d371167f9",
+    "ci/gitlab/verify-gitleaks-exceptions.mjs": "955503f388a75555b8e8c56db5c7d2c80a0e2fab544621cd2804be37d1aadbc9",
     "ci/gitlab/verify-revision.sh": "486b586b951c99cd1cfb9ddb1715cfe93c8efd7d48428859ebc99f0db87f4516",
     "ci/gitlab/wait-docker-api.sh": "11f176a9e72a7cc8667e669e32ddbf1bd6a8b1d228c10472206c2eaaf2ce02e9",
     "renovate.json": "2317d34b5c4d8f4df0043f32c95d1f85257037ff276b47cf453802a370b4d256",
