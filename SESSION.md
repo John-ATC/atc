@@ -1,22 +1,22 @@
-# Session state — last updated 2026-09-03 09:03 CDT
+# Session state — last updated 2026-10-11 11:18 EDT
 
 ## Just completed
-- Completed #2128: merged PR #2141 as `58b7a205ad23404869e59fe29723627d2427a697`, confirmed Dependabot alert 78 is fixed on `dev`, closed the issue with exact acceptance evidence, and removed the clean feature branch/worktree.
-- Completed #2043: applied exactly the operator-approved 16 pending main-production migrations through `supabase db push`; independent checks found zero pending migrations, 204/204 clean schema history, 2,339 ledger objects, and clean main/RAG RLS and grants; closed the issue with production evidence.
-- Completed #1838: proved the production Inngest registry was stale after a skipped release sync, ran successful manual sync workflow 33760208597, observed the first signed `13:23 UTC` scheduled purge, and confirmed repeat aggregate counts remained at one valid row and zero expired/overdue rows; closed the issue.
-- Independently re-verified every acceptance criterion for #2043 and #1838; neither issue requires reopening.
-- Removed the clean production diagnostic worktrees, fast-forwarded local `dev`, recorded Browserslist decision D-384, and closed/deleted the validated issue-sweep ledger.
-- Upgraded the active global Vercel CLI installation at `/opt/homebrew/bin/vercel` from 59.10.0 to 59.11.2 and verified the installed package and command report the same version.
+- Recovered ATC source/history and available issue evidence into private GitLab and durable local archives; upstream GitHub metadata still returns HTTP 403, so recovered issue history remains partial.
+- Published migration MR !1 into protected `dev`; its reviewed `8982d92a` source passed all 11 automatic jobs. Database isolation and browser E2E remain required and unplayed.
+- Added dedicated `local-e2e` credential scope and a bounded genuine GitHub App PEM consumer with focused rejection and secret-trace controls. These changes still require final integrated verification and publication.
 
 ## In flight
-Nothing in flight — clean checkpoint.
+- Private GitLab migration MR: https://gitlab.com/harvieux-enterprises-group/atc/-/merge_requests/1
+- The supervisor is preparing a finite, isolated database trial with genuine approved provider inputs; runtime execution and cleanup acceptance remain outstanding.
+- This E2E credential change is committed on the migration integration candidate. Current-head full verification, two independent audits, hosted automatic checks and both required manual jobs must pass before merge.
 
 ## Next step
-- Wait for the operator's next request; do not resume another sweep or production operation implicitly.
+- Complete actual isolated database acceptance, integrate this candidate, run the full local gate and both exact-head reviews, publish updated audit notes, then complete the required GitLab database and browser tests before protected `dev` merge.
 
 ## Blocked on user
-Nothing.
+- Nothing for the current migration acceptance work. Production deployment authentication is a separate future activation requirement.
 
 ## Open questions
-- Tracked follow-ups #2135 and #2139 remain open outside this completed sweep scope.
-- The unrelated dirty `/private/tmp/atc-verify-rag-extensions-2022` worktree remains untouched.
+- Native GitLab issue #561 records the pre-existing LHCI configuration incompatibility; it is not hidden by the migration gate.
+- Imported issue/PR states are historical evidence, not proof of current upstream status. Preserve local archive versions during all further work.
+- Production deployment, schedules, and issue sweeps remain inactive.

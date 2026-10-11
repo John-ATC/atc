@@ -199,6 +199,11 @@ URL a wildcard variable.
   direct, file and base64 inputs are mutually exclusive. Multiline PEM values cannot
   be assumed to meet GitLab masking restrictions. Transfer decoded dotenv
   values individually; never source an entire recovered environment file.
+- local-e2e: protected/masked/hidden ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64 only.
+  Canonical base64 must decode to one genuine bounded PEM before services start.
+  Direct, file and isolation-job aliases are rejected. Keep this credential at
+  this exact environment scope; no isolation-only or live-onboarding inputs
+  belong here. Existing local E2E fixtures and app boot checks remain unchanged.
 - nightly-tests: SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL,
   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
   SUPABASE_SERVICE_ROLE_KEY, ANTHROPIC_API_KEY_TEST. These are distinct scoped
