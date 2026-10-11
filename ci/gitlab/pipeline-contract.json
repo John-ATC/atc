@@ -1117,7 +1117,7 @@
       "path": "ci/gitlab/require-vars.sh"
     },
     {
-      "sha256": "7b07d40803df2fcdbe7fd3a8fe0c2a7753f270988a592fd315fac67e19292ef9",
+      "sha256": "c9be3504409119427710e4cdbc7213b2ce5f2dc3b64c66de42f4081839745b8f",
       "path": "ci/gitlab/run-workspace.sh"
     },
     {
@@ -1129,7 +1129,7 @@
       "path": "ci/gitlab/semgrep.yml"
     },
     {
-      "sha256": "f74503decc12dfdfffbf51c11013c31c6a91c8d656df879a166fe71bcae33011",
+      "sha256": "791067fbce210056f32adbdffb8e168a8cad9ad6ee8d8b74461150a8ea4e25fb",
       "path": "ci/gitlab/test-audit-roundtrip.mjs"
     },
     {

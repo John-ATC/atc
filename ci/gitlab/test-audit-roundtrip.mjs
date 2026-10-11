@@ -43,7 +43,9 @@ const notesFile=path.join(dir,'notes.json');
 let value;
 if(args.includes('POST')){
  if(path.basename(process.argv[1])!=='glab') process.exit(19);
- if(!args.some((arg,index)=>arg==='--header' && args[index+1]==='Content-Type: application/json')) process.exit(15);
+ const jsonHeader=args.some((arg,index)=>arg==='--header' && args[index+1]==='Content-Type: application/json');
+ fs.appendFileSync(path.join(dir,'post-attempts'),JSON.stringify({jsonHeader})+'\\n');
+ if(!jsonHeader) process.exit(15);
  const input=args[args.indexOf('--input')+1],body=JSON.parse(fs.readFileSync(input)).body;
  const notes=JSON.parse(fs.readFileSync(notesFile)); value={id:notes.length+1,body}; notes.push(value); fs.writeFileSync(notesFile,JSON.stringify(notes));
 }else if(endpoint.includes('/notes?')){
@@ -64,9 +66,22 @@ process.stdout.write(JSON.stringify(value));
   const originalPublisher = readFileSync(publisher, "utf8");
   assert.match(originalPublisher, /--header 'Content-Type: application\/json'/);
   writeFileSync(publisher, originalPublisher.replace(" --header 'Content-Type: application/json'", ""));
-  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")], false);
+  // Commit the mutation in this disposable fixture so cleanliness cannot mask transport failure.
+  run("git", ["add", "ci/gitlab/post-audit-comment.sh"]);
+  run("git", ["commit", "-qm", "Fixture missing JSON request header"]);
+  const headerlessHead = run("git", ["rev-parse", "HEAD"]);
+  env = { ...env, CI_COMMIT_SHA: headerlessHead };
+  writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...mr, sha: headerlessHead, diff_refs: { base_sha: base, head_sha: headerlessHead } }));
+  const attemptsBefore = readFileSync(path.join(temp, "post-attempts"), "utf8").trim().split("\n").length;
+  const headerlessResult = spawnSync("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(headerlessResult.status, 15, `Expected actual request-header rejection: ${headerlessResult.stderr}`);
+  const attemptsAfter = readFileSync(path.join(temp, "post-attempts"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(attemptsAfter.length, attemptsBefore + 1, "The headerless falsifier must reach exactly one POST.");
+  assert.equal(attemptsAfter.at(-1).jsonHeader, false);
   assert.equal(readFileSync(path.join(temp, "notes.json"), "utf8"), goodNotes, "A rejected JSON request must create no note.");
-  writeFileSync(publisher, originalPublisher);
+  run("git", ["reset", "--hard", head]);
+  env = { ...env, CI_COMMIT_SHA: head };
+  writeFileSync(path.join(temp, "mr.json"), JSON.stringify(mr));
   run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
   assert.match(readFileSync(path.join(temp, "pages"), "utf8"), /2\n/);
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", "--check", url]);

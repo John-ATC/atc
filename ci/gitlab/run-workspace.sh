@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 if [[ $# != 1 || "$1" != typecheck ]]; then
   echo "Usage: ci/gitlab/run-workspace.sh typecheck" >&2
