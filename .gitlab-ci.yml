@@ -226,6 +226,8 @@ gitlab_migration_validation:
     - node ci/gitlab/test-test-drift.mjs
     - node ci/gitlab/test-owned-isolation.mjs
     - node ci/gitlab/test-e2e-github-key.mjs
+    - node ci/gitlab/test-runtime-evidence.mjs
+    - node ci/gitlab/test-owned-resource-bounds.mjs
 
 semgrep_source_analysis:
   extends: .code_rules
@@ -279,6 +281,10 @@ database_isolation:
       - ci-receipts/database.sha
       - ci-receipts/isolation-preflight.env
       - ci-receipts/owned-isolation.json
+      - ci-receipts/owned-isolation-diagnostic.json
+      - ci-receipts/owned-resource-bounds.json
+      - ci-receipts/isolation-families.json
+      - ci-receipts/isolation-preparation.json
 
 test_database_drift:
   stage: integration
@@ -358,11 +364,13 @@ e2e_local:
   script:
     - ci/gitlab/e2e-local.sh
   artifacts:
-    when: on_failure
+    when: always
     expire_in: 7 days
     paths:
       - playwright-report/
       - test-results/
+      - ci-receipts/e2e-local-diagnostic.json
+      - ci-receipts/owned-resource-bounds-e2e.json
 
 nightly_full_test:
   stage: scheduled

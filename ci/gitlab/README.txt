@@ -84,9 +84,14 @@ Supabase-managed PostgreSQL, GoTrue and PostgREST with pinned native ARM64
 manifests. Main and RAG have separate databases cloned from the pristine managed
 template before application migrations. No local auth stub or supplemental
 application grants are applied. Both real apps and forwarding gateways run in
-the 3-GiB job. The 1.5-GiB rootless DinD service contains PostgreSQL (768 MiB),
-GoTrue (128 MiB), two PostgREST processes (128 MiB each), and Redis (64 MiB).
-These are bounded launch allocations, not a claim of measured full-suite fit.
+the 3-GiB job. The rootless DinD service shares one 1.5-GiB, 1-CPU, 512-PID
+parent. The PostgreSQL (768 MiB), GoTrue (128 MiB), two PostgREST (128 MiB
+each), and Redis (64 MiB) launch flags remain requested child limits; this
+daemon's driver-none mode does not enforce them individually. Both isolation
+and E2E must observe their actual job and shared service parent bounds,
+identities, and baseline/final resource events. Unknown, excessive, changed
+or unavailable bounds, OOM events, PID denials or unexpected exits prevent
+acceptance. Actual swap limits and usage are disclosed separately.
 The complete existing reset/migration/RLS/grants/Stripe/RAG/ledger/cross-tenant
 sequence remains mandatory. A live approved trial must establish compatibility
 and capacity; source fixtures alone cannot activate or accept this environment.
@@ -102,6 +107,14 @@ CI_COMMIT_SHA and the launch tree/job. Vercel shared-host observations retain
 their existing semantics. Cleanup removes only this run's labeled resources;
 failed checks or cleanup remove the database acceptance receipt. Runtime secret
 files and logs stay private and are deleted, never included in artifacts.
+Before cleanup, always-retained diagnostics capture fixed stage names, elapsed
+time, exit/signal outcomes and allowlisted owned container/process state. The
+seven mandatory isolation families retain actual nonzero examined counts;
+skipped, zero-test or missing observations cannot pass. Preparation outcomes
+and actual resource evidence are also retained, without raw logs, commands,
+environment, SQL or credentials. Diagnostic publication failure blocks
+acceptance while cleanup still runs. E2E retains exited containers until its
+owned cleanup captures state, and reports cleanup failures as job failures.
 
 DESTINATION SETTINGS REQUIRED BEFORE CUTOVER
 

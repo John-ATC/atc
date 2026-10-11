@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { safeErrorCode } from "./runtime-evidence.mjs";
 
 /** Only exact names with this invocation's label are eligible for removal. */
 export function removeOwnedDockerResources(resources, run, docker) {
@@ -48,7 +49,7 @@ export function createOwnedFinalizer(context, effects = {}) {
     ...effects,
   };
   function cleanupFailure(component, error) {
-    const code = typeof error?.code === "string" && /^[A-Z0-9_]+$/.test(error.code) ? error.code : "FAILED";
+    const code = safeErrorCode(error);
     (status.errors ??= []).push({ component, code });
     status.failedStage ??= component;
     status.passed = false;
@@ -59,6 +60,11 @@ export function createOwnedFinalizer(context, effects = {}) {
     catch (error) { return cleanupFailure("receipt-removal", error); }
   }
   function writeStatus() {
+    if (context.evidence) {
+      context.evidence.data.cleanup = status.cleanup;
+      context.evidence.data.passed = status.passed;
+      context.evidence.write();
+    }
     io.mkdirSync(path.join(root, "ci-receipts"), { recursive: true });
     io.writeFileSync(path.join(root, "ci-receipts/owned-isolation.json"), JSON.stringify(status, null, 2) + "\n");
   }
@@ -73,6 +79,9 @@ export function createOwnedFinalizer(context, effects = {}) {
         try { await operation(); }
         catch (error) { okay = cleanupFailure(component, error); }
       };
+      // Persist before killing processes or deleting the only private runtime output.
+      await attempt("diagnostic-capture", () => context.captureDiagnostics?.());
+      await attempt("diagnostic-publication", () => context.evidence?.write());
       for (const signal of ["SIGTERM", "SIGKILL", 0]) {
         for (const child of resources.children) {
           if (!child.pid) continue;
@@ -135,6 +144,7 @@ export function createOwnedFinalizer(context, effects = {}) {
     state.successful = false;
     status.passed = false;
     status.failedStage = signal;
+    if (context.evidence) context.evidence.data.failure = context.evidence.end({ signal });
     invalidateReceipt();
     void finalize().finally(() => {
       invalidateReceipt();

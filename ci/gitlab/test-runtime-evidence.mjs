@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import vm from "node:vm";
+import { pathToFileURL } from "node:url";
+import { createRuntimeEvidence, observeOwnedContainers } from "./runtime-evidence.mjs";
+import { createOwnedFinalizer } from "./owned-isolation-lifecycle.mjs";
+import { examinedCounts, runIsolationChecks } from "./isolation-checks.mjs";
+
+const root = path.resolve(import.meta.dirname, "../..");
+const fixture = mkdtempSync(path.join(tmpdir(), "atc-runtime-evidence-"));
+const sentinel = "UNSAFE_PRIVATE_SENTINEL\npostgres://private.invalid/credential\n-----BEGIN PRIVATE KEY-----";
+let controls = 0;
+const read = file => JSON.parse(readFileSync(path.join(fixture, "ci-receipts", file), "utf8"));
+const noSecrets = value => {
+  const serialized = JSON.stringify(value);
+  for (const token of ["UNSAFE_PRIVATE_SENTINEL", "private.invalid", "BEGIN PRIVATE KEY", "Config.Env", "Password="])
+    assert.ok(!serialized.includes(token), `Private value retained: ${token}`);
+};
+try {
+  const evidence = createRuntimeEvidence(fixture, "owned-isolation", { CI_COMMIT_SHA: "a".repeat(40), CI_JOB_ID: "1234" });
+  const launcher = readFileSync(path.join(root, "ci/gitlab/owned-isolation.mjs"), "utf8");
+  const commandSource = launcher.slice(launcher.indexOf("function command("), launcher.indexOf("function dockerEnv("));
+  const dockerSource = launcher.slice(launcher.indexOf("function docker(args"), launcher.indexOf("function privateEnv("));
+  const execute = vm.runInNewContext(`${commandSource}\n${dockerSource}\ndocker`, {
+    evidence, root: fixture, log: undefined, stage: "managed-postgres", temporary: fixture, path,
+    dockerEnv: () => ({}), execFileSync: () => { throw Object.assign(new Error(sentinel), { status: 37, signal: "SIGTERM", stderr: sentinel, code: "UNSAFE_PRIVATE_SENTINEL" }); },
+  });
+  for (const [args, expected, options] of [
+    [["run"], "postgres-create", { substage: "postgres-create" }],
+    [["exec", "db", "pg_isready"], "postgres-readiness"],
+    [["exec", "db", "psql"], "postgres-role-passwords"],
+    [["pull"], "image-pull"], [["info"], "docker-info"], [["stop"], "auth-stop"], [["start"], "auth-start"],
+  ]) {
+    try { execute(args, options); assert.fail("Production command must propagate failure."); }
+    catch (error) { assert.equal(error.runtimeDiagnostic.substage, expected); evidence.data.failure = error.runtimeDiagnostic; }
+    evidence.write();
+    const stored = read("owned-isolation-diagnostic.json");
+    assert.equal(stored.failure.exitCode, 37); assert.equal(stored.failure.signal, "SIGTERM");
+    assert.equal(stored.failure.code, "FAILED"); noSecrets(stored); controls++;
+  }
+  const readySource = launcher.slice(launcher.indexOf("async function ready("), launcher.indexOf("async function httpOk("));
+  const ready = vm.runInNewContext(`${readySource}\nready`, { evidence, stage: "real-auth-schema", resources: { children: [] }, delay: async () => {} });
+  for (const [name, substage] of [["gotrue", "auth-readiness"], ["rest-main", "rest-main-readiness"], ["rest-rag", "rest-rag-readiness"], ["main-provenance", "main-app-readiness"], ["rag", "rag-app-readiness"]]) {
+    await assert.rejects(ready(name, async () => { throw new Error(sentinel); }, 2), error => {
+      assert.equal(error.runtimeDiagnostic.substage, substage); evidence.data.failure = error.runtimeDiagnostic; return true;
+    });
+    evidence.write(); noSecrets(read("owned-isolation-diagnostic.json")); controls++;
+  }
+  const captureSource = launcher.slice(launcher.indexOf("function captureResources("), launcher.indexOf("function startApp("));
+  const contextSource = launcher.slice(launcher.indexOf("const lifecycle = createOwnedFinalizer("), launcher.indexOf('for (const signal of ["SIGINT"'));
+  for (const phase of ["baseline", "final"]) {
+    const calls = [], resourceBounds = { capture(value) { calls.push(value); return { passed: false }; } };
+    const resourceContext = { evidence, stage: "managed-postgres", resourceBounds, resources: { containers: [], children: [] }, delay: async () => {},
+      root: fixture, receiptOutput: "unused", status: {}, state: { successful: false }, docker() {}, run: "unused", log: undefined, temporary: undefined,
+      observeOwnedContainers: () => [], createOwnedFinalizer: context => context };
+    const wired = vm.runInNewContext(`${readySource}\n${captureSource}\n${contextSource}\n({ ready, lifecycle })`, resourceContext);
+    if (phase === "baseline") await assert.rejects(wired.ready("managed-postgres", async () => true), error => error.code === "RESOURCE_BOUNDS");
+    else assert.throws(() => wired.lifecycle.captureDiagnostics(), error => error.code === "RESOURCE_BOUNDS");
+    assert.deepEqual(calls, [phase], "Both production resource gates must collect through the owned helper."); controls++;
+    const revertedSource = phase === "baseline" ? readySource.replace('if (label === "managed-postgres") captureResources("baseline");', '') : contextSource.replace('if (resourceBounds) captureResources("final");', '');
+    assert.notEqual(revertedSource, phase === "baseline" ? readySource : contextSource);
+    const reverted = vm.runInNewContext(`${phase === "baseline" ? revertedSource : readySource}\n${captureSource}\n${phase === "final" ? revertedSource : contextSource}\n({ ready, lifecycle })`, { ...resourceContext });
+    if (phase === "baseline") await assert.rejects(assert.rejects(reverted.ready("managed-postgres", async () => true)), /Missing expected rejection/);
+    else assert.throws(() => assert.throws(() => reverted.lifecycle.captureDiagnostics()), /Missing expected exception/);
+    controls++;
+  }
+  const run = "atc-isolation-1234-abcdef";
+  const states = observeOwnedContainers({ containers: [`${run}-db`, `${run}-auth`, `${run}-rest-main`] }, run, args => {
+    if (args.at(-1).endsWith("auth")) throw new Error(sentinel);
+    return JSON.stringify({ owner: run, image: `sha256:${"b".repeat(64)}`, Config: { Env: [sentinel] }, state: { Status: "exited", Running: false, ExitCode: 137, OOMKilled: true, Error: sentinel, Health: { Status: "unhealthy", Log: [sentinel] } } });
+  });
+  assert.equal(states[0].state.exitCode, 137); assert.equal(states[0].state.oomKilled, true);
+  assert.equal(states[1].observation, "unavailable"); assert.equal(states[1].state, null); noSecrets(states); controls++;
+  assert.equal(observeOwnedContainers({ containers: [`${run}-db`] }, run, () => JSON.stringify({ owner: "foreign", state: { Error: sentinel } }))[0].observation, "ownership-mismatch"); controls++;
+  evidence.data.ownedContainerState = states;
+  evidence.data.extra = sentinel; evidence.data.commit = sentinel; evidence.data.active = { stage: sentinel, substage: sentinel };
+  evidence.write(); noSecrets(read("owned-isolation-diagnostic.json")); controls++;
+  for (const output of ["[main] no drift", "[main] no drift\n[rag] SKIPPED — missing", "[main] no drift\n[main] no drift\n[rag] no drift", "[main] RLS DRIFT DETECTED\n[rag] no drift"]) {
+    const counts = examinedCounts("targets", output);
+    assert.ok(!counts.observed || counts.skipped > 0 || counts.failed > 0, "Missing, duplicate, skipped or drifting database observations cannot pass."); controls++;
+  }
+
+  for (const fault of ["none", "capture", "write", "cleanup", "signal"]) {
+    const receiptOutput = path.join(fixture, "ci-receipts/database.sha"), order = [];
+    writeFileSync(receiptOutput, "a".repeat(40));
+    const status = { passed: false, cleanup: false, commit: "a".repeat(40) }, state = { successful: true, stopping: false };
+    const diagnostic = createRuntimeEvidence(fixture, "owned-isolation", {}); diagnostic.begin("mandatory-database-isolation", "database-checks");
+    const finalize = createOwnedFinalizer({ root: fixture, receiptOutput, status, state, evidence: diagnostic,
+      resources: { containers: [], children: [], servers: [], network: false, volume: false },
+      temporary: path.join(fixture, "private-log"),
+      captureDiagnostics() { order.push("capture"); if (fault === "capture") throw new Error(sentinel); },
+    }, {
+      delay: async () => {}, console: { log() {}, error() {} }, setExitCode() {}, exit() {},
+      removeDocker() { order.push("docker"); return fault !== "cleanup"; },
+      rmSync(filename, options) { if (filename.endsWith("private-log")) order.push("private-delete"); rmSync(filename, options); },
+    });
+    const realWrite = diagnostic.write;
+    diagnostic.write = () => { order.push("write"); if (fault === "write") throw new Error(sentinel); realWrite(); };
+    if (fault === "signal") finalize.interrupt("SIGTERM");
+    await finalize.finalize();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(order.indexOf("write") < order.indexOf("docker"), "Diagnostic publication must precede destructive cleanup.");
+    assert.ok(order.includes("private-delete"), "Diagnostic failure must not suppress private-log removal.");
+    assert.equal(existsSync(receiptOutput), fault === "none"); noSecrets(status); controls++;
+  }
+
+  const bin = path.join(fixture, "bin"), privateDirectory = path.join(fixture, "private");
+  mkdirSync(bin); mkdirSync(privateDirectory, { mode: 0o700 });
+  writeFileSync(path.join(bin, "pnpm"), `#!${process.execPath}
+const fs=require('node:fs'); const args=process.argv.slice(2), report=args.find(a=>a.startsWith('--outputFile='));
+if(!report){process.stdout.write('[main] no drift\\n[rag] no drift\\n');process.exit(0);}
+const file=report.slice('--outputFile='.length), selected=file.includes(process.env.FIXTURE_FAMILY||'never-match');
+if(selected&&process.env.FIXTURE_MODE==='signal')process.kill(process.pid,'SIGTERM');
+if(selected&&process.env.FIXTURE_MODE==='missing')process.exit(0);
+if(selected&&process.env.FIXTURE_MODE==='malformed'){fs.writeFileSync(file,'{');process.exit(0);}
+if(selected&&process.env.FIXTURE_MODE==='oversized'){fs.writeFileSync(file,'');fs.truncateSync(file,32*1024*1024+1);process.exit(0);}
+const status=selected&&process.env.FIXTURE_MODE==='skip'?'pending':selected&&process.env.FIXTURE_MODE==='failure'?'failed':'passed';
+const rows=selected&&process.env.FIXTURE_MODE==='zero'?[]:[{status,title:${JSON.stringify(sentinel)},failureMessages:[${JSON.stringify(sentinel)}]}];
+fs.writeFileSync(file,JSON.stringify({success:status!=='failed',numTotalTests:rows.length,numPassedTests:rows.filter(r=>r.status==='passed').length,numFailedTests:rows.filter(r=>r.status==='failed').length,testResults:[{assertionResults:rows}]}));
+process.exit(status==='failed'?19:0);
+`, { mode: 0o755 });
+  const env = { PATH: `${bin}:${process.env.PATH}`, ATC_OWNED_EVIDENCE_DIR: privateDirectory };
+  assert.equal(await runIsolationChecks(fixture, env), true);
+  let families = read("isolation-families.json");
+  assert.equal(families.families.length, 7); assert.ok(families.families.every(row => row.attempted && row.completed && row.accepted)); noSecrets(families); controls++;
+  for (const mode of ["skip", "zero", "missing", "malformed", "oversized", "failure", "signal"]) {
+    assert.equal(await runIsolationChecks(fixture, { ...env, FIXTURE_FAMILY: "ledger-objects", FIXTURE_MODE: mode }), false);
+    families = read("isolation-families.json");
+    assert.ok(families.families.slice(0, 5).every(row => row.accepted));
+    assert.equal(families.families[5].accepted, false); assert.equal(families.families[6].attempted, false);
+    assert.equal(families.passed, false); noSecrets(families); controls++;
+  }
+  assert.deepEqual((await import("node:fs")).readdirSync(privateDirectory), [], "Raw reports must be removed after bounded counts are persisted.");
+
+  // The unchanged assertions must detect removal at the producer, not only malformed fixture data.
+  const mutants = path.join(fixture, "mutants"); mkdirSync(mutants);
+  copyFileSync(path.join(root, "ci/gitlab/runtime-evidence.mjs"), path.join(mutants, "runtime-evidence.mjs"));
+  const checks = readFileSync(path.join(root, "ci/gitlab/isolation-checks.mjs"), "utf8");
+  writeFileSync(path.join(mutants, "isolation-checks.mjs"), checks.replace('&& row.counts.examined > 0 && row.counts.skipped === 0 && row.counts.failed === 0', '&& row.counts.failed === 0'));
+  const mutated = await import(pathToFileURL(path.join(mutants, "isolation-checks.mjs")).href);
+  assert.equal(await mutated.runIsolationChecks(fixture, { ...env, FIXTURE_FAMILY: "ledger-objects", FIXTURE_MODE: "skip" }), true, "Removing the examined/skipped guard must reproduce false family acceptance."); controls++;
+  const disabledCommand = commandSource.replace('if (!diagnostic) error.runtimeDiagnostic = evidence.end(error);', '');
+  const withoutCapture = vm.runInNewContext(`${disabledCommand}\ncommand`, { evidence, root: fixture, log: undefined, stage: "managed-postgres", execFileSync: () => { throw Object.assign(new Error(sentinel), { status: 37 }); } });
+  assert.throws(() => {
+    try { withoutCapture("docker", [], { substage: "postgres-create" }); } catch (error) { assert.ok(error.runtimeDiagnostic, "Missing production failure capture"); }
+  }, /Missing production failure capture/); controls++;
+  writeFileSync(path.join(mutants, "owned-isolation-lifecycle.mjs"), readFileSync(path.join(root, "ci/gitlab/owned-isolation-lifecycle.mjs"), "utf8")
+    .replace('await attempt("diagnostic-publication", () => context.evidence?.write());', ''));
+  const revertedLifecycle = await import(pathToFileURL(path.join(mutants, "owned-isolation-lifecycle.mjs")).href);
+  const ordering = [];
+  const reverted = revertedLifecycle.createOwnedFinalizer({ root: fixture, resources: { containers: [], children: [], servers: [] },
+    receiptOutput: path.join(fixture, "ci-receipts/database.sha"), status: {}, state: { successful: false },
+    evidence: { data: {}, write() { ordering.push("write"); } },
+  }, { delay: async () => {}, removeDocker() { ordering.push("docker"); return true; }, setExitCode() {}, console: { log() {}, error() {} } });
+  await reverted.finalize();
+  assert.throws(() => assert.ok(ordering.indexOf("write") < ordering.indexOf("docker"), "Diagnostic publication must precede destructive cleanup."), /Diagnostic publication must precede/); controls++;
+  const entry = path.join(fixture, "ci/gitlab"); mkdirSync(entry, { recursive: true });
+  copyFileSync(path.join(root, "ci/gitlab/isolation-step.mjs"), path.join(entry, "isolation-step.mjs"));
+  copyFileSync(path.join(root, "ci/gitlab/runtime-evidence.mjs"), path.join(entry, "runtime-evidence.mjs"));
+  const preparation = spawnSync(process.execPath, [path.join(entry, "isolation-step.mjs"), "reset-main", process.execPath, "-e", "process.exit(23)"], { env: { PATH: process.env.PATH, ATC_OWNED_ISOLATION: "true" } });
+  assert.equal(preparation.status, 23); assert.equal(read("isolation-preparation.json").steps.at(-1).substage, "reset-main"); controls++;
+  const ci = JSON.parse(spawnSync("ruby", ["-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))", path.join(root, ".gitlab-ci.yml")], { encoding: "utf8" }).stdout);
+  for (const [job, files] of [["database_isolation", ["owned-isolation-diagnostic.json", "owned-resource-bounds.json", "isolation-families.json", "isolation-preparation.json"]], ["e2e_local", ["e2e-local-diagnostic.json", "owned-resource-bounds-e2e.json"]]]) {
+    assert.equal(ci[job].artifacts.when, "always");
+    for (const file of files) assert.ok(ci[job].artifacts.paths.includes(`ci-receipts/${file}`), `Required diagnostic artifact omitted: ${file}`);
+    controls++;
+  }
+  console.log(`OK: ${controls} runtime evidence controls; closed-schema redaction, production command/readiness failures, pre-cleanup persistence, seven family outcomes, skipped/zero/missing/signal failures, and producer reversions.`);
+} finally { rmSync(fixture, { recursive: true, force: true }); }

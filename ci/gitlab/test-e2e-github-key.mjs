@@ -59,8 +59,10 @@ function rejectedBeforeServices(changes) {
 }
 try {
   mkdirSync(path.join(fixture, "ci/gitlab"), { recursive: true }); mkdirSync(bin);
-  for (const file of ["e2e-local.sh", "e2e-github-key.mjs", "owned-isolation-config.mjs", "assert-git-metadata.sh", "require-vars.sh", "wait-docker-api.sh"])
+  for (const file of ["e2e-local.sh", "e2e-github-key.mjs", "owned-isolation-config.mjs", "runtime-evidence.mjs", "assert-git-metadata.sh", "require-vars.sh", "wait-docker-api.sh"])
     copyFileSync(path.join(root, "ci/gitlab", file), path.join(fixture, "ci/gitlab", file));
+  // Collection policy has its own production tests; this fixture checks that both shell gates are mandatory.
+  writeFileSync(path.join(fixture, "ci/gitlab/owned-resource-bounds.mjs"), `process.exit(process.env.FIXTURE_RESOURCE_FAILURE === process.argv[3] ? 41 : 0);`);
   assert.equal(run("git", ["init", "-q"]).status, 0);
   const stub = `#!${process.execPath}
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
@@ -71,8 +73,11 @@ fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({command, args,
 if (command === "prepare-postgrest.sh") fs.mkdirSync(".ci-bin", {recursive:true});
 if (command === "pnpm" && args[1] === "scripts/print-test-jwts.ts") process.stdout.write("NEXT_PUBLIC_SUPABASE_ANON_KEY=local-generated\\nSUPABASE_SERVICE_ROLE_KEY=local-generated\\n");
 if (command === "pnpm" && args.join(" ") === "exec playwright test") process.exit(Number(process.env.FIXTURE_PLAYWRIGHT_EXIT || 0));
+if (command === "docker" && args[0] === "inspect") process.stdout.write(args[2].startsWith('{"') ? JSON.stringify({owner:process.env.ATC_E2E_RESOURCE_RUN,image:'sha256:'+'b'.repeat(64),state:{Status:'exited',Running:false,ExitCode:17,OOMKilled:false}}) : process.env.ATC_E2E_RESOURCE_RUN);
+if (command === "docker" && args[0] === "exec" && process.env.FIXTURE_EARLY_EXIT === "true") process.exit(1);
+if (command === "docker" && args[0] === "rm") process.exit(Number(process.env.FIXTURE_CLEANUP_EXIT || 0));
 `;
-  for (const command of ["docker", "pnpm", "createdb", "psql"])
+  for (const command of ["docker", "pnpm", "createdb", "psql", "sleep"])
     writeFileSync(path.join(bin, command), stub, { mode: 0o755 });
   for (const command of ["prepare-postgrest.sh", "verify-revision.sh"])
     writeFileSync(path.join(fixture, "ci/gitlab", command), stub, { mode: 0o755 });
@@ -92,14 +97,16 @@ if (command === "pnpm" && args.join(" ") === "exec playwright test") process.exi
   rmSync(calls, { force: true });
   const accepted = run("bash", ["-xv", shell]);
   assert.equal(accepted.status, 0, "valid bounded key must reach the complete local E2E command sequence"); noLeak(accepted);
-  const steps = observations();
+  const steps = observations().filter(step => !(step.command === "docker" && step.args[0] === "inspect"));
+  const container = steps[1].args[3];
+  assert.match(container, /^atc-e2e-1234-[0-9a-f]{12}$/);
   for (const step of steps) {
     assert.equal(step.keyHash, digest(pem.trimEnd()), "consumer received a different private key");
     assert.equal(step.encodedRemoved, true, "encoded alias must not reach children");
   }
   assert.deepEqual(steps.map(({ command, args }) => `${command} ${args.join(" ")}`), [
-    "docker info", `docker run --detach --rm --name atc-e2e-1234 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER=postgres -e POSTGRES_DB=postgres -p 5432:5432 ${environment.ATC_PGVECTOR_IMAGE}`,
-    "docker exec atc-e2e-1234 pg_isready -U postgres", "docker exec atc-e2e-1234 pg_isready -U postgres",
+    "docker info", `docker run --detach --name ${container} --label atc.e2e=${container} --label atc.owned-isolation=${container} -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER=postgres -e POSTGRES_DB=postgres -p 5432:5432 ${environment.ATC_PGVECTOR_IMAGE}`,
+    `docker exec ${container} pg_isready -U postgres`, `docker exec ${container} pg_isready -U postgres`,
     "prepare-postgrest.sh ", "pnpm tsx scripts/print-test-jwts.ts", "pnpm exec playwright install chromium --with-deps",
     "createdb atc_main_test", "createdb atc_rag_test", "psql -d atc_rag_test -c CREATE EXTENSION IF NOT EXISTS vector;",
     "psql -d atc_main_test -f scripts/local-pg-bootstrap.sql", "psql -d atc_rag_test -f scripts/local-pg-bootstrap.sql",
@@ -107,13 +114,45 @@ if (command === "pnpm" && args.join(" ") === "exec playwright test") process.exi
     "psql -v ON_ERROR_STOP=1 -d atc_rag_test -f apps/rag/supabase/migrations/fixture.sql",
     "psql -v ON_ERROR_STOP=1 -d atc_main_test -f scripts/local-pg-grants.sql",
     "pnpm tsx scripts/seed-tier2-test.ts", "pnpm rls:coverage", "pnpm check:tenant-scoped-columns",
-    `verify-revision.sh ${environment.CI_COMMIT_SHA}`, "pnpm exec playwright test", "docker rm -f atc-e2e-1234",
+    `verify-revision.sh ${environment.CI_COMMIT_SHA}`, "pnpm exec playwright test", `docker rm -f ${container}`,
   ]);
   const failedTests = run("bash", [shell], { FIXTURE_PLAYWRIGHT_EXIT: "37" });
   assert.equal(failedTests.status, 37, "Playwright failure must fail the job");
   assert.equal(observations().at(-1).command, "docker"); noLeak(failedTests);
+  const diagnosticFile = path.join(fixture, "ci-receipts/e2e-local-diagnostic.json");
+  let diagnostic = JSON.parse(readFileSync(diagnosticFile, "utf8"));
+  assert.equal(diagnostic.failure.stage, "playwright"); assert.equal(diagnostic.failure.exitCode, 37); assert.equal(diagnostic.cleanup, true);
+  const earlyExit = run("bash", [shell], { FIXTURE_EARLY_EXIT: "true" });
+  assert.equal(earlyExit.status, 1);
+  diagnostic = JSON.parse(readFileSync(diagnosticFile, "utf8"));
+  assert.equal(diagnostic.failure.stage, "postgres-readiness"); assert.equal(diagnostic.ownedContainerState[0].state.exitCode, 17);
+  assert.equal(run("bash", [shell], { FIXTURE_CLEANUP_EXIT: "9" }).status, 1);
+  diagnostic = JSON.parse(readFileSync(diagnosticFile, "utf8"));
+  assert.equal(diagnostic.cleanup, false); assert.equal(diagnostic.passed, false);
+
+  for (const phase of ["baseline", "final"]) {
+    assert.notEqual(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase }).status, 0, `Missing ${phase} resource proof must fail E2E.`);
+    diagnostic = JSON.parse(readFileSync(diagnosticFile, "utf8"));
+    assert.equal(diagnostic.passed, false); assert.equal(diagnostic.failure.stage, `resource-${phase}`);
+  }
+  for (const alias of ["DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "DOCKER_AUTH_CONFIG", "DOCKER_API_VERSION"]) {
+    rmSync(calls, { force: true });
+    assert.equal(run("bash", [shell], { [alias]: "" }).status, 1);
+    assert.deepEqual(observations(), [], "Ambient Docker aliases must fail before any service access.");
+  }
+  assert.equal(run("bash", [shell], { DOCKER_HOST: "tcp://foreign:2375" }).status, 1);
 
   const productionShell = readFileSync(path.join(fixture, shell), "utf8");
+  for (const phase of ["baseline", "final"]) {
+    const changed = productionShell.replace(`node ci/gitlab/owned-resource-bounds.mjs e2e ${phase}`, "true");
+    assert.notEqual(changed, productionShell);
+    writeFileSync(path.join(fixture, shell), changed);
+    assert.equal(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase }).status, 0, `Removing the production ${phase} gate must reproduce false acceptance.`);
+  }
+  writeFileSync(path.join(fixture, shell), productionShell.replace('node ci/gitlab/runtime-evidence.mjs finish "$result" "$exit_signal" "$container" || failed=1', 'true'));
+  assert.equal(run("bash", [shell], { FIXTURE_PLAYWRIGHT_EXIT: "37" }).status, 37);
+  assert.equal(JSON.parse(readFileSync(diagnosticFile, "utf8")).failure, null, "Removing final failure capture must reproduce the missing evidence.");
+  writeFileSync(path.join(fixture, shell), productionShell);
   writeFileSync(path.join(fixture, shell), productionShell.replace('GITHUB_APP_PRIVATE_KEY="$(node ci/gitlab/e2e-github-key.mjs)"', 'GITHUB_APP_PRIVATE_KEY="ci-placeholder-private-key"'));
   assert.throws(() => rejectedBeforeServices({ ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: undefined }), /unsafe credential must fail/);
   assert.ok(observations().some(step => step.command === "docker"), "disabled consumer must expose the service-start regression");
@@ -133,7 +172,7 @@ if (command === "pnpm" && args.join(" ") === "exec playwright test") process.exi
   assert.ok(!Object.hasOwn(ci.e2e_local.variables, "GITHUB_APP_PRIVATE_KEY"));
   assert.deepEqual(ci.e2e_local.script, [shell]);
   assert.ok(ci.gitlab_migration_validation.script.includes("node ci/gitlab/test-e2e-github-key.mjs"));
-  console.log(`OK: 3 private-PEM formats; ${invalid.length} unsafe inputs rejected before services; ${steps.length} unchanged E2E steps; no credential traces; test failure propagation; 3 production guard-removal falsifiers.`);
+  console.log(`OK: 3 private-PEM formats; ${invalid.length} unsafe inputs rejected before services; ${steps.length} retained E2E steps; no credential traces; early-exit/test-failure/cleanup and resource evidence; 6 production guard-removal falsifiers.`);
 } finally {
   rmSync(fixture, { recursive: true, force: true });
 }

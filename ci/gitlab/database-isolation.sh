@@ -7,9 +7,18 @@ case "$mode" in
   focused) ;;
   *) echo "ERROR: database-isolation mode must be focused or nightly." >&2; exit 1 ;;
 esac
+step() {
+  local label=$1
+  shift
+  if [[ "${ATC_OWNED_ISOLATION:-}" == true ]]; then
+    node ci/gitlab/isolation-step.mjs "$label" "$@"
+  else
+    "$@"
+  fi
+}
 
 if [[ ${ATC_OWNED_ISOLATION+x} || ${ATC_OWNED_RUNTIME_RECEIPT+x} ]]; then
-  node ci/gitlab/owned-isolation-bindings.mjs --assert
+  step bindings-before node ci/gitlab/owned-isolation-bindings.mjs --assert
 fi
 
 ci/gitlab/require-vars.sh \
@@ -28,12 +37,12 @@ export SUPABASE_DB_URL="$SUPABASE_TEST_DB_URL"
 export SUPABASE_RAG_DB_URL="$SUPABASE_RAG_TEST_DB_URL"
 export STRIPE_SECRET_KEY="$STRIPE_TEST_SECRET_KEY"
 export CROSS_TENANT_FIXTURES=true
-ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
+step revision ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 mkdir -p ci-receipts
 rm -f ci-receipts/database.sha
 export CRITICAL_DB_OUTPUT="$PWD/ci-receipts/isolation-preflight.env"
 : > "$CRITICAL_DB_OUTPUT"
-pnpm tsx scripts/check-critical-rag-db.ts
+step critical-decisions pnpm tsx scripts/check-critical-rag-db.ts
 if [[ "$(cat "$CRITICAL_DB_OUTPUT")" != $'run_main_rls=true\nrun_rag_scope=true' ]]; then
   echo "ERROR: both critical isolation decisions must explicitly authorize execution." >&2
   exit 1
@@ -41,18 +50,22 @@ fi
 ci/gitlab/prepare-test-db.sh main
 ci/gitlab/prepare-test-db.sh rag
 if [[ "${ATC_OWNED_ISOLATION:-}" == true ]]; then
-  node ci/gitlab/owned-isolation-bindings.mjs --reload
+  step schema-reload node ci/gitlab/owned-isolation-bindings.mjs --reload
 fi
-pnpm rls:check
-pnpm grants:check
-pnpm vitest run apps/main/test/integration/rls.test.ts
-pnpm vitest run apps/main/test/integration/stripe-webhook.test.ts
-pnpm -C apps/rag exec vitest run test/integration/retrieval-scope-isolation.test.ts
-pnpm vitest run tests/integration/scripts/check-ledger-objects-db.test.ts
-pnpm test:cross-tenant
+if [[ "${ATC_OWNED_ISOLATION:-}" == true ]]; then
+  node ci/gitlab/isolation-checks.mjs
+else
+  pnpm rls:check
+  pnpm grants:check
+  pnpm vitest run apps/main/test/integration/rls.test.ts
+  pnpm vitest run apps/main/test/integration/stripe-webhook.test.ts
+  pnpm -C apps/rag exec vitest run test/integration/retrieval-scope-isolation.test.ts
+  pnpm vitest run tests/integration/scripts/check-ledger-objects-db.test.ts
+  pnpm test:cross-tenant
+fi
 
 if [[ "${ATC_OWNED_ISOLATION:-}" == true ]]; then
-  node ci/gitlab/owned-isolation-bindings.mjs --assert
+  step bindings-after node ci/gitlab/owned-isolation-bindings.mjs --assert
 fi
 
 mkdir -p ci-receipts

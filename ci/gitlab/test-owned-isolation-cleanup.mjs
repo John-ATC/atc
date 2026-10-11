@@ -129,7 +129,7 @@ try {
   const entrypoint = path.join(fixtures, "entrypoint");
   mkdirSync(path.join(entrypoint, "ci/gitlab"), { recursive: true });
   mkdirSync(path.join(entrypoint, "ci-receipts"));
-  for (const name of ["owned-isolation.mjs", "owned-isolation-config.mjs", "owned-isolation-provenance.mjs", "owned-isolation-gateway.mjs", "owned-isolation-lifecycle.mjs", "assert-git-metadata.sh"]) {
+  for (const name of ["owned-isolation.mjs", "owned-isolation-config.mjs", "owned-isolation-provenance.mjs", "owned-isolation-gateway.mjs", "owned-isolation-lifecycle.mjs", "runtime-evidence.mjs", "isolation-checks.mjs", "owned-resource-bounds.mjs", "assert-git-metadata.sh"]) {
     copyFileSync(new URL(name, import.meta.url), path.join(entrypoint, "ci/gitlab", name));
   }
   const stale = path.join(entrypoint, "ci-receipts/database.sha");

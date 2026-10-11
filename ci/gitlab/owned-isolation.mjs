@@ -8,13 +8,19 @@ import { bindingKeys, images, makeEnvironment } from "./owned-isolation-config.m
 import { checkedSource, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
 import { startGateway } from "./owned-isolation-gateway.mjs";
 import { createOwnedFinalizer } from "./owned-isolation-lifecycle.mjs";
+import { atomicEvidence, createRuntimeEvidence, observeOwnedContainers } from "./runtime-evidence.mjs";
+import { initializeIsolationChecks } from "./isolation-checks.mjs";
+import { createOwnedResourceBounds } from "./owned-resource-bounds.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
+const evidence = createRuntimeEvidence(root, "owned-isolation");
+evidence.begin("preflight");
 const resources = { containers: [], children: [], servers: [], network: false, volume: false };
 let stage = "preflight";
 let temporary;
 let log;
 let run;
+let resourceBounds;
 const state = { successful: false, stopping: false };
 const receiptOutput = path.join(root, "ci-receipts/database.sha");
 const status = { schema: 1, passed: false, stages: [], cleanup: false, images,
@@ -22,15 +28,27 @@ const status = { schema: 1, passed: false, stages: [], cleanup: false, images,
     postgresMiB: 768, authMiB: 128, restEachMiB: 128, redisMiB: 64, appHeapEachMiB: 1024 } };
 
 function command(executable, args, options = {}) {
-  return execFileSync(executable, args, { cwd: root, encoding: "utf8", timeout: 180_000,
-    stdio: ["pipe", "pipe", log ?? "pipe"], maxBuffer: 1024 * 1024, ...options });
+  const { substage = "preflight", diagnostic = false, ...execution } = options;
+  if (!diagnostic) evidence.begin(stage, substage);
+  try {
+    const result = execFileSync(executable, args, { cwd: root, encoding: "utf8", timeout: 180_000,
+      stdio: ["pipe", "pipe", log ?? "pipe"], maxBuffer: 1024 * 1024, ...execution });
+    if (!diagnostic) evidence.end();
+    return result;
+  } catch (error) {
+    if (!diagnostic) error.runtimeDiagnostic = evidence.end(error);
+    throw error;
+  }
 }
 function dockerEnv() {
   return { PATH: process.env.PATH, HOME: process.env.HOME, LANG: process.env.LANG,
     DOCKER_HOST: "tcp://docker:2375", DOCKER_TLS_CERTDIR: "", DOCKER_CONFIG: path.join(temporary, "docker-client") };
 }
 function docker(args, options) {
-  return command("docker", ["--config", path.join(temporary, "docker-client"), "--host", "tcp://docker:2375", ...args], { ...options, env: dockerEnv() });
+  let substage = { info: "docker-info", pull: "image-pull", stop: "auth-stop", start: "auth-start" }[args[0]];
+  if (["network", "volume"].includes(args[0]) && args[1] === "create") substage = `${args[0]}-create`;
+  if (args[0] === "exec") substage = args.includes("pg_isready") ? "postgres-readiness" : stage === "managed-postgres" ? "postgres-role-passwords" : "database-clone";
+  return command("docker", ["--config", path.join(temporary, "docker-client"), "--host", "tcp://docker:2375", ...args], { substage, ...options, env: dockerEnv() });
 }
 function privateEnv(name, entries) {
   const filename = path.join(temporary, `${name}.env`);
@@ -45,21 +63,53 @@ function service(name, image, memory, env, args = [], extra = []) {
   docker(["run", "--detach", "--name", fullName, "--label", `atc.owned-isolation=${run}`,
     "--network", run, "--network-alias", name, "--memory", `${memory}m`, "--memory-swap", `${memory}m`,
     "--cpus", "1", "--pids-limit", "128", "--security-opt", "no-new-privileges:true",
-    "--env-file", privateEnv(name, env), ...extra, image, ...args]);
+    "--env-file", privateEnv(name, env), ...extra, image, ...args], { substage: `${name === "db" ? "postgres" : name}-create` });
   return fullName;
 }
 async function ready(label, condition, seconds = 90) {
+  const began = Date.now();
+  const substage = { "managed-postgres": "postgres-readiness", gotrue: "auth-readiness", "main-provenance": "main-app-readiness", rag: "rag-app-readiness" }[label] ?? `${label}-readiness`;
+  let lastError;
   for (let i = 0; i < seconds; i++) {
-    if (resources.children.some(child => child.exitCode !== null)) throw new Error("An owned app exited.");
-    try { if (await condition()) return; } catch { /* readiness failures remain private */ }
+    evidence.begin(stage, substage);
+    const exited = resources.children.find(child => child.spawnError || child.exitCode != null || child.signalCode != null);
+    if (exited) {
+      const error = exited.spawnError ?? Object.assign(new Error("An owned app exited."), { code: "UNEXPECTED_EXIT", exitCode: exited.exitCode, signal: exited.signalCode });
+      error.runtimeDiagnostic ??= evidence.end(error);
+      throw error;
+    }
+    let succeeded = false;
+    try { succeeded = await condition(); }
+    catch (error) { lastError = error; }
+    if (succeeded) {
+      evidence.end().elapsedMs = Date.now() - began;
+      if (label === "managed-postgres") captureResources("baseline");
+      return;
+    }
     await delay(1000);
   }
-  throw new Error(`Owned service did not become ready: ${label}`);
+  evidence.begin(stage, substage);
+  const error = Object.assign(new Error("Owned service readiness failed."), { code: "ETIMEDOUT", status: lastError?.status, signal: lastError?.signal });
+  error.runtimeDiagnostic = evidence.end(error);
+  error.runtimeDiagnostic.elapsedMs = Date.now() - began;
+  throw error;
 }
 async function httpOk(url) {
   return (await fetch(url, { signal: AbortSignal.timeout(3000) })).ok;
 }
+function captureResources(phase) {
+  evidence.begin(stage, `resource-${phase}`);
+  try {
+    if (!resourceBounds?.capture(phase).passed) throw Object.assign(new Error("Actual resource containment unavailable."), { code: "RESOURCE_BOUNDS" });
+    evidence.end();
+  } catch (error) {
+    error.runtimeDiagnostic = evidence.end(error);
+    evidence.data.failure ??= error.runtimeDiagnostic;
+    throw error;
+  }
+}
 function startApp(app, port, env) {
+  evidence.begin(stage, `${app}-app-spawn`);
   const appEnv = { ...env };
   // The actual Git checkout supplies provenance; the expected event SHA stays with the verifier.
   delete appEnv.CI_COMMIT_SHA;
@@ -67,19 +117,36 @@ function startApp(app, port, env) {
   const child = spawn("pnpm", ["exec", "next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
     cwd: path.join(root, "apps", app), env: appEnv, detached: true, stdio: ["ignore", log, log],
   });
-  child.on("error", () => {});
+  child.ownedName = app;
+  child.on("error", error => { child.spawnError = error; error.runtimeDiagnostic = evidence.end(error); });
   resources.children.push(child);
 }
 async function childCommand(env) {
+  evidence.begin(stage, "database-checks");
   const child = spawn("bash", ["ci/gitlab/database-isolation.sh"], { cwd: root, env, detached: true, stdio: ["ignore", log, log] });
+  child.ownedName = "database-checks";
   resources.children.push(child);
   return await new Promise((resolve, reject) => {
     child.once("error", reject);
-    child.once("exit", (code, signal) => code === 0 && signal === null ? resolve() : reject(new Error("Mandatory database checks failed.")));
+    child.once("exit", (code, signal) => {
+      if (code === 0 && signal === null) { evidence.end(); resolve(); }
+      else reject(Object.assign(new Error("Mandatory database checks failed."), { status: code, signal }));
+    });
   });
 }
 const lifecycle = createOwnedFinalizer({
-  root, resources, receiptOutput, status, state, docker,
+  root, resources, receiptOutput, status, state, docker, evidence,
+  captureDiagnostics() {
+    evidence.data.ownedContainerState = observeOwnedContainers(resources, run, (args, options) => docker(args, { ...options, diagnostic: true }));
+    evidence.data.ownedProcessState = resources.children.map(child => ({ family: child.ownedName, exitCode: child.exitCode, signal: child.signalCode }));
+    if (resourceBounds) captureResources("final");
+    if (state.successful && (evidence.data.ownedContainerState.some(row => row.observation !== "observed" || row.state?.running !== true || row.state?.oomKilled !== false)
+      || resources.children.some(child => child.ownedName !== "database-checks" && (child.spawnError || child.exitCode != null || child.signalCode != null)))) {
+      const error = Object.assign(new Error("An owned runtime exited before acceptance."), { code: "UNEXPECTED_EXIT" });
+      evidence.data.failure = evidence.end(error);
+      throw error;
+    }
+  },
   get run() { return run; },
   get log() { return log; },
   get temporary() { return temporary; },
@@ -87,6 +154,8 @@ const lifecycle = createOwnedFinalizer({
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => lifecycle.interrupt(signal));
 
 try {
+  initializeIsolationChecks(root);
+  atomicEvidence(path.join(root, "ci-receipts/isolation-preparation.json"), { schema: 1, steps: [] });
   const source = checkedSource(root, process.env.CI_COMMIT_SHA);
   const generated = makeEnvironment(process.env);
   for (const directory of [root, path.join(root, "apps/main"), path.join(root, "apps/rag")]) {
@@ -101,11 +170,14 @@ try {
   log = openSync(path.join(temporary, "runtime.log"), "wx", 0o600);
   run = `atc-isolation-${process.env.CI_JOB_ID}-${randomBytes(6).toString("hex")}`;
   const env = generated.env;
+  env.ATC_OWNED_EVIDENCE_DIR = temporary;
   status.commit = source.commit;
   status.tree = source.tree;
   status.jobId = process.env.CI_JOB_ID;
   status.run = run;
-  command("bash", ["ci/gitlab/wait-docker-api.sh"], { env: dockerEnv(), stdio: ["ignore", log, log] });
+  resourceBounds = createOwnedResourceBounds({ root, ...source, jobId: process.env.CI_JOB_ID, run,
+    get containers() { return resources.containers; }, docker: (args, options) => docker(args, { ...options, diagnostic: true }) });
+  command("bash", ["ci/gitlab/wait-docker-api.sh"], { substage: "docker-api", env: dockerEnv(), stdio: ["ignore", log, log] });
   const info = JSON.parse(docker(["info", "--format", "{{json .}}"]));
   if (!["aarch64", "arm64"].includes(info.Architecture) || !info.SecurityOptions.some(value => value.includes("rootless"))) {
     throw new Error("Owned isolation requires the ARM64 rootless job service.");
@@ -149,8 +221,12 @@ try {
   }
   service("redis", images.redis, 64, {}, ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb",
     "--maxmemory-policy", "noeviction"], ["--publish", "16379:6379"]);
+  evidence.begin(stage, "gateway-main");
   resources.servers.push(await startGateway(54321, 13000, generated.anon, generated.service));
+  evidence.end();
+  evidence.begin(stage, "gateway-rag");
   resources.servers.push(await startGateway(54322, 13001, generated.anon, generated.service));
+  evidence.end();
   status.stages.push("managed-main-rag-auth-rest-ready");
   const key = randomBytes(32).toString("hex");
   const launchFile = path.join(temporary, "launch.json");
@@ -173,11 +249,15 @@ try {
   status.stages.push("real-main-rag-apps-ready");
   stage = "mandatory-database-isolation";
   await childCommand({ ...env, NODE_OPTIONS: "--max-old-space-size=768" });
+  evidence.begin(stage, "source-verification");
   checkedSource(root, process.env.CI_COMMIT_SHA);
+  evidence.end();
+  evidence.begin(stage, "receipt-verification");
   if (readFileSync(receiptOutput, "utf8").trim() !== source.commit) throw new Error("Database receipt does not match tested checkout.");
   status.stages.push("all-mandatory-isolation-checks-passed");
   state.successful = true;
-} catch {
+} catch (error) {
+  evidence.data.failure = error.runtimeDiagnostic ?? evidence.end(error);
   console.error(`ERROR: owned isolation failed during ${stage}; no acceptance receipt is valid.`);
   status.failedStage = stage;
 } finally {
