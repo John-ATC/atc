@@ -4,6 +4,7 @@ import { closeSync, constants, fstatSync, mkdirSync, mkdtempSync, openSync, read
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { images } from "./owned-isolation-config.mjs";
 import { checkedSource } from "./owned-isolation-provenance.mjs";
 
@@ -34,12 +35,19 @@ function numeric(value, positive = false) {
   return number;
 }
 function limited(value, pattern, code) {
-  requireValue(typeof value === "string" && pattern.test(value), code);
+  requireValue(typeof value === "string" && !/[\x00-\x1f\x7f]/.test(value) && pattern.test(value), code);
   return value;
 }
 function safeError(error) {
   return error instanceof ResourceObservationError ? error.code
     : ["ENOENT", "EACCES", "EPERM", "ETIMEDOUT", "ENOTDIR"].includes(error?.code) ? error.code : "OBSERVATION_UNAVAILABLE";
+}
+function timestamp(value, nanoseconds = false) {
+  limited(value, nanoseconds ? /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.[0-9]{1,9})?Z$/
+    : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.[0-9]{3}Z$/, "INVALID_OBSERVATION_TIME");
+  const canonical = value.replace(/(?:\.([0-9]+))?Z$/, (_, fraction = "") => "." + fraction.padEnd(3, "0").slice(0, 3) + "Z");
+  requireValue(Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === canonical, "INVALID_OBSERVATION_TIME");
+  return value;
 }
 function optionalNumeric(value) { return value === "unavailable" ? { status: "unavailable" } : { status: "observed", value: numeric(value) }; }
 
@@ -93,7 +101,7 @@ export function parseCgroupObservation(text, challenge) {
   const mount = one("mount").split(" ");
   const separator = mount.indexOf("-");
   requireValue(separator >= 6 && mount[separator + 1] === "cgroup2" && mount[3] === "/" && mount[4] === "/sys/fs/cgroup"
-    && /^\d+:\d+$/.test(mount[2]), "UNSUPPORTED_CGROUP_MOUNT");
+    && /^[0-9]{1,20}:[0-9]{1,20}$/.test(mount[2]), "UNSUPPORTED_CGROUP_MOUNT");
   const cpu = one("cpu.max").split(/\s+/);
   requireValue(cpu.length === 2, "INVALID_CPU_LIMIT");
   const quota = numeric(cpu[0], true);
@@ -112,6 +120,9 @@ export function parseCgroupObservation(text, challenge) {
   };
   const swap = one("memory.swap.max");
   const pids = one("pids.max");
+  const hostSwapTotalBytes = numeric(one("SwapTotal:")) * 1024;
+  const hostSwapFreeBytes = numeric(one("SwapFree:")) * 1024;
+  requireValue(Number.isSafeInteger(hostSwapTotalBytes) && Number.isSafeInteger(hostSwapFreeBytes), "INVALID_NUMERIC_MEASUREMENT");
   return {
     observationStatus: "observed", challenge,
     identity: {
@@ -131,7 +142,7 @@ export function parseCgroupObservation(text, challenge) {
     usage: {
       memoryCurrentBytes: numeric(one("memory.current")), memoryPeakBytes: optionalNumeric(one("memory.peak")),
       pidsCurrent: numeric(one("pids.current")), pidsPeak: optionalNumeric(one("pids.peak")),
-      hostSwapTotalBytes: numeric(one("SwapTotal:")) * 1024, hostSwapFreeBytes: numeric(one("SwapFree:")) * 1024,
+      hostSwapTotalBytes, hostSwapFreeBytes,
     },
     memoryEvents: counters("memory.events", ["oom", "oom_kill"], memoryKeys),
     pidsEvents: counters("pids.events", ["max"], ["max"]),
@@ -179,7 +190,7 @@ function containerObservation(raw, name, run, expectedImage) {
   requireValue(raw.State && typeof raw.State.OOMKilled === "boolean" && typeof raw.State.Running === "boolean"
     && typeof raw.State.Dead === "boolean" && typeof raw.State.Restarting === "boolean"
     && Number.isSafeInteger(raw.State.Pid) && raw.State.Pid > 0 && Number.isSafeInteger(raw.State.ExitCode)
-    && Number.isSafeInteger(raw.RestartCount), "CONTAINER_STATE_UNAVAILABLE");
+    && raw.State.ExitCode >= 0 && raw.State.ExitCode <= 255 && Number.isSafeInteger(raw.RestartCount) && raw.RestartCount >= 0, "CONTAINER_STATE_UNAVAILABLE");
   const requested = { memoryBytes: host.Memory, memorySwapBytes: host.MemorySwap, nanoCpus: host.NanoCpus, pids: host.PidsLimit ?? null };
   requireValue([requested.memoryBytes, requested.memorySwapBytes, requested.nanoCpus].every(value => Number.isSafeInteger(value) && value >= 0)
     && (requested.pids === null || (Number.isSafeInteger(requested.pids) && requested.pids >= -1)), "INVALID_CHILD_REQUEST");
@@ -191,13 +202,13 @@ function containerObservation(raw, name, run, expectedImage) {
   }
   return {
     observationStatus: "observed", name, id: limited(raw.Id, containerId, "INVALID_CONTAINER_ID"),
-    image: limited(raw.Config.Image, /^[a-zA-Z0-9._/:@-]+@sha256:[0-9a-f]{64}$/, "UNPINNED_CHILD_IMAGE"),
+    image: limited(raw.Config.Image, /^[a-zA-Z0-9._/:@-]{1,1024}@sha256:[0-9a-f]{64}$/, "UNPINNED_CHILD_IMAGE"),
     ownedRun: run, pidInDaemonNamespace: raw.State.Pid, requestedChildLimits: requested, childEnforcement: false,
     membership: "inferred-from-verified-ordinary-launch-in-current-rootless-driver-none-daemon",
     launchLineage: "no-alternate-cgroup-pid-namespace-privilege-capability-or-host-mount",
     state: { running: raw.State.Running, oomKilled: raw.State.OOMKilled, dead: raw.State.Dead, restarting: raw.State.Restarting,
       exitCode: raw.State.ExitCode, restartCount: raw.RestartCount,
-      startedAt: limited(raw.State.StartedAt, /^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/, "INVALID_CONTAINER_START") },
+      startedAt: timestamp(raw.State.StartedAt, true) },
   };
 }
 function same(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
@@ -260,7 +271,7 @@ export function evaluateOwnedResourceBounds(snapshot, baseline = null) {
     childEnforcement: false, runtimeAcceptance: false };
 }
 
-function assertClosedBaseline(snapshot) {
+function assertClosedBaseline(snapshot, context) {
   const keys = (value, allowed) => requireValue(value && typeof value === "object" && !Array.isArray(value)
     && Object.keys(value).every(key => allowed.includes(key)), "UNRECOGNIZED_BASELINE_FIELD");
   keys(snapshot, ["binding", "phase", "observationStatus", "observedAt", "daemon", "job", "service", "witnessId", "containers", "errors", "result"]);
@@ -292,6 +303,65 @@ function assertClosedBaseline(snapshot) {
     keys(container.requestedChildLimits, ["memoryBytes", "memorySwapBytes", "nanoCpus", "pids"]);
     keys(container.state, ["running", "oomKilled", "dead", "restarting", "exitCode", "restartCount", "startedAt"]);
   }
+  // Re-enter the production parsers instead of trusting a JSON field merely because
+  // its key is known. Exact comparison also rejects coercions, missing fields and
+  // forged derived/enum values before the saved object can reach an artifact.
+  const restoreSample = sample => {
+    const identity = sample.identity;
+    const scalar = value => value.status === "unbounded" ? "max" : value.value;
+    const peak = value => value.status === "unavailable" ? "unavailable" : value.value;
+    const lines = [
+      ["challenge", sample.challenge], ["hostname", identity.hostname],
+      ["bootId", identity.bootIdStatus === "unavailable" ? "unavailable" : identity.bootId],
+      ["namespace", identity.namespace], ["device", identity.device], ["inode", identity.inode],
+      ["selfMembership", identity.membership], ["initMembership", identity.initMembership],
+      ["mount", `1 0 ${identity.mountDevice} ${identity.mountRoot} ${identity.mountPoint} ro - cgroup2 cgroup rw`],
+      ["memory.max", sample.limits.memoryBytes], ["memory.swap.max", scalar(sample.limits.swap)],
+      ["memory.current", sample.usage.memoryCurrentBytes], ["memory.peak", peak(sample.usage.memoryPeakBytes)],
+      ["pids.max", scalar(sample.limits.pids)], ["pids.current", sample.usage.pidsCurrent], ["pids.peak", peak(sample.usage.pidsPeak)],
+      ["cpu.max", `${sample.limits.cpu.quota} ${sample.limits.cpu.period}`],
+      ["SwapTotal:", sample.usage.hostSwapTotalBytes / 1024], ["SwapFree:", sample.usage.hostSwapFreeBytes / 1024],
+    ];
+    for (const [field, values] of [["memory.events", sample.memoryEvents], ["pids.events", sample.pidsEvents], ["cpu.stat", sample.cpuStat]]) {
+      for (const [key, value] of Object.entries(values)) lines.push([field, `${key} ${value}`]);
+    }
+    return parseCgroupObservation(lines.map(([key, value]) => `${key}=${value}\n`).join(""), sample.challenge);
+  };
+  const daemon = snapshot.daemon;
+  const restored = {
+    binding: binding(snapshot.binding), phase: "baseline", observationStatus: "observed", observedAt: timestamp(snapshot.observedAt),
+    daemon: daemonObservation({ ID: daemon.id, Name: daemon.name, Architecture: daemon.architecture,
+      CgroupDriver: daemon.cgroupDriver, CgroupVersion: daemon.cgroupVersion,
+      SecurityOptions: daemon.securityOptions.map(value => `name=${value}`), ...daemon.controllerSupport }),
+    job: restoreSample(snapshot.job), service: restoreSample(snapshot.service),
+    witnessId: limited(snapshot.witnessId, containerId, "INVALID_CONTAINER_ID"),
+    containers: snapshot.containers.map(container => {
+      const run = snapshot.binding.run;
+      const name = container.name;
+      requireValue(typeof name === "string" && /^[a-zA-Z0-9_.-]{1,128}$/.test(name)
+        && (run.startsWith("atc-isolation-") ? name.startsWith(run + "-") : name === run), "INVALID_OWNED_NAMES");
+      const role = name.slice(run.length + 1);
+      const expectedImage = run.startsWith("atc-isolation-")
+        ? ({ db: images.postgres, auth: images.auth, "rest-main": images.rest, "rest-rag": images.rest, redis: images.redis })[role]
+        : context.witnessImage;
+      const requested = container.requestedChildLimits;
+      const state = container.state;
+      const result = containerObservation({ Id: container.id, Name: "/" + name, RestartCount: state.restartCount,
+        Config: { Image: container.image, Labels: { "atc.owned-isolation": container.ownedRun } },
+        HostConfig: { Privileged: false, CgroupnsMode: "private", CgroupParent: "", PidMode: "", IpcMode: "private",
+          Memory: requested.memoryBytes, MemorySwap: requested.memorySwapBytes, NanoCpus: requested.nanoCpus, PidsLimit: requested.pids },
+        State: { Running: state.running, OOMKilled: state.oomKilled, Dead: state.dead, Restarting: state.restarting,
+          Pid: container.pidInDaemonNamespace, ExitCode: state.exitCode, StartedAt: state.startedAt },
+      }, name, run, expectedImage);
+      if (result.id === snapshot.witnessId) result.membership = "directly-measured-live-postgres-cgroup-parent";
+      return result;
+    }), errors: [],
+  };
+  requireValue(new Set(restored.containers.map(value => value.id)).size === restored.containers.length
+    && new Set(restored.containers.map(value => value.name)).size === restored.containers.length
+    && restored.containers.filter(value => value.id === restored.witnessId).length === 1, "INVALID_BASELINE_EVIDENCE");
+  restored.result = evaluateOwnedResourceBounds(restored);
+  requireValue(isDeepStrictEqual(snapshot, restored), "INVALID_BASELINE_VALUE");
 }
 
 function readPrivateEvidence(filename) {
@@ -321,7 +391,7 @@ export function createOwnedResourceBounds(context, effects = {}) {
       requireValue(previous.schema === 1 && same(previous.binding, expected) && previous.baseline?.result?.passed === true
         && previous.final === null, "BASELINE_BINDING_CHANGED");
       // Retain only the record this exact module emitted; an unrecognized shape cannot be healthy.
-      assertClosedBaseline(previous.baseline);
+      assertClosedBaseline(previous.baseline, context);
       requireValue(evaluateOwnedResourceBounds(previous.baseline).passed, "INVALID_BASELINE_EVIDENCE");
       evidence.baseline = previous.baseline;
     } catch (error) { baselineReadError = safeError(error); }

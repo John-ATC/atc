@@ -198,6 +198,66 @@ try {
     cases++;
   }
 
+  // Enumerate every saved leaf and collection boundary. A recognized key does
+  // not make its value publishable, even when the resource outcome is rejected.
+  const closed = setup({ all: true });
+  assert.equal(closed.resource.capture("baseline").passed, true);
+  const original = JSON.parse(readFileSync(closed.resource.output, "utf8"));
+  const paths = [];
+  function visit(value, trail = []) {
+    if (Array.isArray(value)) paths.push(trail);
+    if (value !== null && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) visit(child, [...trail, key]);
+    } else paths.push(trail);
+  }
+  visit(original.baseline);
+  const sentinel = "INDEPENDENT_PRIVATE_SENTINEL\npostgres://example.invalid/not-a-key";
+  function corrupt(trail, replacement, remove = false) {
+    const record = structuredClone(original);
+    let target = record.baseline;
+    for (const key of trail.slice(0, -1)) target = target[key];
+    if (remove) delete target[trail.at(-1)];
+    else target[trail.at(-1)] = replacement;
+    writeFileSync(closed.resource.output, JSON.stringify(record), { mode: 0o600 });
+    const resource = createOwnedResourceBounds({ ...closed.context, resume: true }, closed.effect);
+    assert.equal(resource.capture("final").passed, false, `Invalid saved domain must fail: ${trail.join(".")}`);
+    assert.equal(resource.evidence.baseline, null, `Invalid saved metadata cannot be retained: ${trail.join(".")}`);
+    const saved = readFileSync(resource.output, "utf8");
+    assert.equal(saved.includes("INDEPENDENT_PRIVATE_SENTINEL"), false, `Invalid field leaked: ${trail.join(".")}`);
+    assert.ok(resource.evidence.final.job, "Rejected baselines still retain fresh final measurements");
+    cases++;
+  }
+  for (const trail of paths) {
+    corrupt(trail, sentinel);
+    corrupt(trail, { secret: sentinel });
+    let originalValue = original.baseline;
+    for (const key of trail) originalValue = originalValue[key];
+    if (typeof originalValue === "string") corrupt(trail, originalValue + "\n");
+    if (!(trail.at(-2) === "memoryEvents" && ["low", "high", "max", "oom_group_kill"].includes(trail.at(-1)))) corrupt(trail, undefined, true);
+  }
+  for (const [trail, value] of [
+    [["job", "limits", "cpu", "ratio"], 0.5],
+    [["job", "usage", "memoryCurrentBytes"], "32768"],
+    [["job", "identity", "device"], -1],
+    [["service", "limits", "swap", "value"], Number.MAX_SAFE_INTEGER + 1],
+    [["daemon", "securityOptions"], ["rootless", "rootless"]],
+    [["daemon", "controllerSupport", "MemoryLimit"], 0],
+    [["containers", "0", "state", "exitCode"], -1],
+    [["containers", "0", "state", "exitCode"], 256],
+    [["containers", "0", "state", "restartCount"], -1],
+    [["containers", "0", "state", "startedAt"], "2026-02-30T16:00:00Z"],
+    [["observedAt"], "2026-02-30T16:00:00.000Z"],
+  ]) corrupt(trail, value);
+  for (const options of [{ all: true },
+    { service: value => value.replace("bootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "bootId=unavailable") },
+    { service: value => value.replace("memory.peak=65536", "memory.peak=unavailable").replace("pids.peak=25", "pids.peak=unavailable") },
+  ]) {
+    const valid = setup(options);
+    assert.equal(valid.resource.capture("baseline").passed, true);
+    const restored = createOwnedResourceBounds({ ...valid.context, resume: true }, valid.effect);
+    assert.equal(restored.capture("final").passed, true, "Valid saved domain variants must remain acceptable");
+  }
+
   const untagged = setup();
   const e2eRun = "atc-e2e-1234-abcdef123456";
   const immutableImage = "pgvector/pgvector@sha256:" + "8".repeat(64);
@@ -219,6 +279,7 @@ try {
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
+      ["retain-unvalidated-saved-values", 'assertClosedBaseline(previous.baseline, context);', '/* Reverted saved-domain boundary. */'],
       ["throw-before-final-diagnostics", 'catch (error) { baselineReadError = safeError(error); }', 'catch (error) { throw error; }'],
       ["require-tagged-witness", '/(?:supabase\\/postgres|pgvector\\/pgvector)(?::[^@]+)?@sha256:[0-9a-f]{64}$/', '/(?:supabase\\/postgres|pgvector\\/pgvector):/'],
       ["remove-parent-gate", 'snapshot.result = evaluateOwnedResourceBounds(snapshot, phase === "final" ? evidence.baseline : null);', 'snapshot.result = { passed: true, status: "observed-contained", errors: [], childEnforcement: false };'],
@@ -240,5 +301,5 @@ try {
       assert.match(result.stderr, /AssertionError/);
     }
   }
-  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 5 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 6 production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }
