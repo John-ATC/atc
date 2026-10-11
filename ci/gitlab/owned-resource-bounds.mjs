@@ -13,6 +13,8 @@ const moduleUrl = pathToFileURL(realpathSync(fileURLToPath(import.meta.url)));
 const rootlessImage = "docker:28.5.1-dind-rootless@sha256:87d03cfe51f2bf87eec6dda1922dc572da4d37a1d21c5ca8e8b22c8a1fa107cc";
 const endpoint = "tcp://docker:2375";
 const maxBytes = 131072;
+// Linux CGROUP2_SUPER_MAGIC; human-readable stat names vary by implementation.
+const cgroup2Magic = "63677270";
 const integer = /^(0|[1-9][0-9]{0,15})$/;
 const hash = /^[0-9a-f]{40}$/;
 const containerId = /^[0-9a-f]{64}$/;
@@ -61,7 +63,7 @@ printf 'hostname='; cat /proc/sys/kernel/hostname
 if [ -r /proc/sys/kernel/random/boot_id ]; then printf 'bootId='; cat /proc/sys/kernel/random/boot_id; else printf 'bootId=unavailable\n'; fi
 printf 'namespace='; readlink /proc/self/ns/cgroup
 for item in /sys /sys/fs /sys/fs/cgroup; do [ -d "$item" ] && [ ! -L "$item" ]; done
-printf 'filesystem='; stat -f -c '%T' /sys/fs/cgroup
+printf 'filesystemMagic='; stat -f -c '%t' /sys/fs/cgroup
 printf 'device='; stat -c '%d' /sys/fs/cgroup
 printf 'inode='; stat -c '%i' /sys/fs/cgroup
 printf 'selfMembership='; cat /proc/self/cgroup
@@ -81,7 +83,7 @@ else
   [ "$2" = job ]
   [ -d /run ] && [ ! -L /run ] && [ -d "$parent" ] && [ ! -L "$parent" ]
   printf 'parentState=observed\n'
-  printf 'parent.filesystem='; stat -f -c '%T' "$parent"
+  printf 'parent.filesystemMagic='; stat -f -c '%t' "$parent"
   printf 'parent.device='; stat -c '%d' "$parent"
   printf 'parent.inode='; stat -c '%i' "$parent"
   for name in pids.max pids.current pids.peak pids.events cgroup.events cgroup.stat; do
@@ -99,7 +101,7 @@ else
     case "$child_name" in *[!0-9a-f]*|'') exit 1;; esac
     [ "$(printf '%s' "$child_name" | wc -c)" -eq 64 ]
     printf 'parent.child.name=%s\n' "$child_name"
-    printf 'parent.child.filesystem='; stat -f -c '%T' "$child"
+    printf 'parent.child.filesystemMagic='; stat -f -c '%t' "$child"
     printf 'parent.child.device='; stat -c '%d' "$child"
     printf 'parent.child.inode='; stat -c '%i' "$child"
     for name in pids.max pids.current pids.peak pids.events cgroup.events cgroup.stat; do
@@ -145,10 +147,10 @@ export function parseCgroupObservation(text, challenge, kind = "service") {
   requireValue(["job", "service"].includes(kind), "INVALID_OBSERVER_KIND");
   requireValue(typeof text === "string" && Buffer.byteLength(text) <= maxBytes, "INVALID_OBSERVATION_SIZE");
   const fields = new Map();
-  const parentFields = ["parentState", "parent.filesystem", "parent.device", "parent.inode", "parent.finalDevice", "parent.finalInode", "parent.finalChild",
-    "parent.child.name", "parent.child.filesystem", "parent.child.device", "parent.child.inode", "parent.child.finalDevice", "parent.child.finalInode",
+  const parentFields = ["parentState", "parent.filesystemMagic", "parent.device", "parent.inode", "parent.finalDevice", "parent.finalInode", "parent.finalChild",
+    "parent.child.name", "parent.child.filesystemMagic", "parent.child.device", "parent.child.inode", "parent.child.finalDevice", "parent.child.finalInode",
     ...["parent.", "parent.child."].flatMap(prefix => ["pids.max", "pids.current", "pids.peak", "pids.events", "cgroup.events", "cgroup.stat"].map(key => prefix + key))];
-  const allowed = new Set(["challenge", "hostname", "bootId", "namespace", "filesystem", "device", "inode", "selfMembership", "initMembership", "mount", ...parentFields,
+  const allowed = new Set(["challenge", "hostname", "bootId", "namespace", "filesystemMagic", "device", "inode", "selfMembership", "initMembership", "mount", ...parentFields,
     "memory.max", "memory.swap.max", "memory.current", "memory.peak", "memory.events", "pids.max", "pids.current", "pids.peak", "pids.events", "cpu.max", "cpu.stat", "SwapTotal:", "SwapFree:"]);
   for (const line of text.trimEnd().split("\n")) {
     const at = line.indexOf("=");
@@ -167,7 +169,7 @@ export function parseCgroupObservation(text, challenge, kind = "service") {
   const self = one("selfMembership");
   const init = one("initMembership");
   requireValue(self === "0::/" && init === self, "UNSUPPORTED_CGROUP_MEMBERSHIP");
-  requireValue(one("filesystem") === "cgroup2fs", "UNSUPPORTED_CGROUP_FILESYSTEM");
+  requireValue(one("filesystemMagic") === cgroup2Magic, "UNSUPPORTED_CGROUP_FILESYSTEM");
   const mounts = (fields.get("mount") ?? []).map(line => {
     const parts = line.split(" ");
     const options = parts[5]?.split(","), supers = parts[9]?.split(",");
@@ -216,7 +218,7 @@ export function parseCgroupObservation(text, challenge, kind = "service") {
   let servicePidParent = null;
   if (parentState === "observed") {
     const object = prefix => {
-      requireValue(one(`${prefix}filesystem`) === "cgroup2fs", "UNSUPPORTED_PARENT_FILESYSTEM");
+      requireValue(one(`${prefix}filesystemMagic`) === cgroup2Magic, "UNSUPPORTED_PARENT_FILESYSTEM");
       const device = numeric(one(`${prefix}device`)), inode = numeric(one(`${prefix}inode`), true);
       requireValue(device === numeric(one(`${prefix}finalDevice`)) && inode === numeric(one(`${prefix}finalInode`), true), "PARENT_CHANGED_DURING_OBSERVATION");
       return { device, inode, filesystem: "cgroup2fs", pids: pidLimit(`${prefix}pids.max`),
@@ -470,7 +472,7 @@ function assertClosedBaseline(snapshot, context) {
     const lines = [
       ["challenge", sample.challenge], ["hostname", identity.hostname],
       ["bootId", identity.bootIdStatus === "unavailable" ? "unavailable" : identity.bootId],
-      ["namespace", identity.namespace], ["filesystem", "cgroup2fs"], ["device", identity.device], ["inode", identity.inode],
+      ["namespace", identity.namespace], ["filesystemMagic", cgroup2Magic], ["device", identity.device], ["inode", identity.inode],
       ["selfMembership", identity.membership], ["initMembership", identity.initMembership],
       ["mount", mountLine(identity.mount)],
       ["memory.max", sample.limits.memoryBytes], ["memory.swap.max", scalar(sample.limits.swap)],
@@ -487,7 +489,8 @@ function assertClosedBaseline(snapshot, context) {
     if (parent !== null) {
       lines.push(["mount", mountLine(parent.mount)], ["parent.child.name", parent.descendant.name], ["parent.finalChild", parent.descendant.name]);
       for (const [prefix, object] of [["parent.", parent], ["parent.child.", parent.descendant]]) {
-        for (const [key, value] of [["filesystem", object.filesystem], ["device", object.device], ["inode", object.inode],
+        requireValue(object.filesystem === "cgroup2fs", "UNSUPPORTED_PARENT_FILESYSTEM");
+        for (const [key, value] of [["filesystemMagic", cgroup2Magic], ["device", object.device], ["inode", object.inode],
           ["finalDevice", object.device], ["finalInode", object.inode], ["pids.max", scalar(object.pids)],
           ["pids.current", object.current], ["pids.peak", peak(object.peak)]]) lines.push([prefix + key, value]);
         for (const [field, values] of [["pids.events", object.events], ["cgroup.events", object.cgroupEvents], ["cgroup.stat", object.cgroupStat]]) {

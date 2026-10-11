@@ -18,7 +18,7 @@ const outerServiceId = "a".repeat(64);
 function parentRaw() {
   let text = `parentState=observed\nmount=50 44 0:30 /../../atc-owned-services /run/atc-service-pids ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup2 rw\nparent.child.name=${outerServiceId}\nparent.finalChild=${outerServiceId}\n`;
   for (const [prefix, inode, limit, descendants] of [["parent.", 150, "512", 1], ["parent.child.", 200, "max", 0]]) {
-    for (const [key, value] of [["filesystem", "cgroup2fs"], ["device", 30], ["inode", inode], ["finalDevice", 30], ["finalInode", inode],
+    for (const [key, value] of [["filesystemMagic", "63677270"], ["device", 30], ["inode", inode], ["finalDevice", 30], ["finalInode", inode],
       ["pids.max", limit], ["pids.current", 20], ["pids.peak", 25], ["pids.events", "max 0"],
       ["cgroup.events", "populated 1"], ["cgroup.events", "frozen 0"], ["cgroup.stat", `nr_descendants ${descendants}`], ["cgroup.stat", "nr_dying_descendants 0"]])
       text += `${prefix}${key}=${value}\n`;
@@ -26,7 +26,7 @@ function parentRaw() {
   return text;
 }
 function raw(challenge, kind = "service") {
-  return `challenge=${challenge}\nhostname=${kind === "service" ? id.slice(0, 12) : "dddddddddddd"}\nbootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\nnamespace=cgroup:[${kind === "service" ? 456 : 123}]\nfilesystem=cgroup2fs\ndevice=30\ninode=${kind === "service" ? 200 : 100}\nselfMembership=0::/\ninitMembership=0::/\nmount=45 44 0:30 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw\nmemory.max=${kind === "service" ? 1610612736 : 3221225472}\nmemory.swap.max=0\nmemory.current=32768\nmemory.peak=65536\nmemory.events=low 0\nmemory.events=high 0\nmemory.events=max 0\nmemory.events=oom 0\nmemory.events=oom_kill 0\nmemory.events=oom_group_kill 0\npids.max=max\npids.current=20\npids.peak=25\npids.events=max 0\ncpu.max=${kind === "service" ? 100000 : 300000} 100000\ncpu.stat=usage_usec 10\ncpu.stat=user_usec 5\ncpu.stat=system_usec 5\ncpu.stat=nr_periods 1\ncpu.stat=nr_throttled 0\ncpu.stat=throttled_usec 0\nSwapTotal:=0\nSwapFree:=0\n${kind === "job" ? parentRaw() : "parentState=absent\n"}`;
+  return `challenge=${challenge}\nhostname=${kind === "service" ? id.slice(0, 12) : "dddddddddddd"}\nbootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\nnamespace=cgroup:[${kind === "service" ? 456 : 123}]\nfilesystemMagic=63677270\ndevice=30\ninode=${kind === "service" ? 200 : 100}\nselfMembership=0::/\ninitMembership=0::/\nmount=45 44 0:30 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw\nmemory.max=${kind === "service" ? 1610612736 : 3221225472}\nmemory.swap.max=0\nmemory.current=32768\nmemory.peak=65536\nmemory.events=low 0\nmemory.events=high 0\nmemory.events=max 0\nmemory.events=oom 0\nmemory.events=oom_kill 0\nmemory.events=oom_group_kill 0\npids.max=max\npids.current=20\npids.peak=25\npids.events=max 0\ncpu.max=${kind === "service" ? 100000 : 300000} 100000\ncpu.stat=usage_usec 10\ncpu.stat=user_usec 5\ncpu.stat=system_usec 5\ncpu.stat=nr_periods 1\ncpu.stat=nr_throttled 0\ncpu.stat=throttled_usec 0\nSwapTotal:=0\nSwapFree:=0\n${kind === "job" ? parentRaw() : "parentState=absent\n"}`;
 }
 function inspected(role = "db") {
   const mib = { db: 768, auth: 128, "rest-main": 128, "rest-rag": 128, redis: 64 }[role];
@@ -86,7 +86,7 @@ function rejection(options, phase = "baseline") {
 }
 // Execute the production shell with only its OS paths/stat transport mapped to
 // local fixtures. No container, cgroup mutation or live service is involved.
-function probeFixture(kind = "job") {
+function probeFixture(kind = "job", options = {}) {
   const directory = mkdtempSync(path.join(fixture, "probe-")), bin = path.join(directory, "bin");
   const groups = new Map();
   for (const line of raw("a".repeat(64), kind).trimEnd().split("\n")) {
@@ -108,14 +108,14 @@ function probeFixture(kind = "job") {
     }
   }
   mkdirSync(bin);
-  writeFileSync(path.join(bin, "stat"), `#!${process.execPath}\nconst path = require('node:path'); const args = process.argv.slice(2), target = args.at(-1); const root = ${JSON.stringify(directory)}; const relative = path.relative(root, target); const identities = {'sys/fs/cgroup': ${kind === "job" ? 100 : 200}, 'run/atc-service-pids': 150, ['run/atc-service-pids/' + ${JSON.stringify(outerServiceId)}]: 200}; if (!Object.hasOwn(identities, relative)) process.exit(71); const format = args[args.indexOf('-c')+1]; if(format === '%T') console.log('cgroup2fs'); else if(format === '%d') console.log('30'); else if(format === '%i') console.log(identities[relative]); else process.exit(72);\n`, { mode: 0o755 });
+  writeFileSync(path.join(bin, "stat"), `#!${process.execPath}\nconst path = require('node:path'); const args = process.argv.slice(2), target = args.at(-1); const root = ${JSON.stringify(directory)}; const relative = path.relative(root, target); const identities = {'sys/fs/cgroup': ${kind === "job" ? 100 : 200}, 'run/atc-service-pids': 150, ['run/atc-service-pids/' + ${JSON.stringify(outerServiceId)}]: 200}; if (!Object.hasOwn(identities, relative)) process.exit(71); const format = args[args.indexOf('-c')+1]; require('node:fs').appendFileSync(path.join(root, 'stat-calls.jsonl'), JSON.stringify({ format, relative }) + '\\n'); if(format === '%T') console.log(${JSON.stringify(options.name ?? 'cgroup2fs')}); else if(format === '%t') { const magic = ${JSON.stringify(options.magic ?? {})}; console.log(Object.hasOwn(magic, relative) ? magic[relative] : '63677270'); } else if(format === '%d') console.log('30'); else if(format === '%i') console.log(identities[relative]); else process.exit(72);\n`, { mode: 0o755 });
   const run = (mode = kind) => {
     const script = cgroupProbeScript.replace(/(?<![A-Za-z0-9_/])\/(?:proc|sys|run)(?=\/|\b)/g, value => directory + value);
     const result = spawnSync("sh", ["-c", script, "--", "a".repeat(64), mode], { encoding: "utf8", timeout: 5000, maxBuffer: 131072, env: { PATH: bin + ":/usr/bin:/bin", LANG: "C" } });
     assert.equal(result.error, undefined);
     return { ...result, stdout: result.stdout.replaceAll(directory, "") };
   };
-  return { directory, save, run };
+  return { directory, save, run, statCalls: () => readFileSync(path.join(directory, "stat-calls.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line)) };
 }
 
 try {
@@ -138,6 +138,49 @@ try {
   assert.equal(serviceResult.status, 0, serviceResult.stderr);
   assert.equal(parseCgroupObservation(serviceResult.stdout, "a".repeat(64)).servicePidParent, null);
   assert.notEqual(native.run("service").status, 0, "The service must not receive the ancestor interface."); cases++;
+  // The pinned PostgreSQL stat renders the genuine cgroup2 magic as UNKNOWN
+  // with %T. Exercise that native behavior through the exact production shell.
+  for (const name of ["cgroup2fs", "UNKNOWN"]) {
+    const probes = { job: probeFixture("job", { name }), service: probeFixture("service", { name }) };
+    const observations = {};
+    for (const [kind, probe] of Object.entries(probes)) {
+      const result = probe.run();
+      assert.equal(result.status, 0, result.stderr);
+      observations[kind] = result.stdout;
+      assert.doesNotThrow(() => parseCgroupObservation(result.stdout, "a".repeat(64), kind));
+      assert.deepEqual(probe.statCalls().filter(call => call.format === "%t").map(call => call.relative),
+        kind === "job" ? ["sys/fs/cgroup", "run/atc-service-pids", "run/atc-service-pids/" + outerServiceId] : ["sys/fs/cgroup"],
+        "Every filesystem identity must come from a native numeric stat measurement.");
+      assert.equal(probe.statCalls().some(call => call.format === "%T"), false, "Human filesystem names must not decide acceptance.");
+      cases++;
+    }
+    const collected = setup(Object.fromEntries(Object.entries(observations).map(([kind, text]) =>
+      [kind, value => text.replace("challenge=" + "a".repeat(64), value.split("\n")[0])])));
+    assert.equal(collected.resource.capture("baseline").passed, true);
+    collected.state.phase = "final";
+    const restored = createOwnedResourceBounds({ ...collected.context, resume: true }, collected.effect);
+    assert.equal(restored.capture("final").passed, true, "Numeric native identity must survive saved-baseline reconstruction and final collection.");
+    assert.equal(restored.evidence.final.job.servicePidParent.filesystem, "cgroup2fs");
+    assert.equal(restored.evidence.final.job.servicePidParent.descendant.filesystem, "cgroup2fs");
+    assert.equal(readFileSync(restored.output, "utf8").includes("UNKNOWN"), false);
+    cases++;
+  }
+  for (const [kind, relative, field] of [
+    ["job", "sys/fs/cgroup", "filesystemMagic"], ["service", "sys/fs/cgroup", "filesystemMagic"],
+    ["job", "run/atc-service-pids", "parent.filesystemMagic"],
+    ["job", "run/atc-service-pids/" + outerServiceId, "parent.child.filesystemMagic"],
+  ]) {
+    const wrong = probeFixture(kind, { name: "cgroup2fs", magic: { [relative]: "27e0eb" } }).run();
+    assert.equal(wrong.status, 0, wrong.stderr);
+    assert.throws(() => parseCgroupObservation(wrong.stdout, "a".repeat(64), kind), "A plausible human name must not admit another filesystem magic.");
+    cases++;
+    const line = `${field}=63677270\n`;
+    for (const replacement of ["UNKNOWN", "cgroup2fs", "27e0eb", "1021994", "ef53", "0x63677270", "63677270 ", "063677270", ""]
+      .map(value => `${field}=${value}\n`).concat(["", line + line])) {
+      for (const phase of ["baseline", "final"])
+        rejection({ [kind]: (value, state) => state.phase === phase ? value.replace("\n" + line, "\n" + replacement) : value }, phase);
+    }
+  }
   for (const mutation of [
     target => { rmSync(path.join(target.directory, "run/atc-service-pids/pids.max")); },
     target => { rmSync(path.join(target.directory, "run/atc-service-pids/pids.events")); },
@@ -180,7 +223,7 @@ try {
     ["parent.pids.max=512", "parent.pids.max=0"], ["parent.pids.max=512", "parent.pids.max=unavailable"],
     ["parent.pids.max=512", "parent.pids.max=0512"], ["parent.pids.max=512", "parent.pids.max=" + secret],
     ["parent.pids.max=512\n", ""], ["parent.pids.max=512", "parent.pids.max=512\nparent.pids.max=512"],
-    ["parent.filesystem=cgroup2fs", "parent.filesystem=tmpfs"], ["parent.child.filesystem=cgroup2fs", "parent.child.filesystem=ext4"],
+    ["parent.filesystemMagic=63677270", "parent.filesystemMagic=1021994"], ["parent.child.filesystemMagic=63677270", "parent.child.filesystemMagic=ef53"],
     ["parent.finalInode=150", "parent.finalInode=151"], ["parent.child.finalInode=200", "parent.child.finalInode=201"],
     ["parent.pids.events=max 0", "parent.pids.events=max 1"], ["parent.child.pids.events=max 0", "parent.child.pids.events=max 1"],
     ["parent.pids.events=max 0\n", ""], ["parent.child.pids.events=max 0\n", ""],
@@ -530,6 +573,11 @@ try {
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
+      ["use-human-root-filesystem-name", "stat -f -c '%t' /sys/fs/cgroup", "stat -f -c '%T' /sys/fs/cgroup"],
+      ["use-human-parent-filesystem-name", "stat -f -c '%t' \"$parent\"", "stat -f -c '%T' \"$parent\""],
+      ["use-human-child-filesystem-name", "stat -f -c '%t' \"$child\"", "stat -f -c '%T' \"$child\""],
+      ["ignore-root-filesystem-magic", 'requireValue(one("filesystemMagic") === cgroup2Magic, "UNSUPPORTED_CGROUP_FILESYSTEM");', 'requireValue(true, "UNSUPPORTED_CGROUP_FILESYSTEM");'],
+      ["ignore-parent-filesystem-magic", 'requireValue(one(`${prefix}filesystemMagic`) === cgroup2Magic, "UNSUPPORTED_PARENT_FILESYSTEM");', 'requireValue(true, "UNSUPPORTED_PARENT_FILESYSTEM");'],
       ["ignore-live-pid-peak-reset", 'check(previousPeak?.status !== "observed" || (sample?.usage?.pidsPeak?.status === "observed"\n        && sample.usage.pidsPeak.value >= previousPeak.value), `${kind.toUpperCase()}_PID_PEAK_CHANGED`);', 'check(true, `${kind.toUpperCase()}_PID_PEAK_CHANGED`);'],
       ["reject-proven-inherited-max", 'inheritedPids && (sample?.limits?.pids?.status === "unbounded"\n      || (sample?.limits?.pids?.status === "observed" && Number.isSafeInteger(sample.limits.pids.value)\n      && sample.limits.pids.value > 0 && sample.limits.pids.value <= policy.pids))', 'sample?.limits?.pids?.status === "observed" && Number.isSafeInteger(sample.limits.pids.value) && sample.limits.pids.value > 0 && sample.limits.pids.value <= policy.pids'],
       ["skip-actual-ancestor-read", 'for name in pids.max pids.current pids.peak pids.events cgroup.events cgroup.stat; do', 'for name in pids.current pids.peak pids.events cgroup.events cgroup.stat; do'],
@@ -569,5 +617,5 @@ try {
       assert.match(result.stderr, /AssertionError/);
     }
   }
-  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 23 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} controls and 28 production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }
