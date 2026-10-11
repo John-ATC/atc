@@ -66,7 +66,7 @@ events), requires a common ancestor, and exports one immutable SHA to all four c
 Missing or mismatched GitLab bindings and failed fetches/comparisons fail closed.
 Historical GitHub/local invocation retains its origin/dev fallback.
 
-Only e2e_local receives a privileged service: the official
+Only e2e_local and database_isolation receive a privileged service: the official
 docker:28.5.1-dind-rootless image, capped by runner configuration at 1 CPU and
 1.5 GB. Do not mount the host Docker socket. The owned runner and service must
 support amd64 execution on ARM64 through the installed QEMU interpreter;
@@ -78,6 +78,30 @@ The E2E job starts its own pgvector container. ATC_PGVECTOR_IMAGE must be an
 immutable image reference containing @sha256:. POSTGREST_SHA256 must be the
 reviewed SHA-256 for the pinned PostgREST v14.12 Linux archive. Missing or
 mutable values fail before tests run.
+
+The mandatory database_isolation job uses owned-isolation.sh to launch real
+Supabase-managed PostgreSQL, GoTrue and PostgREST with pinned native ARM64
+manifests. Main and RAG have separate databases cloned from the pristine managed
+template before application migrations. No local auth stub or supplemental
+application grants are applied. Both real apps and forwarding gateways run in
+the 3-GiB job. The 1.5-GiB rootless DinD service contains PostgreSQL (768 MiB),
+GoTrue (128 MiB), two PostgREST processes (128 MiB each), and Redis (64 MiB).
+These are bounded launch allocations, not a claim of measured full-suite fit.
+The complete existing reset/migration/RLS/grants/Stripe/RAG/ledger/cross-tenant
+sequence remains mandatory. A live approved trial must establish compatibility
+and capacity; source fixtures alone cannot activate or accept this environment.
+
+Only explicit test-scoped external provider inputs reach app children. Database
+URLs, local Supabase JWTs, application encryption and inter-service keys are
+fresh per job. Dotenv files and auth bypass variables are rejected. A private
+launch receipt records the actual clean Git checkout; the health route rereads
+every tracked blob from file descriptors, checks it against Git object identity,
+and signs a fresh challenge. Git's assume-unchanged/stat cache cannot conceal
+changed source bytes. The live probe independently compares
+CI_COMMIT_SHA and the launch tree/job. Vercel shared-host observations retain
+their existing semantics. Cleanup removes only this run's labeled resources;
+failed checks or cleanup remove the database acceptance receipt. Runtime secret
+files and logs stay private and are deleted, never included in artifacts.
 
 DESTINATION SETTINGS REQUIRED BEFORE CUTOVER
 
@@ -150,10 +174,31 @@ Configure each value only at the listed GitLab environment scope. Duplicate a
 test public URL or anon key only where two test scopes need it. Never make a DB
 URL a wildcard variable.
 
-- isolation-tests: SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL,
-  NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
-  SUPABASE_SERVICE_ROLE_KEY, APP_BASE_URL, STRIPE_TEST_SECRET_KEY,
-  STRIPE_WEBHOOK_SECRET.
+- isolation-tests: STRIPE_TEST_SECRET_KEY, NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY,
+  STRIPE_WEBHOOK_SECRET, STRIPE_CONNECT_WEBHOOK_SECRET, INNGEST_SIGNING_KEY,
+  INNGEST_EVENT_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, GITHUB_APP_ID,
+  GITHUB_APP_PRIVATE_KEY, GITHUB_APP_INSTALLATION_ID, GITHUB_REPO_OWNER,
+  GITHUB_REPO_NAME. MICROSOFT_GRAPH_CLIENT_ID and MICROSOFT_GRAPH_CLIENT_SECRET
+  are required under the unchanged default-enabled Microsoft OAuth mode. An
+  explicitly recovered OAUTH_MICROSOFT_ENABLED=false may be transferred as its
+  own scoped configuration; this launcher never supplies a false default.
+  The database gates use genuine GoTrue password login and assess tenant
+  isolation, not Microsoft OAuth provider integration. OAuth remains untested
+  when that existing feature configuration disables it.
+  All must identify authorized test accounts/resources. Stripe must use test
+  mode. The owned job generates its local DB/auth/app bindings; no recovered
+  DB URL or service-role token is used for this path. Presence and key shape do
+  not prove external credential validity or test-account ownership.
+  Prefer ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64 for a protected/masked/hidden
+  single-line encoding of the genuine existing GitHub App PEM. Canonical base64
+  must roundtrip exactly; the decoded bounded PEM is materialized privately in
+  owned tmpfs, read into the child environment, then removed. Direct PEM input
+  also supports its existing escaped-newline representation. Never invent a key.
+  The GitHub App PEM may instead use ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE as
+  a protected file variable. It must point to an owner-only 0600 regular file;
+  direct, file and base64 inputs are mutually exclusive. Multiline PEM values cannot
+  be assumed to meet GitLab masking restrictions. Transfer decoded dotenv
+  values individually; never source an entire recovered environment file.
 - nightly-tests: SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL,
   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
   SUPABASE_SERVICE_ROLE_KEY, ANTHROPIC_API_KEY_TEST. These are distinct scoped

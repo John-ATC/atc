@@ -19,7 +19,8 @@ case "$job" in
   gitlab_migration_validation|unit_tests) packages+=(ruby=1:3.1) ;;
   semgrep_source_analysis) packages+=(python3-venv=3.11.2-1+b1) ;;
   secret_scan) secret=true ;;
-  database_isolation|nightly_full_test|deploy_staging|deploy_production|prod_drift) postgres=true ;;
+  database_isolation) postgres=true; docker_cli=true ;;
+  nightly_full_test|deploy_staging|deploy_production|prod_drift) postgres=true ;;
   e2e_local) postgres=true; docker_cli=true; packages+=(qemu-user-static=1:7.2+dfsg-7+deb12u18+b3) ;;
   all) postgres=true; docker_cli=true; secret=true; packages+=(ruby=1:3.1 python3-venv=3.11.2-1+b1 qemu-user-static=1:7.2+dfsg-7+deb12u18+b3) ;;
   guards_build|typecheck|lint|cve_scan|dependency_review|contract_tests|test_database_drift|audit_marker_gate|contract_canary|supabase_advisor|deploy_rag_beta|inngest_sync|create_release_branch|dependency_updates|dependency_controls_gap|dependency_ignore_signal_blocked) ;;
@@ -63,7 +64,7 @@ if "$docker_cli"; then
   tar -xzf "$tmp/docker.tgz" -C "$tmp" docker/docker
   install -m 755 "$tmp/docker/docker" /usr/local/bin/docker
   docker --version | grep -F 'Docker version 28.5.1,'
-  if [[ "$arch" == arm64 ]]; then qemu-x86_64-static --version; fi
+  if [[ "$arch" == arm64 && ( "$job" == e2e_local || "$job" == all ) ]]; then qemu-x86_64-static --version; fi
 fi
 if "$postgres"; then
   for tool in psql pg_dump pg_restore createdb; do "$tool" --version | grep -E ' 17\.11([ .]|$)'; done

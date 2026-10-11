@@ -406,6 +406,7 @@
       "stage": "verify",
       "script": [
         "node ci/gitlab/test-comparison-base.mjs --consumers",
+        "node ci/gitlab/test-owned-isolation.mjs --consumers",
         "node ci/gitlab/test-nightly-arguments.mjs",
         "pnpm vitest run tests/unit/scripts/check-critical-rag-db.test.ts tests/unit/workflows/deploy-test-db-provenance.test.ts tests/unit/workflows/gitlab-ci-provenance.test.ts",
         "pnpm test"
@@ -509,7 +510,8 @@
         "node ci/gitlab/test-audit-roundtrip.mjs",
         "node ci/gitlab/test-git-metadata.mjs",
         "node ci/gitlab/test-comparison-base.mjs",
-        "node ci/gitlab/test-test-drift.mjs"
+        "node ci/gitlab/test-test-drift.mjs",
+        "node ci/gitlab/test-owned-isolation.mjs"
       ]
     },
     "semgrep_source_analysis": {
@@ -533,6 +535,16 @@
     },
     "database_isolation": {
       "stage": "integration",
+      "services": [
+        {
+          "name": "docker:28.5.1-dind-rootless",
+          "alias": "docker"
+        }
+      ],
+      "variables": {
+        "DOCKER_HOST": "tcp://docker:2375",
+        "DOCKER_TLS_CERTDIR": ""
+      },
       "environment": {
         "name": "isolation-tests"
       },
@@ -562,14 +574,15 @@
         "semgrep_source_analysis"
       ],
       "script": [
-        "ci/gitlab/database-isolation.sh"
+        "ci/gitlab/owned-isolation.sh"
       ],
       "artifacts": {
         "when": "always",
         "expire_in": "1 day",
         "paths": [
           "ci-receipts/database.sha",
-          "ci-receipts/isolation-preflight.env"
+          "ci-receipts/isolation-preflight.env",
+          "ci-receipts/owned-isolation.json"
         ]
       }
     },
@@ -1022,6 +1035,18 @@
       "path": ".gitleaks.toml"
     },
     {
+      "sha256": "a9eec83c93750ecbae824f8f9ba50bb9f71426546c2258438d5d63f5f4259988",
+      "path": "apps/main/src/app/api/health/route.ts"
+    },
+    {
+      "sha256": "cc2ed5d91d9673a99e5b6650ae2898ae8e0f5c026178efbdbfc96298f6766000",
+      "path": "apps/main/src/lib/env.ts"
+    },
+    {
+      "sha256": "710bc3d0d9731c9a6403401189c575ac191523383bf61643e49d6f66c6b8d689",
+      "path": "apps/main/test/unit/health/route.test.ts"
+    },
+    {
       "sha256": "61e07e5f7a24b3042dfbdd161f85f6d8168af8e6e29ba9a5c0631bf33d007df1",
       "path": "ci/gitlab/assert-git-metadata.sh"
     },
@@ -1058,7 +1083,7 @@
       "path": "ci/gitlab/create-release-branch.sh"
     },
     {
-      "sha256": "0c5c27ed48390ffbd492e99bd47bacf72d27c70c0f538e828f24f9ece49dd3d5",
+      "sha256": "0907e83138e0cd91335e77248539d00ee001aa05d8a69a60dac234fd2867bcfc",
       "path": "ci/gitlab/database-isolation.sh"
     },
     {
@@ -1094,12 +1119,40 @@
       "path": "ci/gitlab/inngest-sync.sh"
     },
     {
-      "sha256": "1bfa5a6b725b47a526c1981159d93dab1b89158dd2df23835b80608753084877",
+      "sha256": "3b3a655589e0bbe6803b9e099b86af6fa426a8dca3485969794fe5a1fd6527da",
       "path": "ci/gitlab/install-tools.sh"
     },
     {
       "sha256": "c1e7b330b2fa19a057c36fcbb6049a54a40e40a4d3b8f71dc1e82df30ef0da6d",
       "path": "ci/gitlab/nightly-tests.sh"
+    },
+    {
+      "sha256": "fa6dba24a3e3ea7e04cb88d5dfcfcc6b221c7370207386b4547dfbeead7aef7f",
+      "path": "ci/gitlab/owned-isolation-bindings.mjs"
+    },
+    {
+      "sha256": "17ca1a366ce4349859643c1ca2f88fd9c6554460d0642cf1ee2b785c24a08671",
+      "path": "ci/gitlab/owned-isolation-config.mjs"
+    },
+    {
+      "sha256": "d2c72383cba6c23cb3d3c3ce1e098392c2abdedc4de2df8e5f6ac1230171fb18",
+      "path": "ci/gitlab/owned-isolation-gateway.mjs"
+    },
+    {
+      "sha256": "afe4ad76987fd804a7bdb5dabb51a302680398cbf8a81aea2770b4d4eff494af",
+      "path": "ci/gitlab/owned-isolation-lifecycle.mjs"
+    },
+    {
+      "sha256": "c8d3ecb8d8e73d27b157f51743d58c4e0be68aa42951769ab11037d954403e4f",
+      "path": "ci/gitlab/owned-isolation-provenance.mjs"
+    },
+    {
+      "sha256": "0fc4bb6a1284ea3a5c45376072cabb6d1c08080124afe7327d53f6d12da0f0a6",
+      "path": "ci/gitlab/owned-isolation.mjs"
+    },
+    {
+      "sha256": "a006ca5ddbd3aaf6d7c8691bdcd33d7a2cc634aa62e5bc9ded30a7d7adc6d5e1",
+      "path": "ci/gitlab/owned-isolation.sh"
     },
     {
       "sha256": "0c181ea0e287a0e09899e22718038b17a977ee297317431cdf18dc341bb150e3",
@@ -1160,6 +1213,10 @@
     {
       "sha256": "508c21eaf4600c711f62b98ea692e46e95baafddb32ac607940916f0bd169f2b",
       "path": "ci/gitlab/test-nightly-arguments.mjs"
+    },
+    {
+      "sha256": "e916dbbc34ab66654bce9b593aaebe47ca17d4b536b7faf57830cafd9afc4ce8",
+      "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {
       "sha256": "d6292efd3db7dca69faf681eb99adbcc718c9e43a029339f8bce1bd46333d576",
@@ -1236,6 +1293,10 @@
     {
       "sha256": "061c55df2af7fa78087d9db1989334705d01188d096308eabdab11b7c6ea0632",
       "path": "scripts/seed-tier2-test.ts"
+    },
+    {
+      "sha256": "77dd59f160adfbb28868733e4be519fbaa9d0084fe04b345ba00fc73f316b1b5",
+      "path": "tests/security/cross-tenant-probe.test.ts"
     }
   ]
 }

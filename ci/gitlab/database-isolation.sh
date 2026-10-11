@@ -8,6 +8,10 @@ case "$mode" in
   *) echo "ERROR: database-isolation mode must be focused or nightly." >&2; exit 1 ;;
 esac
 
+if [[ ${ATC_OWNED_ISOLATION+x} || ${ATC_OWNED_RUNTIME_RECEIPT+x} ]]; then
+  node ci/gitlab/owned-isolation-bindings.mjs --assert
+fi
+
 ci/gitlab/require-vars.sh \
   CI_COMMIT_SHA ATC_SUPABASE_CLI_VERSION \
   SUPABASE_TEST_DB_URL SUPABASE_RAG_TEST_DB_URL \
@@ -36,6 +40,9 @@ if [[ "$(cat "$CRITICAL_DB_OUTPUT")" != $'run_main_rls=true\nrun_rag_scope=true'
 fi
 ci/gitlab/prepare-test-db.sh main
 ci/gitlab/prepare-test-db.sh rag
+if [[ "${ATC_OWNED_ISOLATION:-}" == true ]]; then
+  node ci/gitlab/owned-isolation-bindings.mjs --reload
+fi
 pnpm rls:check
 pnpm grants:check
 pnpm vitest run apps/main/test/integration/rls.test.ts
@@ -43,6 +50,10 @@ pnpm vitest run apps/main/test/integration/stripe-webhook.test.ts
 pnpm -C apps/rag exec vitest run test/integration/retrieval-scope-isolation.test.ts
 pnpm vitest run tests/integration/scripts/check-ledger-objects-db.test.ts
 pnpm test:cross-tenant
+
+if [[ "${ATC_OWNED_ISOLATION:-}" == true ]]; then
+  node ci/gitlab/owned-isolation-bindings.mjs --assert
+fi
 
 mkdir -p ci-receipts
 printf '%s\n' "$CI_COMMIT_SHA" > ci-receipts/database.sha
