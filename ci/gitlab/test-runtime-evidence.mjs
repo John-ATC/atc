@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
@@ -162,6 +162,81 @@ process.exit(status==='failed'?19:0);
   copyFileSync(path.join(root, "ci/gitlab/runtime-evidence.mjs"), path.join(entry, "runtime-evidence.mjs"));
   const preparation = spawnSync(process.execPath, [path.join(entry, "isolation-step.mjs"), "reset-main", process.execPath, "-e", "process.exit(23)"], { env: { PATH: process.env.PATH, ATC_OWNED_ISOLATION: "true" } });
   assert.equal(preparation.status, 23); assert.equal(read("isolation-preparation.json").steps.at(-1).substage, "reset-main"); controls++;
+  const preparationBaseline = read("isolation-preparation.json");
+  const runtimeBaseline = createRuntimeEvidence(fixture, "e2e-local", {});
+  runtimeBaseline.begin("postgres-readiness");
+  runtimeBaseline.data.failure = runtimeBaseline.end({ status: 1, signal: "SIGTERM", code: "FAILED" });
+  runtimeBaseline.data.ownedContainerState = states;
+  runtimeBaseline.data.ownedProcessState = [{ family: "main", exitCode: 1, signal: "SIGTERM" }];
+  runtimeBaseline.write();
+  const runtimeSaved = read("e2e-local-diagnostic.json");
+  const marker = path.join(fixture, "unexpected-preparation-command");
+  const persistedRoutes = [
+    { module: "runtime-evidence.mjs", file: "e2e-local-diagnostic.json", baseline: runtimeSaved, args: ["begin", "postgres-create"], env: { PATH: process.env.PATH } },
+    { module: "isolation-step.mjs", file: "isolation-preparation.json", baseline: preparationBaseline, args: ["bindings-before", process.execPath, "-e", `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'executed')`], env: { PATH: process.env.PATH, ATC_OWNED_ISOLATION: "true" } },
+  ];
+  function runSavedArtifact(route, payload) {
+    const filename = path.join(fixture, "ci-receipts", route.file);
+    rmSync(marker, { force: true });
+    writeFileSync(filename, typeof payload === "string" ? payload : JSON.stringify(payload));
+    const result = spawnSync(process.execPath, [path.join(route.entry ?? entry, route.module), ...route.args], { env: route.env, encoding: "utf8", timeout: 5000 });
+    return { result, retained: existsSync(filename) ? readFileSync(filename, "utf8") : "" };
+  }
+  function rejectSavedArtifact(route, payload) {
+    const { result, retained } = runSavedArtifact(route, payload);
+    assert.equal(result.status, 1, "Malformed saved evidence must fail the actual CLI.");
+    assert.ok(!existsSync(marker), "Invalid preparation evidence must fail before its command.");
+    noSecrets(retained); noSecrets(`${result.stdout}${result.stderr}`);
+    if (retained) {
+      const safe = JSON.parse(retained);
+      assert.equal(route.module === "runtime-evidence.mjs" ? safe.failure.code : safe.code, "EVIDENCE_UNAVAILABLE");
+      if (route.module === "runtime-evidence.mjs") { assert.equal(safe.passed, false); assert.equal(safe.cleanup, false); }
+    }
+  }
+  for (const route of persistedRoutes) {
+    const paths = [];
+    function leaves(value, prefix = []) {
+      if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) leaves(item, [...prefix, key]);
+      else paths.push(prefix);
+    }
+    leaves(route.baseline);
+    for (const keys of paths) {
+      const payload = structuredClone(route.baseline);
+      let target = payload;
+      for (const key of keys.slice(0, -1)) target = target[key];
+      target[keys.at(-1)] = sentinel;
+      try { rejectSavedArtifact(route, payload); }
+      catch (error) { throw new Error(`${route.module}:${keys.join(".")}: invalid saved leaf was accepted`, { cause: error }); }
+      controls++;
+    }
+    for (const payload of [null, [], { extra: sentinel }, `{"extra":${JSON.stringify(sentinel)}`, JSON.stringify({ extra: sentinel, oversized: "x".repeat(131073) })]) {
+      rejectSavedArtifact(route, payload); controls++;
+    }
+    for (const collection of route.module === "runtime-evidence.mjs" ? ["events", "ownedContainerState", "ownedProcessState"] : ["steps"]) {
+      for (const value of [null, sentinel, {}, [null]]) {
+        rejectSavedArtifact(route, { ...route.baseline, [collection]: value }); controls++;
+      }
+    }
+  }
+  const runtimeProduction = readFileSync(path.join(entry, "runtime-evidence.mjs"), "utf8");
+  const preparationProduction = readFileSync(path.join(entry, "isolation-step.mjs"), "utf8");
+  const alias = path.join(fixture, "aliased-ci"); symlinkSync(entry, alias, "dir");
+  const aliasedRoute = { ...persistedRoutes[0], entry: alias };
+  rejectSavedArtifact(aliasedRoute, { ...runtimeSaved, schema: sentinel }); controls++;
+  writeFileSync(path.join(entry, "runtime-evidence.mjs"), runtimeProduction.replace('pathToFileURL(realpathSync(process.argv[1]))', 'pathToFileURL(process.argv[1])'));
+  assert.throws(() => rejectSavedArtifact(aliasedRoute, { ...runtimeSaved, schema: sentinel }), /Malformed saved evidence must fail/, "Reverting canonical CLI identity must expose the silently skipped consumer."); controls++;
+  writeFileSync(path.join(entry, "runtime-evidence.mjs"), runtimeProduction.replace("      rejected.write();", "      void rejected;"));
+  assert.throws(() => rejectSavedArtifact(persistedRoutes[0], { ...runtimeSaved, events: sentinel }), /Private value retained/, "Removing failed-artifact retirement must expose the retained sentinel."); controls++;
+  writeFileSync(path.join(entry, "runtime-evidence.mjs"), runtimeProduction.replace('evidence.restore(readEvidence(filename))', 'Object.assign(evidence.data, readEvidence(filename))'));
+  const badRuntime = structuredClone(runtimeSaved); badRuntime.ownedContainerState[0].state.imageId = sentinel;
+  assert.throws(() => rejectSavedArtifact(persistedRoutes[0], badRuntime), /Malformed saved evidence must fail/, "Removing typed restoration must fail the unchanged CLI rejection assertion."); controls++;
+  writeFileSync(path.join(entry, "runtime-evidence.mjs"), runtimeProduction);
+  writeFileSync(path.join(entry, "isolation-step.mjs"), preparationProduction.replace('atomicEvidence(filename, { schema: 1, steps: [], status: "rejected", code: "EVIDENCE_UNAVAILABLE" });', 'void filename;'));
+  assert.throws(() => rejectSavedArtifact(persistedRoutes[1], { schema: 1, steps: sentinel }), /Private value retained/); controls++;
+  writeFileSync(path.join(entry, "isolation-step.mjs"), preparationProduction.replace('  if (!isDeepStrictEqual({ schema: 1, steps: verified }, previous)) throw new Error("Invalid saved preparation evidence.");', ''));
+  const badPreparation = structuredClone(preparationBaseline); badPreparation.steps[0].signal = sentinel;
+  assert.throws(() => rejectSavedArtifact(persistedRoutes[1], badPreparation), /Malformed saved evidence must fail/); controls++;
+  writeFileSync(path.join(entry, "isolation-step.mjs"), preparationProduction);
   const ci = JSON.parse(spawnSync("ruby", ["-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))", path.join(root, ".gitlab-ci.yml")], { encoding: "utf8" }).stdout);
   for (const [job, files] of [["database_isolation", ["owned-isolation-diagnostic.json", "owned-resource-bounds.json", "isolation-families.json", "isolation-preparation.json"]], ["e2e_local", ["e2e-local-diagnostic.json", "owned-resource-bounds-e2e.json"]]]) {
     assert.equal(ci[job].artifacts.when, "always");

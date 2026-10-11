@@ -9,7 +9,7 @@ container=""
 docker_config=""
 exit_signal=""
 cleanup() {
-  local result=$? failed=0 owner
+  local result=$? failed=0 owner volumes volume remaining
   trap - EXIT
   set +e
   node ci/gitlab/runtime-evidence.mjs finish "$result" "$exit_signal" "$container" || failed=1
@@ -22,7 +22,15 @@ cleanup() {
   if [[ -n "$container" ]]; then
     owner=$(docker inspect --format '{{index .Config.Labels "atc.e2e"}}' "$container" 2>/dev/null)
     if [[ "$owner" == "$container" ]]; then
-      docker rm -f "$container" >/dev/null 2>&1 || failed=1
+      volumes=$(docker inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' "$container" 2>/dev/null) || failed=1
+      docker rm -f --volumes "$container" >/dev/null 2>&1 || failed=1
+      # Image-declared anonymous volumes can outlive a successful container removal.
+      while IFS= read -r volume; do
+        [[ -z "$volume" ]] && continue
+        if [[ ! "$volume" =~ ^[0-9a-f]{64}$ ]]; then failed=1; continue; fi
+        remaining=$(docker volume ls --quiet --filter "name=^${volume}$" 2>/dev/null) || failed=1
+        [[ -z "$remaining" ]] || failed=1
+      done <<< "$volumes"
     elif [[ -n "$(docker ps --all --quiet --filter "name=^/${container}$" 2>/dev/null)" || $? != 0 ]]; then
       failed=1
     fi
@@ -77,12 +85,12 @@ docker run --detach --name "$container" --label "atc.e2e=$container" --label "at
 
 node ci/gitlab/runtime-evidence.mjs begin postgres-readiness
 for _ in {1..60}; do
-  if docker exec "$container" pg_isready -U postgres >/dev/null 2>&1; then
+  if docker exec "$container" pg_isready -h 127.0.0.1 -p 5432 -U postgres >/dev/null 2>&1; then
     break
   fi
   sleep 1
 done
-docker exec "$container" pg_isready -U postgres
+docker exec "$container" pg_isready -h 127.0.0.1 -p 5432 -U postgres
 node ci/gitlab/runtime-evidence.mjs begin resource-baseline
 node ci/gitlab/owned-resource-bounds.mjs e2e baseline
 

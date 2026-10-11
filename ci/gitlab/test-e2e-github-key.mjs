@@ -8,6 +8,7 @@ import path from "node:path";
 const root = path.resolve(import.meta.dirname, "../..");
 const fixture = mkdtempSync(path.join(tmpdir(), "atc-e2e-key-"));
 const bin = path.join(fixture, "bin"), calls = path.join(fixture, "calls.jsonl");
+const dockerState = path.join(fixture, "docker-state.json");
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = privateKey.export({ type: "pkcs8", format: "pem" });
 const encoded = Buffer.from(pem).toString("base64");
@@ -67,15 +68,40 @@ try {
   const stub = `#!${process.execPath}
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
 const command = path.basename(process.argv[1]), args = process.argv.slice(2);
+const stateFile = ${JSON.stringify(dockerState)}, volume = 'd'.repeat(64);
+let state = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : {};
+const save = () => fs.writeFileSync(stateFile, JSON.stringify(state));
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({command, args,
   keyHash: crypto.createHash("sha256").update(process.env.GITHUB_APP_PRIVATE_KEY || "").digest("hex"),
   encodedRemoved: !Object.hasOwn(process.env, "ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64")}) + "\\n");
 if (command === "prepare-postgrest.sh") fs.mkdirSync(".ci-bin", {recursive:true});
 if (command === "pnpm" && args[1] === "scripts/print-test-jwts.ts") process.stdout.write("NEXT_PUBLIC_SUPABASE_ANON_KEY=local-generated\\nSUPABASE_SERVICE_ROLE_KEY=local-generated\\n");
 if (command === "pnpm" && args.join(" ") === "exec playwright test") process.exit(Number(process.env.FIXTURE_PLAYWRIGHT_EXIT || 0));
-if (command === "docker" && args[0] === "inspect") process.stdout.write(args[2].startsWith('{"') ? JSON.stringify({owner:process.env.ATC_E2E_RESOURCE_RUN,image:'sha256:'+'b'.repeat(64),state:{Status:'exited',Running:false,ExitCode:17,OOMKilled:false}}) : process.env.ATC_E2E_RESOURCE_RUN);
+if (command === "docker" && args[0] === "run") { state = {container:true,volume:true,foreignVolume:true,ready:0}; save(); }
+if (command === "docker" && args[0] === "inspect") {
+  if(args[2].includes('.Mounts')) {
+    if(process.env.FIXTURE_MOUNTS_UNAVAILABLE) process.exit(7);
+    process.stdout.write(volume+'\\n');
+  } else process.stdout.write(args[2].startsWith('{"') ? JSON.stringify({owner:process.env.ATC_E2E_RESOURCE_RUN,image:'sha256:'+'b'.repeat(64),state:{Status:'exited',Running:false,ExitCode:17,OOMKilled:false}}) : process.env.FIXTURE_FOREIGN_OWNER ? 'foreign-run' : process.env.ATC_E2E_RESOURCE_RUN);
+}
 if (command === "docker" && args[0] === "exec" && process.env.FIXTURE_EARLY_EXIT === "true") process.exit(1);
-if (command === "docker" && args[0] === "rm") process.exit(Number(process.env.FIXTURE_CLEANUP_EXIT || 0));
+if (command === "docker" && args[0] === "exec" && args.includes('pg_isready')) {
+  state.ready++; save();
+  const tcp = args.includes('-h') && args[args.indexOf('-h')+1] === '127.0.0.1' && args.includes('-p') && args[args.indexOf('-p')+1] === '5432';
+  if(tcp && (process.env.FIXTURE_UNIX_ONLY || (process.env.FIXTURE_TCP_FINAL_DOWN && state.ready > 1))) process.exit(1);
+}
+if (command === "docker" && args[0] === "rm") {
+  if(process.env.FIXTURE_CLEANUP_EXIT) process.exit(Number(process.env.FIXTURE_CLEANUP_EXIT));
+  state.container = false;
+  if(args.includes('--volumes') && !process.env.FIXTURE_VOLUME_LEAK) state.volume = false;
+  save();
+}
+if (command === "docker" && args[0] === "volume") {
+  if(args.join(' ') !== 'volume ls --quiet --filter name=^'+volume+'$') process.exit(8);
+  if(process.env.FIXTURE_VOLUME_QUERY_UNAVAILABLE) process.exit(7);
+  if(state.volume) process.stdout.write(volume+'\\n');
+}
+if (command === "docker" && args[0] === "ps" && state.container) process.stdout.write('owned-container-id');
 `;
   for (const command of ["docker", "pnpm", "createdb", "psql", "sleep"])
     writeFileSync(path.join(bin, command), stub, { mode: 0o755 });
@@ -97,7 +123,7 @@ if (command === "docker" && args[0] === "rm") process.exit(Number(process.env.FI
   rmSync(calls, { force: true });
   const accepted = run("bash", ["-xv", shell]);
   assert.equal(accepted.status, 0, "valid bounded key must reach the complete local E2E command sequence"); noLeak(accepted);
-  const steps = observations().filter(step => !(step.command === "docker" && step.args[0] === "inspect"));
+  const steps = observations().filter(step => !(step.command === "docker" && ["inspect", "volume"].includes(step.args[0])));
   const container = steps[1].args[3];
   assert.match(container, /^atc-e2e-1234-[0-9a-f]{12}$/);
   for (const step of steps) {
@@ -106,7 +132,7 @@ if (command === "docker" && args[0] === "rm") process.exit(Number(process.env.FI
   }
   assert.deepEqual(steps.map(({ command, args }) => `${command} ${args.join(" ")}`), [
     "docker info", `docker run --detach --name ${container} --label atc.e2e=${container} --label atc.owned-isolation=${container} -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER=postgres -e POSTGRES_DB=postgres -p 5432:5432 ${environment.ATC_PGVECTOR_IMAGE}`,
-    `docker exec ${container} pg_isready -U postgres`, `docker exec ${container} pg_isready -U postgres`,
+    `docker exec ${container} pg_isready -h 127.0.0.1 -p 5432 -U postgres`, `docker exec ${container} pg_isready -h 127.0.0.1 -p 5432 -U postgres`,
     "prepare-postgrest.sh ", "pnpm tsx scripts/print-test-jwts.ts", "pnpm exec playwright install chromium --with-deps",
     "createdb atc_main_test", "createdb atc_rag_test", "psql -d atc_rag_test -c CREATE EXTENSION IF NOT EXISTS vector;",
     "psql -d atc_main_test -f scripts/local-pg-bootstrap.sql", "psql -d atc_rag_test -f scripts/local-pg-bootstrap.sql",
@@ -114,8 +140,9 @@ if (command === "docker" && args[0] === "rm") process.exit(Number(process.env.FI
     "psql -v ON_ERROR_STOP=1 -d atc_rag_test -f apps/rag/supabase/migrations/fixture.sql",
     "psql -v ON_ERROR_STOP=1 -d atc_main_test -f scripts/local-pg-grants.sql",
     "pnpm tsx scripts/seed-tier2-test.ts", "pnpm rls:coverage", "pnpm check:tenant-scoped-columns",
-    `verify-revision.sh ${environment.CI_COMMIT_SHA}`, "pnpm exec playwright test", `docker rm -f ${container}`,
+    `verify-revision.sh ${environment.CI_COMMIT_SHA}`, "pnpm exec playwright test", `docker rm -f --volumes ${container}`,
   ]);
+  assert.deepEqual(JSON.parse(readFileSync(dockerState, "utf8")), {container:false,volume:false,foreignVolume:true,ready:2});
   const failedTests = run("bash", [shell], { FIXTURE_PLAYWRIGHT_EXIT: "37" });
   assert.equal(failedTests.status, 37, "Playwright failure must fail the job");
   assert.equal(observations().at(-1).command, "docker"); noLeak(failedTests);
@@ -130,6 +157,22 @@ if (command === "docker" && args[0] === "rm") process.exit(Number(process.env.FI
   diagnostic = JSON.parse(readFileSync(diagnosticFile, "utf8"));
   assert.equal(diagnostic.cleanup, false); assert.equal(diagnostic.passed, false);
 
+  for (const failure of ["FIXTURE_UNIX_ONLY", "FIXTURE_TCP_FINAL_DOWN"]) {
+    rmSync(calls, { force: true });
+    assert.equal(run("bash", [shell], { [failure]: "true" }).status, 1, "A temporary Unix-only server must never authorize the workload.");
+    diagnostic = JSON.parse(readFileSync(diagnosticFile, "utf8"));
+    assert.equal(diagnostic.failure.stage, "postgres-readiness");
+    assert.ok(!observations().some(step => step.command === "prepare-postgrest.sh"), "Unavailable TCP must fail before bootstrap.");
+  }
+  for (const failure of ["FIXTURE_VOLUME_LEAK", "FIXTURE_VOLUME_QUERY_UNAVAILABLE", "FIXTURE_MOUNTS_UNAVAILABLE", "FIXTURE_FOREIGN_OWNER"]) {
+    rmSync(calls, { force: true });
+    assert.equal(run("bash", [shell], { [failure]: "true" }).status, 1, "Unproved anonymous-volume cleanup must fail.");
+    diagnostic = JSON.parse(readFileSync(diagnosticFile, "utf8"));
+    assert.equal(diagnostic.cleanup, false); assert.equal(diagnostic.passed, false);
+    assert.equal(JSON.parse(readFileSync(dockerState, "utf8")).foreignVolume, true);
+    if(failure === "FIXTURE_FOREIGN_OWNER") assert.ok(!observations().some(step => step.command === "docker" && step.args[0] === "rm"));
+  }
+
   for (const phase of ["baseline", "final"]) {
     assert.notEqual(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase }).status, 0, `Missing ${phase} resource proof must fail E2E.`);
     diagnostic = JSON.parse(readFileSync(diagnosticFile, "utf8"));
@@ -143,6 +186,13 @@ if (command === "docker" && args[0] === "rm") process.exit(Number(process.env.FI
   assert.equal(run("bash", [shell], { DOCKER_HOST: "tcp://foreign:2375" }).status, 1);
 
   const productionShell = readFileSync(path.join(fixture, shell), "utf8");
+  writeFileSync(path.join(fixture, shell), productionShell.replaceAll('pg_isready -h 127.0.0.1 -p 5432 -U postgres', 'pg_isready -U postgres'));
+  assert.throws(() => assert.equal(run("bash", [shell], { FIXTURE_UNIX_ONLY: "true" }).status, 1), /Expected values to be strictly equal/, "Reverting TCP readiness must break the unchanged Unix-only control.");
+  writeFileSync(path.join(fixture, shell), productionShell.replace('docker rm -f --volumes "$container"', 'docker rm -f "$container"'));
+  assert.throws(() => assert.equal(run("bash", [shell]).status, 0), /Expected values to be strictly equal/, "Reverting anonymous-volume removal must break the unchanged successful-cleanup control.");
+  assert.equal(JSON.parse(readFileSync(dockerState, "utf8")).volume, true, "The removal reversion must reproduce the orphan.");
+  writeFileSync(path.join(fixture, shell), productionShell.replace('[[ -z "$remaining" ]] || failed=1', 'true'));
+  assert.throws(() => assert.notEqual(run("bash", [shell], { FIXTURE_VOLUME_LEAK: "true" }).status, 0), /Expected "actual" to be strictly unequal/, "Reverting the retained-volume check must break the unchanged cleanup-failure control.");
   for (const phase of ["baseline", "final"]) {
     const changed = productionShell.replace(`node ci/gitlab/owned-resource-bounds.mjs e2e ${phase}`, "true");
     assert.notEqual(changed, productionShell);
@@ -172,7 +222,7 @@ if (command === "docker" && args[0] === "rm") process.exit(Number(process.env.FI
   assert.ok(!Object.hasOwn(ci.e2e_local.variables, "GITHUB_APP_PRIVATE_KEY"));
   assert.deepEqual(ci.e2e_local.script, [shell]);
   assert.ok(ci.gitlab_migration_validation.script.includes("node ci/gitlab/test-e2e-github-key.mjs"));
-  console.log(`OK: 3 private-PEM formats; ${invalid.length} unsafe inputs rejected before services; ${steps.length} retained E2E steps; no credential traces; early-exit/test-failure/cleanup and resource evidence; 6 production guard-removal falsifiers.`);
+  console.log(`OK: 3 private-PEM formats; ${invalid.length} unsafe inputs rejected before services; ${steps.length} retained E2E steps; TCP-only readiness and anonymous-volume cleanup; no credential traces; early-exit/test-failure/cleanup and resource evidence; 9 production guard-removal falsifiers.`);
 } finally {
   rmSync(fixture, { recursive: true, force: true });
 }
