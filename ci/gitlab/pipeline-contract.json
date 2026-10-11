@@ -1139,7 +1139,7 @@
       "path": "ci/gitlab/owned-isolation-gateway.mjs"
     },
     {
-      "sha256": "afe4ad76987fd804a7bdb5dabb51a302680398cbf8a81aea2770b4d4eff494af",
+      "sha256": "cf91490d56501f3f9f54a0b0ac11bb53c1a96d3c292042637556cedac0baffd0",
       "path": "ci/gitlab/owned-isolation-lifecycle.mjs"
     },
     {
@@ -1147,7 +1147,7 @@
       "path": "ci/gitlab/owned-isolation-provenance.mjs"
     },
     {
-      "sha256": "0fc4bb6a1284ea3a5c45376072cabb6d1c08080124afe7327d53f6d12da0f0a6",
+      "sha256": "a615607ba750305fc66a440f12ae16a3952939057f1c225534c23224b1f0f9a4",
       "path": "ci/gitlab/owned-isolation.mjs"
     },
     {
@@ -1215,7 +1215,11 @@
       "path": "ci/gitlab/test-nightly-arguments.mjs"
     },
     {
-      "sha256": "e916dbbc34ab66654bce9b593aaebe47ca17d4b536b7faf57830cafd9afc4ce8",
+      "sha256": "aa8d4f7c6e476851e2acebe66cc9e6def2c03ab7f4d00e8d9d18677507455f6a",
+      "path": "ci/gitlab/test-owned-isolation-cleanup.mjs"
+    },
+    {
+      "sha256": "c36cddf93cc5464d90857405af7a5dee3344709475e18947af3b1e3056c863e0",
       "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {

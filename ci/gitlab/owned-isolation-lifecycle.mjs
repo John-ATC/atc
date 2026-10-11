@@ -1,4 +1,6 @@
-import { rmSync } from "node:fs";
+import { closeSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 /** Only exact names with this invocation's label are eligible for removal. */
 export function removeOwnedDockerResources(resources, run, docker) {
@@ -32,4 +34,117 @@ export function retainOwnedReceipt(successful, cleaned, filename) {
   const accepted = successful === true && cleaned === true;
   if (!accepted) rmSync(filename, { force: true });
   return accepted;
+}
+
+export function createOwnedFinalizer(context, effects = {}) {
+  const { root, resources, receiptOutput, status, state, docker } = context;
+  const io = {
+    closeSync, mkdirSync, rmSync, writeFileSync, delay, setTimeout, clearTimeout, console,
+    kill: (pid, signal) => process.kill(pid, signal),
+    exit: code => process.exit(code),
+    setExitCode: code => { process.exitCode = code; },
+    retireReceipt: filename => retainOwnedReceipt(false, false, filename),
+    removeDocker: removeOwnedDockerResources,
+    ...effects,
+  };
+  function cleanupFailure(component, error) {
+    const code = typeof error?.code === "string" && /^[A-Z0-9_]+$/.test(error.code) ? error.code : "FAILED";
+    (status.errors ??= []).push({ component, code });
+    status.failedStage ??= component;
+    status.passed = false;
+    return false;
+  }
+  function invalidateReceipt() {
+    try { io.retireReceipt(receiptOutput); return true; }
+    catch (error) { return cleanupFailure("receipt-removal", error); }
+  }
+  function writeStatus() {
+    io.mkdirSync(path.join(root, "ci-receipts"), { recursive: true });
+    io.writeFileSync(path.join(root, "ci-receipts/owned-isolation.json"), JSON.stringify(status, null, 2) + "\n");
+  }
+  let cleanupPromise;
+  async function cleanup() {
+    if (cleanupPromise) return cleanupPromise;
+    // A runner kill during awaited cleanup must not upload the child's acceptance token.
+    const retired = invalidateReceipt();
+    cleanupPromise = (async () => {
+      let okay = retired;
+      const attempt = async (component, operation) => {
+        try { await operation(); }
+        catch (error) { okay = cleanupFailure(component, error); }
+      };
+      for (const signal of ["SIGTERM", "SIGKILL", 0]) {
+        for (const child of resources.children) {
+          if (!child.pid) continue;
+          await attempt(`process-${signal}`, () => {
+            try {
+              io.kill(-child.pid, signal);
+              if (signal === 0) throw Object.assign(new Error("Owned process group remains."), { code: "STILL_RUNNING" });
+            } catch (error) { if (error.code !== "ESRCH") throw error; }
+          });
+        }
+        if (signal !== 0) await attempt("process-settle", () => io.delay(signal === "SIGTERM" ? 1000 : 200));
+      }
+      for (const [index, server] of resources.servers.entries()) {
+        await attempt(`gateway-${index}-connections`, () => server.closeAllConnections());
+        await attempt(`gateway-${index}-close`, () => new Promise((resolve, reject) => {
+          const timer = io.setTimeout(() => reject(Object.assign(new Error("Gateway close timed out."), { code: "ETIMEDOUT" })), 5000);
+          try {
+            server.close(error => { io.clearTimeout(timer); error ? reject(error) : resolve(); });
+          } catch (error) { io.clearTimeout(timer); reject(error); }
+        }));
+      }
+      await attempt("docker", () => {
+        if (!io.removeDocker(resources, context.run, docker)) throw Object.assign(new Error("Owned Docker cleanup failed."), { code: "CLEANUP_REJECTED" });
+      });
+      if (context.log !== undefined) await attempt("log-close", () => io.closeSync(context.log));
+      if (context.temporary) await attempt("private-files", () => io.rmSync(context.temporary, { recursive: true, force: true }));
+      return okay;
+    })();
+    return cleanupPromise;
+  }
+  let finalizationPromise;
+  async function finalize() {
+    if (finalizationPromise) return finalizationPromise;
+    finalizationPromise = (async () => {
+      try { status.cleanup = await cleanup(); }
+      catch (error) { status.cleanup = cleanupFailure("cleanup", error); }
+      status.passed = state.successful === true && status.cleanup === true && !state.stopping;
+      if (status.passed) {
+        try {
+          writeStatus();
+          io.writeFileSync(receiptOutput, status.commit + "\n", { mode: 0o600, flag: "wx" });
+        } catch (error) { cleanupFailure("acceptance-publication", error); }
+      }
+      if (!status.passed) {
+        invalidateReceipt();
+        try { writeStatus(); }
+        catch (error) {
+          cleanupFailure("status-publication", error);
+          io.console.error("ERROR: owned isolation could not persist its failure status.");
+        }
+        io.setExitCode(1);
+      } else io.console.log("Owned main/RAG isolation passed and all disposable resources were removed.");
+      return status.passed;
+    })();
+    return finalizationPromise;
+  }
+  function interrupt(signal) {
+    if (state.stopping) return;
+    state.stopping = true;
+    state.successful = false;
+    status.passed = false;
+    status.failedStage = signal;
+    invalidateReceipt();
+    void finalize().finally(() => {
+      invalidateReceipt();
+      try { writeStatus(); }
+      catch (error) {
+        cleanupFailure("status-publication", error);
+        io.console.error("ERROR: interrupted owned isolation could not persist its failure status.");
+      }
+      io.exit(1);
+    });
+  }
+  return { cleanup, finalize, interrupt };
 }

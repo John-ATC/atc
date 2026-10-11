@@ -1,13 +1,13 @@
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { bindingKeys, images, makeEnvironment } from "./owned-isolation-config.mjs";
 import { checkedSource, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
 import { startGateway } from "./owned-isolation-gateway.mjs";
-import { removeOwnedDockerResources, retainOwnedReceipt } from "./owned-isolation-lifecycle.mjs";
+import { createOwnedFinalizer } from "./owned-isolation-lifecycle.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const resources = { containers: [], children: [], servers: [], network: false, volume: false };
@@ -15,7 +15,7 @@ let stage = "preflight";
 let temporary;
 let log;
 let run;
-let successful = false;
+const state = { successful: false, stopping: false };
 const receiptOutput = path.join(root, "ci-receipts/database.sha");
 const status = { schema: 1, passed: false, stages: [], cleanup: false, images,
   declaredResourceCaps: { jobMiB: 3072, jobCpu: 3, serviceMiB: 1536, serviceCpu: 1,
@@ -78,39 +78,13 @@ async function childCommand(env) {
     child.once("exit", (code, signal) => code === 0 && signal === null ? resolve() : reject(new Error("Mandatory database checks failed.")));
   });
 }
-async function cleanup() {
-  let okay = true;
-  for (const child of resources.children) {
-    if (!child.pid) continue;
-    try { process.kill(-child.pid, "SIGTERM"); } catch (error) { if (error.code !== "ESRCH") okay = false; }
-  }
-  await delay(1000);
-  for (const child of resources.children) {
-    if (!child.pid) continue;
-    try { process.kill(-child.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") okay = false; }
-  }
-  await delay(200);
-  for (const child of resources.children) {
-    if (!child.pid) continue;
-    try { process.kill(-child.pid, 0); okay = false; } catch (error) { if (error.code !== "ESRCH") okay = false; }
-  }
-  for (const server of resources.servers) {
-    server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve));
-  }
-  if (!removeOwnedDockerResources(resources, run, docker)) okay = false;
-  if (log !== undefined) closeSync(log);
-  if (temporary) rmSync(temporary, { recursive: true, force: true });
-  return okay;
-}
-
-let stopping = false;
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => {
-  if (stopping) return;
-  stopping = true;
-  successful = false;
-  void cleanup().finally(() => { rmSync(receiptOutput, { force: true }); process.exit(1); });
+const lifecycle = createOwnedFinalizer({
+  root, resources, receiptOutput, status, state, docker,
+  get run() { return run; },
+  get log() { return log; },
+  get temporary() { return temporary; },
 });
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => lifecycle.interrupt(signal));
 
 try {
   const source = checkedSource(root, process.env.CI_COMMIT_SHA);
@@ -201,17 +175,12 @@ try {
   checkedSource(root, process.env.CI_COMMIT_SHA);
   if (readFileSync(receiptOutput, "utf8").trim() !== source.commit) throw new Error("Database receipt does not match tested checkout.");
   status.stages.push("all-mandatory-isolation-checks-passed");
-  successful = true;
+  state.successful = true;
 } catch {
   console.error(`ERROR: owned isolation failed during ${stage}; no acceptance receipt is valid.`);
   status.failedStage = stage;
 } finally {
-  if (!stopping) {
-    status.cleanup = await cleanup();
-    status.passed = retainOwnedReceipt(successful, status.cleanup, receiptOutput);
-    mkdirSync(path.join(root, "ci-receipts"), { recursive: true });
-    writeFileSync(path.join(root, "ci-receipts/owned-isolation.json"), JSON.stringify(status, null, 2) + "\n");
-    if (!status.passed) process.exitCode = 1;
-    else console.log("Owned main/RAG isolation passed and all disposable resources were removed.");
+  if (!state.stopping) {
+    await lifecycle.finalize();
   }
 }

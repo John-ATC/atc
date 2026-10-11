@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { assertBindings, bindingKeys, checkInputs, childBase, images, makeEnvironment, providerInputs, resolveProviderInputs } from "./owned-isolation-config.mjs";
 import { checkedSource, ownedHealth, readPrivateReceipt, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
 import { removeOwnedDockerResources, retainOwnedReceipt } from "./owned-isolation-lifecycle.mjs";
+import "./test-owned-isolation-cleanup.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 assert.ok(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === "--consumers"), "Unsupported owned-isolation test arguments.");
