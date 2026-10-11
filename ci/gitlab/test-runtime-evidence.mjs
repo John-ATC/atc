@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
@@ -237,6 +237,28 @@ process.exit(status==='failed'?19:0);
   const badPreparation = structuredClone(preparationBaseline); badPreparation.steps[0].signal = sentinel;
   assert.throws(() => rejectSavedArtifact(persistedRoutes[1], badPreparation), /Malformed saved evidence must fail/); controls++;
   writeFileSync(path.join(entry, "isolation-step.mjs"), preparationProduction);
+  for (const name of ["owned-isolation-bindings.mjs", "owned-isolation-config.mjs", "owned-isolation-provenance.mjs", "isolation-checks.mjs"])
+    copyFileSync(path.join(root, "ci/gitlab", name), path.join(entry, name));
+  for (const [name, args, error] of [
+    ["owned-isolation-bindings.mjs", ["--assert"], "ERROR: owned isolation binding or schema reload failed."],
+    ["owned-isolation-bindings.mjs", ["--reload"], "ERROR: owned isolation binding or schema reload failed."],
+    ["isolation-checks.mjs", [], "ERROR: required isolation family evidence is incomplete."],
+  ]) {
+    const filename = path.join(entry, name), production = readFileSync(filename, "utf8");
+    const invoke = executable => {
+      const result = spawnSync(process.execPath, [executable, ...args], { env: { PATH: process.env.PATH }, encoding: "utf8", timeout: 5000 });
+      assert.equal(result.status, 1, "Missing bindings must execute the mandatory CLI and fail closed.");
+      assert.equal(result.stderr.trim(), error); assert.equal(result.stdout, ""); noSecrets(result.stderr);
+    };
+    invoke(realpathSync(filename)); controls++;
+    invoke(path.join(alias, name)); controls++;
+    const reverted = production.replace('pathToFileURL(realpathSync(process.argv[1]))', 'pathToFileURL(process.argv[1])');
+    assert.notEqual(reverted, production);
+    writeFileSync(filename, reverted);
+    assert.throws(() => invoke(path.join(alias, name)), /Missing bindings must execute/, "Reverting canonical identity must reproduce the silently skipped mandatory consumer."); controls++;
+    invoke(realpathSync(filename));
+    writeFileSync(filename, production);
+  }
   const ci = JSON.parse(spawnSync("ruby", ["-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))", path.join(root, ".gitlab-ci.yml")], { encoding: "utf8" }).stdout);
   for (const [job, files] of [["database_isolation", ["owned-isolation-diagnostic.json", "owned-resource-bounds.json", "isolation-families.json", "isolation-preparation.json"]], ["e2e_local", ["e2e-local-diagnostic.json", "owned-resource-bounds-e2e.json"]]]) {
     assert.equal(ci[job].artifacts.when, "always");

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { assertBindings } from "./owned-isolation-config.mjs";
@@ -14,7 +15,7 @@ export function checkOwnedConsumer() {
   return receipt;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     if (process.argv.length !== 3 || !["--assert", "--reload"].includes(process.argv[2])) throw new Error("Invalid owned consumer operation.");
     checkOwnedConsumer();
