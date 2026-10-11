@@ -30,17 +30,7 @@ set +e
 pg_restore --no-owner --dbname="$STAGING_DB_URL" prod_dump.pgdump 2>restore_err.log
 restore_rc=$?
 set -e
-unexpected=$(grep -E '^pg_restore: error:' restore_err.log 2>/dev/null \
-  | grep -vE 'foreign key constraint "[^"]*auth_user_id[^"]*fkey"' \
-  | grep -vE 'permission denied to change default privileges' \
-  | grep -vE 'schema "public" already exists' \
-  | awk 'END { print NR }')
-total_err=$(grep -cE '^pg_restore: error:' restore_err.log 2>/dev/null || true)
-if [[ "${unexpected:-0}" -gt 0 ]] || { [[ "$restore_rc" -ne 0 ]] && [[ "${total_err:-0}" -eq 0 ]]; }; then
-  echo "ERROR: staging restore contained unexpected failures." >&2
-  cat restore_err.log >&2
-  exit 1
-fi
+ci/gitlab/check-pg-restore.sh "$restore_rc" restore_err.log
 
 PGOPTIONS="-c e2e_email.val=${TEST_E2E_OWNER_EMAIL}" \
   psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f scripts/staging-fixups.sql

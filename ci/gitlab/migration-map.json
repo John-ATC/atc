@@ -13,10 +13,9 @@
     {
       "source": ".github/workflows/codeql.yml",
       "source_jobs": ["analyze"],
-      "status": "blocked",
-      "gitlab_jobs": ["codeql_adapter_blocked"],
-      "reason": "GitHub CodeQL initialization and security-events upload are provider-specific; no destination SAST entitlement or SARIF sink was recovered.",
-      "falsifier": "A reviewed GitLab SAST or CodeQL CLI job retains SARIF and fails at the agreed severity threshold."
+      "status": "ported",
+      "gitlab_jobs": ["semgrep_source_analysis"],
+      "evidence": "Automatic MR/default/release Semgrep scans use a local reviewed ruleset, strict parsing, error-on-findings behavior, and a retained JSON report. CodeQL query-pack and GitHub security-events storage are not claimed equivalent."
     },
     {
       "source": ".github/workflows/contracts-canary.yml",
@@ -28,34 +27,34 @@
     {
       "source": ".github/workflows/dependabot-automerge.yml",
       "source_jobs": ["enable-automerge"],
-      "status": "blocked",
-      "gitlab_jobs": ["dependency_automation_blocked"],
-      "reason": "Dependabot identity and GitHub auto-merge semantics are absent at the destination.",
-      "falsifier": "A configured GitLab dependency bot proves equivalent metadata filtering and protected auto-merge behavior."
+      "status": "partial",
+      "gitlab_jobs": ["dependency_updates", "dependency_controls_gap"],
+      "reason": "Project-scoped Renovate creates grouped, cooled-down dependency MRs and requests platform automerge behind protected checks; GitHub Dependabot identity semantics are not identical.",
+      "falsifier": "A destination run proves only bot-authored MRs receive automerge and protected required jobs prevent a regressed update from merging."
     },
     {
       "source": ".github/workflows/dependabot-regression-detector.yml",
       "source_jobs": ["detect"],
-      "status": "blocked",
-      "gitlab_jobs": ["dependency_automation_blocked"],
-      "reason": "The source enumerates GitHub check runs and labels GitHub pull requests.",
-      "falsifier": "A GitLab adapter identifies bot MRs, distinguishes release-age failures, and applies a deduplicated regression label."
+      "status": "partial",
+      "gitlab_jobs": ["dependency_updates", "dependency_controls_gap"],
+      "reason": "Renovate exposes failed dependency MRs and minimum release age, but the source release-age-aware GitHub regression labeler is not ported.",
+      "falsifier": "A GitLab adapter identifies only dependency MRs, distinguishes release-age failures, and applies a deduplicated regression label."
     },
     {
       "source": ".github/workflows/dependabot-retry-ci.yml",
       "source_jobs": ["retry"],
-      "status": "blocked",
-      "gitlab_jobs": ["dependency_automation_blocked"],
-      "reason": "The source re-runs GitHub Actions checks through GitHub APIs.",
+      "status": "partial",
+      "gitlab_jobs": ["dependency_updates", "dependency_controls_gap"],
+      "reason": "Renovate recreates/rebases dependency branches and pipelines, but no destination control retries only failed required jobs with the source bound.",
       "falsifier": "A bounded GitLab retry adapter targets only failed required jobs on dependency-bot MRs."
     },
     {
       "source": ".github/workflows/dependabot-update-branch.yml",
       "source_jobs": ["update-branches"],
-      "status": "blocked",
-      "gitlab_jobs": ["dependency_automation_blocked"],
-      "reason": "The source updates GitHub Dependabot PR branches with a GitHub PAT.",
-      "falsifier": "A configured GitLab dependency bot rebases eligible MRs and triggers new pipelines under least privilege."
+      "status": "partial",
+      "gitlab_jobs": ["dependency_updates", "dependency_controls_gap"],
+      "reason": "Renovate is configured to rebase dependency MRs behind dev using a project-scoped token; destination runtime identity and protection remain to be verified.",
+      "falsifier": "A destination run proves the scoped bot rebases only its eligible MRs and cannot bypass protected branches or environments."
     },
     {
       "source": ".github/workflows/dependency-ignore-watch.yml",
@@ -98,14 +97,14 @@
       "source_jobs": ["full-test"],
       "status": "ported",
       "gitlab_jobs": ["nightly_full_test"],
-      "evidence": "A named schedule runs database isolation plus serialized main/RAG suites and retains reports; GitLab pipeline failure replaces GitHub issue creation."
+      "evidence": "One noninterruptible resource-group holder binds distinct confirmed test DB targets, resets/applies both schemas, exports both activation URLs, executes the main/RAG suites, and retains reports."
     },
     {
       "source": ".github/workflows/pr-audit-section-check.yml",
       "source_jobs": ["pr-audit-section-check"],
       "status": "ported",
       "gitlab_jobs": ["audit_marker_gate"],
-      "evidence": "The MR gate computes an exact local diff hash, queries GitLab MR notes, preserves bot/doc exemptions, and requires both audit markers for that hash."
+      "evidence": "The MR gate uses the same-project ephemeral CI_JOB_TOKEN to query MR metadata/notes, computes an exact local diff hash, preserves bot/doc exemptions, and requires both audit markers for that hash."
     },
     {
       "source": ".github/workflows/prod-drift-check.yml",

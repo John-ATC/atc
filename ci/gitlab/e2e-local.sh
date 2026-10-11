@@ -17,11 +17,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+ci/gitlab/wait-docker-api.sh
+
 docker run --detach --rm --name "$container" \
   -e POSTGRES_HOST_AUTH_METHOD=trust \
   -e POSTGRES_USER=postgres \
   -e POSTGRES_DB=postgres \
-  -p 127.0.0.1:5432:5432 \
+  -p 5432:5432 \
   "$ATC_PGVECTOR_IMAGE"
 
 for _ in {1..60}; do
@@ -32,8 +34,8 @@ for _ in {1..60}; do
 done
 docker exec "$container" pg_isready -U postgres
 
-export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres
-export PGRST_DB_URI=postgresql://postgres:postgres@127.0.0.1:5432/atc_main_test
+export PGHOST=docker PGPORT=5432 PGUSER=postgres
+export PGRST_DB_URI=postgresql://postgres:postgres@docker:5432/atc_main_test
 export SUPABASE_DB_URL="$PGRST_DB_URI"
 
 mkdir -p .ci-bin
@@ -42,7 +44,26 @@ curl --fail --location \
   --output .ci-bin/postgrest.tar.xz
 printf '%s  %s\n' "$POSTGREST_SHA256" .ci-bin/postgrest.tar.xz | sha256sum --check --strict
 tar -xJf .ci-bin/postgrest.tar.xz -C .ci-bin
+mv .ci-bin/postgrest .ci-bin/postgrest-amd64
+case "$(uname -m)" in
+  x86_64|amd64)
+    cat >.ci-bin/postgrest <<EOF
+#!/usr/bin/env bash
+exec "$PWD/.ci-bin/postgrest-amd64" "\$@"
+EOF
+    ;;
+  aarch64|arm64)
+    command -v qemu-x86_64 >/dev/null
+    cat >.ci-bin/postgrest <<EOF
+#!/usr/bin/env bash
+exec qemu-x86_64 "$PWD/.ci-bin/postgrest-amd64" "\$@"
+EOF
+    ;;
+  *) echo "ERROR: unsupported runner architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+chmod +x .ci-bin/postgrest .ci-bin/postgrest-amd64
 export PATH="$PWD/.ci-bin:$PATH"
+postgrest --version
 
 pnpm tsx scripts/print-test-jwts.ts > .ci-bin/test-jwts.env
 set -a

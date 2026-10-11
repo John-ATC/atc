@@ -19,15 +19,22 @@ The pipeline is intentionally split by cost and blast radius:
 - Production is a manual, non-interruptible job in the production environment.
   It requires exact-SHA database and staging receipts and directly depends on
   every core gate. Protect the production environment with required approvers.
-- CodeQL and the five Dependabot/GitHub-issue control paths have failing adapter
-  jobs. They cannot be mistaken for successful replacements.
+- Semgrep performs automatic fail-closed source analysis. Project-scoped
+  Renovate creates dependency MRs; GitHub-specific regression labeling,
+  failed-job retry, and dependency-ignore issue signaling remain disclosed gaps.
 
 OWNED RUNNER CONTRACT
 
-Every job is tagged atc, owned, linux, and shell. Register an owned Linux shell
-runner that provides Node 24, Corepack, Git, curl, Ruby, Docker, gitleaks, jq,
+Every job is tagged atc, owned, and linux. Register the owned 4-CPU/6-GB Linux
+runner with a single-job limit and a 3-CPU/3-GB unprivileged build allocation.
+It must provide Node 24, Corepack, Git, curl, Ruby, Docker CLI, gitleaks, jq,
 sha256sum, PostgreSQL client 17, and the libraries required by Playwright.
 The runner must permit full, non-shallow clones; GIT_DEPTH=0 is enforced.
+
+Only e2e_local receives a privileged service: the official
+docker:28.5.1-dind-rootless image, capped by runner configuration at 1 CPU and
+1.5 GB. Do not mount the host Docker socket. The owned runner and service must
+support amd64 execution on ARM64 through QEMU; Rosetta is not a prerequisite.
 
 The E2E job starts its own pgvector container. ATC_PGVECTOR_IMAGE must be an
 immutable image reference containing @sha256:. POSTGREST_SHA256 must be the
@@ -43,14 +50,15 @@ verify all of these in GitLab rather than inferring them from old GitHub state:
    force-push and deletion; require code-owner approval as appropriate.
 2. Enable "Pipelines must succeed" and do not treat skipped pipelines as
    successful. Required merge-request jobs are guards_build, typecheck, lint,
-   unit_tests, secret_scan, cve_scan, contract_tests, and audit_marker_gate.
+   unit_tests, secret_scan, cve_scan, contract_tests, semgrep_source_analysis,
+   gitlab_migration_validation, and audit_marker_gate.
 3. Protect the staging and production environments. Production requires an
    explicit human approver and must expose protected variables only to
    protected release branches.
 4. Configure merge request pipelines. The audit gate requires full Git history
    and GitLab's CI_MERGE_REQUEST_DIFF_BASE_SHA.
 5. Configure schedules with ATC_SCHEDULE_KIND set to one of nightly, contracts,
-   prod-drift, or supabase-advisor. Do not enable a schedule until its variables,
+   dependencies, prod-drift, or supabase-advisor. Do not enable a schedule until its variables,
    runner capacity, artifact retention, and failure-notification routing have
    been tested against disposable resources.
 6. Review artifact retention. This file requests 7-14 days for test and drift
@@ -67,7 +75,9 @@ GitLab variable format permits it.
 Repository or runner configuration:
 
 - ATC_SUPABASE_CLI_VERSION (exact x.y.z)
-- ATC_VERCEL_CLI_VERSION (exact x.y.z)
+- ATC_VERCEL_CLI_VERSION (audited pipeline pin: 63.1.2)
+- ATC_SEMGREP_VERSION (audited pipeline pin: 1.180.0)
+- ATC_RENOVATE_VERSION (audited pipeline pin: 44.149.3)
 - ATC_GITLEAKS_VERSION (exact x.y.z installed on the owned runner)
 - ATC_PGVECTOR_IMAGE (image@sha256:digest)
 - POSTGREST_SHA256
@@ -79,28 +89,61 @@ Repository or runner configuration:
 
 Protected/masked credentials and hosted identifiers:
 
-- GITLAB_AUDIT_TOKEN (read API for MR metadata and notes)
 - GITLAB_RELEASE_TOKEN (API scope for protected release automation)
+- RENOVATE_TOKEN (project-scoped bot token: repository/MR write only; no environment access)
 - ANTHROPIC_API_KEY, ANTHROPIC_API_KEY_TEST
-- APP_STAGING_URL, APP_BASE_URL
-- DB_URL, PROD_DB_URL, STAGING_DB_URL
+- APP_BASE_URL
+- PROD_DB_URL, STAGING_DB_URL
 - INNGEST_API_KEY
 - STRIPE_TEST_SECRET_KEY, STRIPE_WEBHOOK_SECRET
 - SUPABASE_ACCESS_TOKEN
 - SUPABASE_PROD_DB_URL, SUPABASE_RAG_PROD_DB_URL
 - SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL
-- SUPABASE_TEST_URL, SUPABASE_TEST_ANON_KEY, SUPABASE_TEST_SERVICE_KEY
+- SUPABASE_TEST_URL, SUPABASE_TEST_ANON_KEY
 - NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY
 - SUPABASE_SERVICE_ROLE_KEY (maps to the test service key for isolation jobs)
 - TEST_E2E_OWNER_EMAIL, TEST_E2E_OWNER_PASSWORD
-- TEST_OVERRIDE_EMAIL, TEST_OVERRIDE_PHONE
 - VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID,
   VERCEL_RAG_PROJECT_ID
 
+VARIABLE ENVIRONMENT SCOPES
+
+Configure each value only at the listed GitLab environment scope. Duplicate a
+test public URL or anon key only where two test scopes need it. Never make a DB
+URL a wildcard variable.
+
+- isolation-tests: SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL,
+  NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  SUPABASE_SERVICE_ROLE_KEY, APP_BASE_URL, STRIPE_TEST_SECRET_KEY,
+  STRIPE_WEBHOOK_SECRET.
+- nightly-tests: the same eight test-only keys as isolation-tests. These are
+  distinct scoped entries even when the reviewed values are identical.
+- staging: PROD_DB_URL (read-only dump source), STAGING_DB_URL,
+  TEST_E2E_OWNER_EMAIL, TEST_E2E_OWNER_PASSWORD, ANTHROPIC_API_KEY_TEST,
+  SUPABASE_TEST_URL, SUPABASE_TEST_ANON_KEY, VERCEL_TOKEN, VERCEL_ORG_ID,
+  VERCEL_PROJECT_ID, STAGING_HEALTH_URL.
+- production: SUPABASE_PROD_DB_URL, VERCEL_TOKEN, VERCEL_ORG_ID,
+  VERCEL_PROJECT_ID, VERCEL_RAG_PROJECT_ID, PRODUCTION_HEALTH_URL,
+  RAG_PRODUCTION_HEALTH_URL, ANTHROPIC_API_KEY, INNGEST_API_KEY,
+  INNGEST_SERVE_URL, GITLAB_RELEASE_TOKEN.
+- beta/atc-rag: VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_RAG_PROJECT_ID,
+  RAG_BETA_HEALTH_URL.
+- monitoring/prod-drift: SUPABASE_PROD_DB_URL,
+  SUPABASE_RAG_PROD_DB_URL (read-only monitoring roles).
+- monitoring/supabase-advisor: SUPABASE_ACCESS_TOKEN.
+- monitoring/contracts: STRIPE_TEST_SECRET_KEY, ANTHROPIC_API_KEY_TEST.
+- dependency-maintenance: RENOVATE_TOKEN.
+- release-automation: GITLAB_RELEASE_TOKEN.
+
+GitLab predefined CI_* values need no stored variable. Non-secret exact tool
+pins and destination URLs may remain repository-level only when their values
+are safe to disclose. The test scopes must never contain PROD_DB_URL,
+SUPABASE_PROD_DB_URL, or SUPABASE_RAG_PROD_DB_URL.
+
 The source inventory also recorded GH_PAT and GITHUB_TOKEN. They are not copied
-to GitLab. GITLAB_AUDIT_TOKEN and GITLAB_RELEASE_TOKEN are narrowly scoped
-destination replacements. No live database, domain, project, or credential
-value is present in this migration.
+to GitLab. The audit gate uses GitLab's ephemeral same-project CI_JOB_TOKEN;
+GITLAB_RELEASE_TOKEN and RENOVATE_TOKEN are narrowly scoped destination
+credentials. No live database, domain, project, or credential value is present.
 
 MANUAL WEB PIPELINE SELECTORS
 
@@ -111,22 +154,24 @@ Set ATC_MANUAL_JOB to exactly one of:
 - contracts
 - prod-drift
 - supabase-advisor
-- codeql-adapter
-- dependency-automation-adapter
+- dependency-updates
+- dependency-controls-gap
 - dependency-ignore-adapter
 
-The last three always fail with the preserved reason and falsifier. They are
-operator-visible migration gaps, not green placeholders.
+dependency-updates runs the real project-scoped Renovate producer.
+dependency-controls-gap and dependency-ignore-adapter fail with their preserved
+reasons and falsifiers; they cannot be mistaken for completed parity.
 
 WORKFLOW ACCOUNTING
 
 - ci.yml -> guards_build
-- codeql.yml -> codeql_adapter_blocked
+- codeql.yml -> semgrep_source_analysis (source analysis replacement; no CodeQL upload claim)
 - contracts-canary.yml -> contract_canary
-- dependabot-automerge.yml -> dependency_automation_blocked
-- dependabot-regression-detector.yml -> dependency_automation_blocked
-- dependabot-retry-ci.yml -> dependency_automation_blocked
-- dependabot-update-branch.yml -> dependency_automation_blocked
+- .github/dependabot.yml -> renovate.json + dependency_updates
+- dependabot-automerge.yml -> dependency_updates + dependency_controls_gap
+- dependabot-regression-detector.yml -> dependency_updates + dependency_controls_gap
+- dependabot-retry-ci.yml -> dependency_updates + dependency_controls_gap
+- dependabot-update-branch.yml -> dependency_updates + dependency_controls_gap
 - dependency-ignore-watch.yml -> dependency_ignore_signal_blocked
 - dependency-review.yml -> dependency_review
 - deploy.yml -> automatic gates, database_isolation, deploy_rag_beta,
@@ -141,19 +186,20 @@ WORKFLOW ACCOUNTING
 
 VERIFICATION AND FIRST RUN
 
-1. Run ruby ci/gitlab/verify.rb. It validates YAML, the 17/31 accounting,
-   executable helpers, owned runner tags, manual production, direct gate edges,
-   exact-SHA staging/database receipts, and fail-closed adapter jobs.
-2. Run the negative control documented in the handoff: change production's
-   when: manual to when: on_success in a temporary copy. The verifier must fail.
-3. Lint .gitlab-ci.yml with the destination GitLab CI Lint API before enabling
+1. Run ruby ci/gitlab/verify.rb, ruby ci/gitlab/verify-falsifiers.rb, and
+   ci/gitlab/test-pg-restore-filter.sh plus ci/gitlab/test-docker-api-ready.sh.
+   CI runs all four. The semantic
+   falsifiers reject six unsafe mutations; the restore fixtures cover clean,
+   tolerated, unexpected, and unexplained nonzero outcomes; Docker fixtures
+   cover delayed readiness and a bounded never-ready failure.
+2. Lint .gitlab-ci.yml with the destination GitLab CI Lint API before enabling
    any pipeline. Local YAML validation cannot prove instance-specific includes,
    licensed features, protected-environment rules, or runner availability.
-4. Run a merge-request pipeline with no secrets, then a manual database and E2E
+3. Run a merge-request pipeline with no secrets, then a manual database and E2E
    validation against disposable test resources.
-5. Run a release branch through staging with disposable projects. Inspect the
+4. Run a release branch through staging with disposable projects. Inspect the
    exact-SHA health response and staging artifact before protecting the job.
-6. Configure and test production approval with a non-production environment
+5. Configure and test production approval with a non-production environment
    clone. Do not point the first destination run at a live database.
 
 The Vercel path keeps the two-app deployment and exact hosted revision checks.

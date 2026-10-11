@@ -22,7 +22,6 @@ default:
     - atc
     - owned
     - linux
-    - shell
   interruptible: true
   before_script:
     - ci/gitlab/bootstrap.sh
@@ -39,6 +38,9 @@ variables:
   INNGEST_SERVE_URL: "https://ai-travelconcierge.com/api/inngest"
   PRODUCTION_HEALTH_URL: "https://ai-travelconcierge.com/api/health"
   RAG_PRODUCTION_HEALTH_URL: "https://rag.ai-travelconcierge.com/api/health"
+  ATC_VERCEL_CLI_VERSION: "63.1.2"
+  ATC_SEMGREP_VERSION: "1.180.0"
+  ATC_RENOVATE_VERSION: "44.149.3"
 
 .code_rules:
   rules:
@@ -128,7 +130,7 @@ unit_tests:
   extends: .code_rules
   stage: verify
   script:
-    - pnpm vitest run tests/unit/scripts/check-critical-rag-db.test.ts tests/unit/workflows/deploy-test-db-provenance.test.ts
+    - pnpm vitest run tests/unit/scripts/check-critical-rag-db.test.ts tests/unit/workflows/deploy-test-db-provenance.test.ts tests/unit/workflows/gitlab-ci-provenance.test.ts
     - pnpm test
   artifacts:
     when: always
@@ -187,11 +189,39 @@ audit_marker_gate:
   script:
     - ci/gitlab/verify-audit-markers.sh
 
+gitlab_migration_validation:
+  extends: .code_rules
+  stage: verify
+  before_script: []
+  script:
+    - ruby ci/gitlab/verify.rb
+    - ruby ci/gitlab/verify-falsifiers.rb
+    - ci/gitlab/test-pg-restore-filter.sh
+    - ci/gitlab/test-docker-api-ready.sh
+
+semgrep_source_analysis:
+  extends: .code_rules
+  stage: verify
+  script:
+    - ci/gitlab/require-vars.sh ATC_SEMGREP_VERSION
+    - test "$(printf '%s' "$ATC_SEMGREP_VERSION" | grep -Ec '^[0-9]+\.[0-9]+\.[0-9]+$')" = 1
+    - python3 -m venv .semgrep-venv
+    - .semgrep-venv/bin/pip install --disable-pip-version-check "semgrep==${ATC_SEMGREP_VERSION}"
+    - .semgrep-venv/bin/semgrep scan --strict --error --metrics=off --config ci/gitlab/semgrep.yml --json-output=semgrep.json apps packages scripts
+    - ci/gitlab/test-semgrep-fail-closed.sh .semgrep-venv/bin/semgrep
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - semgrep.json
+
 database_isolation:
   stage: integration
+  environment:
+    name: isolation-tests
   resource_group: atc-shared-test-db
+  interruptible: false
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule" && $ATC_SCHEDULE_KIND == "nightly"'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       when: manual
       allow_failure: false
@@ -210,6 +240,8 @@ database_isolation:
       optional: true
     - job: contract_tests
       optional: true
+    - job: semgrep_source_analysis
+      optional: true
   script:
     - ci/gitlab/database-isolation.sh
   artifacts:
@@ -220,7 +252,12 @@ database_isolation:
 e2e_local:
   stage: browser
   resource_group: atc-local-e2e-service
+  services:
+    - name: docker:28.5.1-dind-rootless
+      alias: docker
   variables:
+    DOCKER_HOST: "tcp://docker:2375"
+    DOCKER_TLS_CERTDIR: ""
     PLATFORM_PRIMARY_DOMAIN: "localhost"
     PLATFORM_DOMAIN_REGEX: '^([a-z0-9-]+)\.localhost$'
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321"
@@ -279,17 +316,15 @@ e2e_local:
 
 nightly_full_test:
   stage: scheduled
+  environment:
+    name: nightly-tests
   resource_group: atc-shared-test-db
+  interruptible: false
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $ATC_SCHEDULE_KIND == "nightly"'
     - when: never
-  needs:
-    - job: database_isolation
-      artifacts: true
   script:
-    - test "$(cat ci-receipts/database.sha)" = "$CI_COMMIT_SHA"
-    - pnpm vitest run --reporter=default --reporter=json --outputFile=vitest-report.json --no-file-parallelism
-    - pnpm --dir apps/rag run test -- --reporter=default --reporter=json --outputFile=rag-vitest-report.json --no-file-parallelism
+    - ci/gitlab/database-isolation.sh nightly
   artifacts:
     when: always
     expire_in: 14 days
@@ -299,6 +334,8 @@ nightly_full_test:
 
 contract_canary:
   stage: scheduled
+  environment:
+    name: monitoring/contracts
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $ATC_SCHEDULE_KIND == "contracts"'
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "contracts"'
@@ -316,6 +353,8 @@ contract_canary:
 
 prod_drift:
   stage: scheduled
+  environment:
+    name: monitoring/prod-drift
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $ATC_SCHEDULE_KIND == "prod-drift"'
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "prod-drift"'
@@ -328,6 +367,8 @@ prod_drift:
 
 supabase_advisor:
   stage: scheduled
+  environment:
+    name: monitoring/supabase-advisor
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $ATC_SCHEDULE_KIND == "supabase-advisor"'
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "supabase-advisor"'
@@ -360,12 +401,14 @@ deploy_rag_beta:
     - lint
     - unit_tests
     - secret_scan
+    - semgrep_source_analysis
   script:
     - ci/gitlab/deploy-rag-beta.sh
 
 deploy_staging:
   stage: staging
-  resource_group: atc-staging-refresh
+  resource_group: atc-shared-test-db
+  interruptible: false
   environment:
     name: staging
     url: $STAGING_URL
@@ -382,6 +425,8 @@ deploy_staging:
     - secret_scan
     - cve_scan
     - contract_tests
+    - semgrep_source_analysis
+    - gitlab_migration_validation
     - job: database_isolation
       artifacts: true
   script:
@@ -415,6 +460,8 @@ deploy_production:
     - secret_scan
     - cve_scan
     - contract_tests
+    - semgrep_source_analysis
+    - gitlab_migration_validation
     - job: database_isolation
       artifacts: true
     - job: deploy_staging
@@ -425,6 +472,9 @@ deploy_production:
 
 inngest_sync:
   stage: release
+  environment:
+    name: production
+  interruptible: false
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "inngest-sync"'
     - when: never
@@ -433,6 +483,8 @@ inngest_sync:
 
 create_release_branch:
   stage: release
+  environment:
+    name: release-automation
   before_script: []
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "create-release"'
@@ -440,23 +492,28 @@ create_release_branch:
   script:
     - ci/gitlab/create-release-branch.sh
 
-codeql_adapter_blocked:
-  stage: blocked-controls
-  before_script: []
+dependency_updates:
+  stage: scheduled
+  environment:
+    name: dependency-maintenance
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "codeql-adapter"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $ATC_SCHEDULE_KIND == "dependencies"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "dependency-updates"'
     - when: never
   script:
-    - ci/gitlab/blocked-control.sh CodeQL "GitHub CodeQL upload and security-events storage have no configured GitLab equivalent in the recovered settings." "A reviewed GitLab SAST or CodeQL CLI job produces a retained SARIF report and fails on the agreed severity threshold."
+    - ci/gitlab/require-vars.sh ATC_RENOVATE_VERSION RENOVATE_TOKEN CI_API_V4_URL CI_PROJECT_PATH
+    - test "$(printf '%s' "$ATC_RENOVATE_VERSION" | grep -Ec '^[0-9]+\.[0-9]+\.[0-9]+$')" = 1
+    - pnpm --package "renovate@${ATC_RENOVATE_VERSION}" dlx renovate-config-validator renovate.json
+    - pnpm dlx "renovate@${ATC_RENOVATE_VERSION}" --platform=gitlab --endpoint="${CI_API_V4_URL}/" --token="$RENOVATE_TOKEN" --autodiscover=false "$CI_PROJECT_PATH"
 
-dependency_automation_blocked:
+dependency_controls_gap:
   stage: blocked-controls
   before_script: []
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "dependency-automation-adapter"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "dependency-controls-gap"'
     - when: never
   script:
-    - ci/gitlab/blocked-control.sh dependency-automation "Dependabot identity, update-branch, retry, regression labeling, and auto-merge APIs are GitHub-specific and no GitLab bot identity is configured." "A GitLab dependency-update bot is installed with equivalent branch policy, retry limits, regression labels, and auto-merge protections."
+    - ci/gitlab/blocked-control.sh dependency-controls "Renovate creates project-scoped dependency MRs with grouping, cooldown, ignore, rebase and protected automerge policy; the GitHub-specific regression labeler and bounded failed-job retry are not equivalent." "Destination tests prove release-age regression labeling and bounded retry of only failed required GitLab jobs."
 
 dependency_ignore_signal_blocked:
   stage: blocked-controls

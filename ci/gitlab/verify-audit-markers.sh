@@ -3,11 +3,11 @@ set -euo pipefail
 
 ci/gitlab/require-vars.sh \
   CI_API_V4_URL CI_PROJECT_ID CI_MERGE_REQUEST_IID \
-  CI_MERGE_REQUEST_DIFF_BASE_SHA CI_COMMIT_SHA GITLAB_AUDIT_TOKEN
+  CI_MERGE_REQUEST_DIFF_BASE_SHA CI_COMMIT_SHA CI_JOB_TOKEN
 
 mr_url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}"
 mr_json=$(curl --fail --silent --show-error \
-  --header "PRIVATE-TOKEN: ${GITLAB_AUDIT_TOKEN}" "$mr_url")
+  --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "$mr_url")
 
 author=$(printf '%s' "$mr_json" | node -e '
   let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
@@ -31,7 +31,7 @@ fi
 
 diff_hash=$(ci/gitlab/audit-diff-hash.sh)
 notes=$(curl --fail --silent --show-error \
-  --header "PRIVATE-TOKEN: ${GITLAB_AUDIT_TOKEN}" \
+  --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
   "${mr_url}/notes?per_page=100&sort=desc&order_by=created_at")
 
 NOTES_JSON="$notes" DIFF_HASH="$diff_hash" node <<'NODE'
