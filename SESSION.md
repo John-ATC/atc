@@ -10,15 +10,16 @@
 - Private GitLab migration MR: https://gitlab.com/harvieux-enterprises-group/atc/-/merge_requests/1
 - The supervisor owns combined local verification, two independent reviews of this integrated revision, updated review notes and hosted source acceptance.
 - Both actual database isolation and browser E2E jobs must pass with required families, resource evidence and verified cleanup before protected `dev` merge.
-- Default TEST drift needs separately verified main/RAG SQL targets and protected, narrowly scoped monitoring credentials. Credential publication is held until the new monitor no longer inherits schema-creation privileges. Both reset scripts now explicitly revoke PUBLIC CREATE while retaining PUBLIC USAGE and owner DDL; a narrowly reviewed live TEST permission correction and independent recheck remain. Existing database TEMP privileges are outside this change. No production database changes occurred.
+- Default TEST drift needs separately verified main/RAG SQL targets and protected, narrowly scoped monitoring credentials. Both reset scripts now explicitly revoke PUBLIC CREATE while retaining PUBLIC USAGE and owner DDL. The reviewed live TEST correction and independent recheck passed: the monitor has no application-data access or application-schema CREATE privilege. Existing main-database TEMP privileges are disclosed and unchanged. Credential publication awaits specific authorization to upload the two TEST monitoring URLs into GitLab’s protected monitoring/test-drift environment. No production database changes occurred.
 
 ## Next step
 - Complete integrated verification and actual required source jobs. Verify the TEST catalog targets and default checks, then finalize the protected merge.
 
 ## Blocked on user
-- Nothing for the current migration acceptance work. Production deployment authentication remains a separate activation requirement.
+- Specific approval to upload SUPABASE_TEST_DB_URL and SUPABASE_RAG_TEST_DB_URL into the private GitLab ATC project’s protected monitoring/test-drift environment. Automatic approval review required authorization naming these credentials and destination. Source verification and already-configured database/browser jobs continue independently.
+- Production deployment authentication remains a separate activation requirement.
 
 ## Open questions
-- Native GitLab issue #561 records the pre-existing LHCI configuration incompatibility; #562 records the historical RAG aggregation timestamp mismatch.
+- Native GitLab issue #561 records the pre-existing LHCI configuration incompatibility; #562 records the historical RAG aggregation timestamp mismatch. #563 tracks the broader pre-existing script alias-handling class, with current caller protections documented.
 - Imported issue/PR states are historical evidence; preserve local archive versions during further work.
 - Production deployments, schedules and issue sweeps remain inactive.
