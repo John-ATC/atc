@@ -30,7 +30,7 @@ try {
   writeFileSync(path.join(temp, "package.json"), '{"type":"commonjs"}\n');
   cpSync(path.join(root, "ci"), path.join(repo, "ci"), { recursive: true });
   const helper = path.join(root, "ci/gitlab/assert-git-metadata.sh");
-  good("bash", [helper], { ...clean, GIT_DEPTH: "0", GIT_STRATEGY: "fetch" });
+  good("bash", [helper], { ...clean, GIT_DEPTH: "0", GIT_STRATEGY: "fetch" }, root);
   const sentinel = path.join(temp, "unexpected-consumer");
   for (const command of ["git", "curl", "glab", "pnpm", "corepack", "gitleaks", "apt-get"])
     writeFileSync(path.join(bin, command), `#!/bin/sh\nprintf reached > '${sentinel}'\nexit 91\n`, { mode: 0o755 });
@@ -84,12 +84,26 @@ try {
   result = run("bash", gate, redirected);
   assert.equal(result.status, 0, "disabled guard must reproduce the original silent audit bypass");
   writeFileSync(fixtureGuard, guarded);
+  const nativeRef = `refs/replace/${head}`;
+  good("git", ["update-ref", nativeRef, replacement]);
+  result = run("bash", gate, env);
+  assert.equal(result.status, 1); assert.match(result.stderr, /native Git replacement metadata is forbidden/);
+  writeFileSync(fixtureGuard, "#!/usr/bin/env bash\nset -euo pipefail\n");
+  result = run("bash", gate, env);
+  assert.equal(result.status, 0, "disabled guard must reproduce native replacement audit bypass without overrides");
+  writeFileSync(fixtureGuard, guarded);
+  good("git", ["update-ref", "-d", nativeRef]);
+  const grafts = path.join(repo, ".git/info/grafts");
+  writeFileSync(grafts, `${head}\n`);
+  result = run("bash", gate, env);
+  assert.equal(result.status, 1); assert.match(result.stderr, /native Git graft metadata is forbidden/);
+  rmSync(grafts);
   const hash = good("bash", ["ci/gitlab/audit-diff-hash.sh"], env);
   writeFileSync(notes, JSON.stringify(["d091-audit:v1", "prepr-audit:v1"].map((prefix, id) => ({ id, body: `<!-- ${prefix} diff:${hash} head:${head} -->\nFixture review.` }))));
   good("bash", gate, env);
   good("bash", ["ci/gitlab/verify-revision.sh", head], env);
   const proof = { checks, metadata_names: names, direct_consumers: consumers.length, effective_setup_forks: setupForks,
-    real_audit_cases: { normal_missing_notes: 1, replacement_missing_notes: 1, disabled_guard_replacement: 0, exact_notes: 0 },
+    real_audit_cases: { normal_missing_notes: 1, replacement_missing_notes: 1, disabled_guard_replacement: 0, native_replacement_missing_notes: 1, disabled_guard_native_replacement: 0, native_graft_rejected: 1, exact_notes: 0 },
     synthetic_heads: { base, head, replacement }, network_requests: 0 };
   if (process.env.ATC_GIT_METADATA_PROOF) writeFileSync(process.env.ATC_GIT_METADATA_PROOF, JSON.stringify(proof, null, 2) + "\n");
   console.log(`OK: ${checks} metadata checks, ${consumers.length} direct consumers, ${setupForks} setup forks; real replacement-tree audit bypass fails and guard reversion reproduces it.`);

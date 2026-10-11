@@ -21,3 +21,19 @@ while IFS= read -r variable; do
       ;;
   esac
 done < <(compgen -e)
+
+# Native replacements can redirect revision traversal without any environment override.
+# Inspect metadata with replacement processing disabled before trusting Git consumers.
+if ! replacements=$(git --no-replace-objects for-each-ref --format='%(refname)' refs/replace/ 2>/dev/null); then
+  echo 'ERROR: cannot inspect checkout Git metadata.' >&2
+  exit 1
+fi
+if [[ -n $replacements ]]; then
+  echo 'ERROR: native Git replacement metadata is forbidden.' >&2
+  exit 1
+fi
+grafts=$(git --no-replace-objects rev-parse --git-path info/grafts)
+if [[ -e $grafts ]]; then
+  echo 'ERROR: native Git graft metadata is forbidden.' >&2
+  exit 1
+fi

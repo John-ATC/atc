@@ -1017,7 +1017,7 @@
       "path": ".gitleaks.toml"
     },
     {
-      "sha256": "ab1c17332727f14636dda78cec0e5a5e15d0be28e4b4826da7ff23a61d120c76",
+      "sha256": "61e07e5f7a24b3042dfbdd161f85f6d8168af8e6e29ba9a5c0631bf33d007df1",
       "path": "ci/gitlab/assert-git-metadata.sh"
     },
     {
@@ -1145,7 +1145,7 @@
       "path": "ci/gitlab/test-drift.sh"
     },
     {
-      "sha256": "2278e01da17160e1fa9b7dfd6e55c915dd6ae0dfc9edc33a3d7ab12b02ed0812",
+      "sha256": "5b104916463d326f1f6f76a7e7e78b91b4b80703843dea2e77867f99f3410df8",
       "path": "ci/gitlab/test-git-metadata.mjs"
     },
     {
