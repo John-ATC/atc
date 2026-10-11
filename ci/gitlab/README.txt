@@ -84,8 +84,9 @@ Supabase-managed PostgreSQL, GoTrue and PostgREST with pinned native ARM64
 manifests. Main and RAG have separate databases cloned from the pristine managed
 template before application migrations. No local auth stub or supplemental
 application grants are applied. Both real apps and forwarding gateways run in
-the 3-GiB job. The rootless DinD service shares one 1.5-GiB, 1-CPU, 512-PID
-parent. The PostgreSQL (768 MiB), GoTrue (128 MiB), two PostgREST (128 MiB
+the 3-GiB job. The rootless DinD service has a direct 1.5-GiB, 1-CPU
+cgroup within a dedicated ancestor enforcing at most 512 tasks. Both the
+ancestor and the actual service descendant must have zero PID denial events. The PostgreSQL (768 MiB), GoTrue (128 MiB), two PostgREST (128 MiB
 each), and Redis (64 MiB) launch flags remain requested child limits; this
 daemon's driver-none mode does not enforce them individually. Both isolation
 and E2E must observe their actual job and shared service parent bounds,
@@ -398,3 +399,45 @@ remain permitted. Run node ci/gitlab/test-git-metadata.mjs for the real replacem
 tree/missing-audits falsifier and per-entrypoint checks. Nightly RAG options must
 reach Vitest without an extra pnpm separator; node ci/gitlab/test-nightly-arguments.mjs
 checks the installed pnpm/Vitest transport and the regressed argument shape.
+
+Owned-service process ceiling and runner recovery
+------------------------------------------------
+The database_isolation and e2e_local jobs require the project-scoped
+owned-atc-isolation runner tag and a digest-pinned rootless Docker service.
+Keep global runner concurrency at one, job limits at 3 GiB/3 CPUs, and service
+limits at 1.5 GiB/1 CPU. The build-only profile remains separate.
+
+GitLab Runner 19.4.1 has no native service PID-limit setting. The supported
+service_cgroup_parent setting places this profile's service below the dedicated
+/sys/fs/cgroup/atc-owned-services parent, whose kernel pids.max must be 512.
+This is a shared upper bound on kernel tasks (including threads); an inner
+application container's requested PID limit is not proof of enforcement.
+
+Provision and verify that parent before admitting a service. A Docker
+ExecStartPre check must fail when required controllers, ownership, quiescence,
+limits or historical denial counters are wrong. Keep the parent and service
+pids.events.max counters at zero; do not subtract a post-start baseline to hide
+startup denials. Retire/recreate a dirty parent only during verified quiescence,
+preserving the previous failure and identities for reconciliation.
+
+The job/helper reads /run/atc-service-pids through volumes_from using the full
+immutable ID of a never-started carrier container and an explicit :ro suffix.
+The carrier has only the exact parent bind, recursively read-only with private
+propagation. Do not put this bind in ordinary runner volumes: that would also
+expose it to the privileged rootless service. Neither the service nor inner
+application containers receive this host mount or an outer Docker socket.
+
+The production observer must prove that the live service witness's cgroup is
+the parent's sole descendant using kernel device/inode identity, authenticated
+mounts and fresh source/job/run evidence. Report the direct limit separately
+from the proven inherited upper bound. A missing/replaced carrier or parent,
+extra descendant, writable mount, denial, or changed baseline invalidates the
+run; cleanup must still execute. The full database/browser results remain
+required in addition to resource proof.
+
+The private migration recovery bundle contains the reviewed parent provisioner,
+Docker restart check, paused runner installer, configuration backups and
+independent proof records. Recreate those dependencies before starting these
+two jobs; do not copy runner tokens or database credentials into this repository.
+Validate the actual new runner and mount topology before activation. A successful
+source test or saved configuration alone does not prove a restored runtime.

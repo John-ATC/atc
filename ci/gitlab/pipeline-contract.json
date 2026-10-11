@@ -538,9 +538,14 @@
     },
     "database_isolation": {
       "stage": "integration",
+      "tags": [
+        "atc",
+        "owned-atc-isolation",
+        "linux"
+      ],
       "services": [
         {
-          "name": "docker:28.5.1-dind-rootless",
+          "name": "docker:28.5.1-dind-rootless@sha256:87d03cfe51f2bf87eec6dda1922dc572da4d37a1d21c5ca8e8b22c8a1fa107cc",
           "alias": "docker"
         }
       ],
@@ -624,13 +629,18 @@
     },
     "e2e_local": {
       "stage": "browser",
+      "tags": [
+        "atc",
+        "owned-atc-isolation",
+        "linux"
+      ],
       "resource_group": "atc-local-e2e-service",
       "environment": {
         "name": "local-e2e"
       },
       "services": [
         {
-          "name": "docker:28.5.1-dind-rootless",
+          "name": "docker:28.5.1-dind-rootless@sha256:87d03cfe51f2bf87eec6dda1922dc572da4d37a1d21c5ca8e8b22c8a1fa107cc",
           "alias": "docker"
         }
       ],
@@ -1178,7 +1188,7 @@
       "path": "ci/gitlab/owned-isolation.sh"
     },
     {
-      "sha256": "13bd0b1281084cdfdea290c940c045b28b2c0d99291506a8b1f6c92af4065fe6",
+      "sha256": "ba0674efd68d22e2ba025e6d9df39c90ef2d9736f3790da02c177bcee1e1a319",
       "path": "ci/gitlab/owned-resource-bounds.mjs"
     },
     {
@@ -1262,7 +1272,7 @@
       "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {
-      "sha256": "5fa6aa4051625ee6bccdaefaf51649040484a09058a27550233633afba627fe8",
+      "sha256": "5ee26933ce4ca08a752233a045f572e0947ccbe706ed9156223ac3a137bd20dd",
       "path": "ci/gitlab/test-owned-resource-bounds.mjs"
     },
     {

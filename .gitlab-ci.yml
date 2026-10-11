@@ -247,8 +247,12 @@ semgrep_source_analysis:
 
 database_isolation:
   stage: integration
+  tags:
+    - atc
+    - owned-atc-isolation
+    - linux
   services:
-    - name: docker:28.5.1-dind-rootless
+    - name: docker:28.5.1-dind-rootless@sha256:87d03cfe51f2bf87eec6dda1922dc572da4d37a1d21c5ca8e8b22c8a1fa107cc
       alias: docker
   variables:
     DOCKER_HOST: "tcp://docker:2375"
@@ -306,11 +310,15 @@ test_database_drift:
 
 e2e_local:
   stage: browser
+  tags:
+    - atc
+    - owned-atc-isolation
+    - linux
   resource_group: atc-local-e2e-service
   environment:
     name: local-e2e
   services:
-    - name: docker:28.5.1-dind-rootless
+    - name: docker:28.5.1-dind-rootless@sha256:87d03cfe51f2bf87eec6dda1922dc572da4d37a1d21c5ca8e8b22c8a1fa107cc
       alias: docker
   variables:
     DOCKER_HOST: "tcp://docker:2375"
