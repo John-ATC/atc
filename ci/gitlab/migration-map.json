@@ -104,7 +104,7 @@
       "source_jobs": ["pr-audit-section-check"],
       "status": "ported",
       "gitlab_jobs": ["audit_marker_gate"],
-      "evidence": "The MR gate uses the same-project ephemeral CI_JOB_TOKEN to query MR metadata/notes, computes an exact local diff hash, preserves bot/doc exemptions, and requires both audit markers for that hash."
+      "evidence": "The MR gate uses the same-project ephemeral CI_JOB_TOKEN to query MR metadata/notes, computes an exact local diff hash, preserves the docs-only exemption, and requires both exact-head/diff audit markers for application or workflow changes, including bot-authored MRs."
     },
     {
       "source": ".github/workflows/prod-drift-check.yml",
