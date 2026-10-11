@@ -53,7 +53,11 @@ if [[ "$mode" == check ]]; then
 fi
 printf '<!-- %s diff:%s head:%s -->\n' "$marker" "$hash" "$head" >"$tmp/body"
 cat "$report" >>"$tmp/body"
-node -e 'const fs=require("node:fs"); console.log(JSON.stringify({body:fs.readFileSync(process.argv[1],"utf8")}));' "$tmp/body" >"$tmp/payload.json"
+# GitLab removes terminal line feeds from notes; submit that form so readback stays exact.
+node -e '
+  const fs=require("node:fs"), body=fs.readFileSync(process.argv[1],"utf8").replace(/\n+$/, "");
+  fs.writeFileSync(process.argv[1],body); console.log(JSON.stringify({body}));
+' "$tmp/body" >"$tmp/payload.json"
 # A push during an audit must not receive an attestation for another revision.
 glab api --hostname "$host" "$endpoint" >"$tmp/current.json"
 node -e '

@@ -46,8 +46,14 @@ if(args.includes('POST')){
  const jsonHeader=args.some((arg,index)=>arg==='--header' && args[index+1]==='Content-Type: application/json');
  fs.appendFileSync(path.join(dir,'post-attempts'),JSON.stringify({jsonHeader})+'\\n');
  if(!jsonHeader) process.exit(15);
- const input=args[args.indexOf('--input')+1],body=JSON.parse(fs.readFileSync(input)).body;
- const notes=JSON.parse(fs.readFileSync(notesFile)); value={id:notes.length+1,body}; notes.push(value); fs.writeFileSync(notesFile,JSON.stringify(notes));
+ const input=args[args.indexOf('--input')+1],submittedBody=JSON.parse(fs.readFileSync(input)).body;
+ // Recorded GitLab note 3992676650 removed the submitted report's final LF.
+ let body=submittedBody.replace(/\\n+$/, '');
+ if(process.env.FIXTURE_RESPONSE_MUTATION==='body') body+='Altered response content.';
+ const notes=JSON.parse(fs.readFileSync(notesFile)); value={id:notes.length+1,body};
+ if(process.env.FIXTURE_RESPONSE_MUTATION==='id') value.id=String(value.id);
+ fs.appendFileSync(path.join(dir,'submitted-bodies'),JSON.stringify({submittedBody,returnedBody:body})+'\\n');
+ notes.push(value); fs.writeFileSync(notesFile,JSON.stringify(notes));
 }else if(endpoint.includes('/notes?')){
  const page=Number(endpoint.match(/[?&]page=(\\d+)/)?.[1]);
  if(!page) process.exit(20);
@@ -59,11 +65,46 @@ process.stdout.write(JSON.stringify(value));
   for (const tool of ["glab", "curl"]) writeFileSync(path.join(bin, tool), adapter, { mode: 0o755 });
   env = { ...env, CI_API_V4_URL: "https://gitlab.example.invalid/api/v4", CI_PROJECT_ID: "91", CI_MERGE_REQUEST_IID: "7", CI_JOB_TOKEN: "fixture-read-token", CI_COMMIT_SHA: head, CI_MERGE_REQUEST_DIFF_BASE_SHA: base };
   const url = "https://gitlab.example.invalid/team/atc/-/merge_requests/7";
-  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
+  const expectedHash = run("bash", ["ci/gitlab/audit-diff-hash.sh"]);
+  for (const report of ["Audit passed without a final LF.", "Audit passed with a final LF.\n", "First finding.\n\nSecond finding.\n", "First finding.\nSecond finding.\n\n"]) {
+    writeFileSync(path.join(temp, "report"), report);
+    run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
+    const expectedBody = `<!-- d091-audit:v1 diff:${expectedHash} head:${head} -->\n${report}`.replace(/\n+$/, "");
+    const submitted = JSON.parse(readFileSync(path.join(temp, "submitted-bodies"), "utf8").trim().split("\n").at(-1));
+    assert.deepEqual(submitted, { submittedBody: expectedBody, returnedBody: expectedBody });
+    assert.equal(readFileSync(path.join(temp, "report"), "utf8"), report, "Publishing must not rewrite the independent report.");
+  }
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
   const goodNotes = readFileSync(path.join(temp, "notes.json"), "utf8");
   const publisher = path.join(repo, "ci/gitlab/post-audit-comment.sh");
   const originalPublisher = readFileSync(publisher, "utf8");
+  const canonicalization = '.replace(/\\n+$/, "")';
+  assert.ok(originalPublisher.includes(canonicalization));
+  writeFileSync(publisher, originalPublisher.replace(canonicalization, ""));
+  run("git", ["add", "ci/gitlab/post-audit-comment.sh"]);
+  run("git", ["commit", "-qm", "Fixture rollback of submitted-body canonicalization"]);
+  const unnormalizedHead = run("git", ["rev-parse", "HEAD"]);
+  env = { ...env, CI_COMMIT_SHA: unnormalizedHead };
+  writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...mr, sha: unnormalizedHead, diff_refs: { base_sha: base, head_sha: unnormalizedHead } }));
+  writeFileSync(path.join(temp, "report"), "Independent audit passed.\n");
+  const rollbackAttemptsBefore = readFileSync(path.join(temp, "post-attempts"), "utf8").trim().split("\n").length;
+  const rollback = spawnSync("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")], { cwd: repo, env, encoding: "utf8" });
+  assert.notEqual(rollback.status, 0);
+  assert.match(rollback.stderr, /GitLab did not return the exact posted audit note/);
+  assert.equal(readFileSync(path.join(temp, "post-attempts"), "utf8").trim().split("\n").length, rollbackAttemptsBefore + 1, "The rollback must reach one actual POST, not fail on checkout guards.");
+  const rollbackBodies = JSON.parse(readFileSync(path.join(temp, "submitted-bodies"), "utf8").trim().split("\n").at(-1));
+  assert.ok(rollbackBodies.submittedBody.endsWith("\n"));
+  assert.equal(rollbackBodies.returnedBody, rollbackBodies.submittedBody.slice(0, -1));
+  run("git", ["reset", "--hard", head]);
+  env = { ...env, CI_COMMIT_SHA: head };
+  writeFileSync(path.join(temp, "mr.json"), JSON.stringify(mr));
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
+  for (const mutation of ["body", "id"]) {
+    const result = spawnSync("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")], { cwd: repo, env: { ...env, FIXTURE_RESPONSE_MUTATION: mutation }, encoding: "utf8" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /GitLab did not return the exact posted audit note/);
+  }
+  writeFileSync(path.join(temp, "notes.json"), goodNotes);
   assert.match(originalPublisher, /--header 'Content-Type: application\/json'/);
   writeFileSync(publisher, originalPublisher.replace(" --header 'Content-Type: application/json'", ""));
   // Commit the mutation in this disposable fixture so cleanliness cannot mask transport failure.
@@ -144,5 +185,5 @@ process.stdout.write(JSON.stringify(value));
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
   run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
-  console.log("OK: actual GitLab producer/gate agree across 8,000 paths and page 2; stale, split, missing, moved-head, bot-author and source-to-docs rename bypass controls fail; genuine docs-only changes remain exempt.");
+  console.log("OK: actual GitLab producer/gate agree across 8,000 paths and page 2; submitted bodies survive provider LF normalization, production-only rollback and altered body/id responses fail; stale, split, missing, moved-head, bot-author and source-to-docs rename bypass controls fail; genuine docs-only changes remain exempt.");
 } finally { rmSync(temp, { recursive: true, force: true }); }

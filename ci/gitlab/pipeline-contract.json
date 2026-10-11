@@ -1102,7 +1102,7 @@
       "path": "ci/gitlab/nightly-tests.sh"
     },
     {
-      "sha256": "fd156df8e406dbf353ae699e4e9c0f3467bc47bc345de4b0d685779b19b8feff",
+      "sha256": "0c181ea0e287a0e09899e22718038b17a977ee297317431cdf18dc341bb150e3",
       "path": "ci/gitlab/post-audit-comment.sh"
     },
     {
@@ -1134,7 +1134,7 @@
       "path": "ci/gitlab/semgrep.yml"
     },
     {
-      "sha256": "a6ee43d2d5d6c5ddc2c97e329884b55908c4c96623b7f8b5d70fce279479ec9a",
+      "sha256": "eb1acc546d37e2f78f24b4eb496c135fe408fd45d8da5341e93203f160163d00",
       "path": "ci/gitlab/test-audit-roundtrip.mjs"
     },
     {
