@@ -32,11 +32,19 @@ overrides:
   "brace-expansion@5": "5.0.9"
   "@opentelemetry/propagator-jaeger@2": "2.10.0"
   body-parser: ">=1.20.6 <2"
+  # GHSA-jqcg-44mw-7w3h: retain Express's supported 2.x proxy trust API.
+  "proxy-addr@2": "2.0.8"
+  # These immutable trace-engine releases declare mutable "latest" edges.
+  # Preserve their reviewed resolutions when unrelated security fixes regenerate the lock.
+  "@paulirish/trace_engine@0.0.53>legacy-javascript": "0.0.1"
+  "@paulirish/trace_engine@0.0.53>third-party-web": "0.29.2"
+  "@paulirish/trace_engine@0.0.65>legacy-javascript": "0.0.1"
+  "@paulirish/trace_engine@0.0.65>third-party-web": "0.29.2"
   fast-uri: ">=3.1.5 <4"
   ip-address: "10.3.1"
   pdfjs-dist: "6.2.108"
   protobufjs: ">=7.6.5 <8"
-  sharp: ">=0.35.0 <0.36"
+  sharp: "0.35.5"
   # #2109 — extract-zip has no patched release for GHSA-jmr9-qjv8-65gv.
   # Puppeteer 25 removes @puppeteer/browsers' vulnerable extract-zip path.
   "lighthouse@12.6.1>puppeteer-core": "25.1.0"
