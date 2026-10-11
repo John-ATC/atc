@@ -25,6 +25,7 @@ async function scenario({ block = startup, tcpAt = 2, missingRole, failSql = fal
   let tick = 0;
   const env = {
     images, run, generated: { password }, stage: "",
+    captureResources: () => {},
     resources: { children: appExited ? [{ exitCode: 1, signalCode: null }] : [] },
     evidence: { begin() {}, end(error) { return { exitCode: error?.status ?? null, signal: error?.signal ?? null }; } },
     async delay(ms) { assert.equal(ms, 1000); tick++; },
@@ -102,7 +103,8 @@ for (const tcpAt of [0, 2, 89]) {
   assert.equal(result.calls.filter(call => call === "tcp").length, tcpAt + 1);
   assert.ok(!result.calls.includes("socket"));
 }
-await rejected({ tcpAt: Infinity }, /did not become ready/, error => {
+await rejected({ tcpAt: Infinity }, /Owned service readiness failed/, error => {
+  assert.equal(error.code, "ETIMEDOUT");
   assert.equal(error.tick, 90, "Retain the existing readiness budget.");
   assert.ok(!error.calls.includes("sql"), "Unready servers must never receive initialization SQL.");
 });
