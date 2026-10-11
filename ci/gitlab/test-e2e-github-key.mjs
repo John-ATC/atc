@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const root = path.resolve(import.meta.dirname, "../..");
+const fixture = mkdtempSync(path.join(tmpdir(), "atc-e2e-key-"));
+const bin = path.join(fixture, "bin"), calls = path.join(fixture, "calls.jsonl");
+const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const pem = privateKey.export({ type: "pkcs8", format: "pem" });
+const encoded = Buffer.from(pem).toString("base64");
+const digest = value => createHash("sha256").update(value).digest("hex");
+const environment = { PATH: `${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`,
+  CI: "true", GITLAB_CI: "true", CI_JOB_ID: "1234", CI_COMMIT_SHA: "a".repeat(40),
+  CI_JOB_NAME: "e2e_local", CI_ENVIRONMENT_NAME: "local-e2e",
+  ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: encoded,
+  ATC_PGVECTOR_IMAGE: `pgvector/pgvector@sha256:${"b".repeat(64)}`, POSTGREST_SHA256: "c".repeat(64) };
+const invalid = [
+  ["missing", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: undefined }],
+  ["empty", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: "" }],
+  ["invalid-base64", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: "not base64" }],
+  ["noncanonical-base64", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: `${encoded}\n` }],
+  ["unbounded-encoded", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: "A".repeat(44004) }],
+  ["unbounded-decoded", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: Buffer.from("a".repeat(32769)).toString("base64") }],
+  ["invalid-utf8", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: Buffer.concat([Buffer.from(pem), Buffer.from([255])]).toString("base64") }],
+  ["fake-pem", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: Buffer.from("-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n").toString("base64") }],
+  ["public-key", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: Buffer.from(pem.replaceAll("PRIVATE KEY", "PUBLIC KEY")).toString("base64") }],
+  ["multiple-keys", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: Buffer.from(pem + pem).toString("base64") }],
+  ["shell-payload", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: Buffer.from(`${pem}$(touch unsafe)\n`).toString("base64") }],
+  ["file-path", { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: "/private/credential.pem" }],
+  ["missing-scope", { CI_ENVIRONMENT_NAME: undefined }],
+  ["foreign-scope", { CI_ENVIRONMENT_NAME: "isolation-tests" }],
+  ["foreign-job", { CI_JOB_NAME: "database_isolation" }],
+];
+for (const name of ["GITHUB_APP_PRIVATE_KEY", "ATC_E2E_GITHUB_APP_PRIVATE_KEY",
+  "ATC_E2E_GITHUB_APP_PRIVATE_KEY_FILE", "ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE",
+  "ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64"]) {
+  for (const value of ["", "/private/unsafe-input"]) invalid.push([`unsupported-${name}-${value ? "set" : "empty"}`, { [name]: value }]);
+}
+const run = (command, args, changes = {}) => spawnSync(command, args, {
+  cwd: fixture, env: Object.fromEntries(Object.entries({ ...environment, ...changes }).filter(([, value]) => value !== undefined)),
+  encoding: "utf8", timeout: 10000,
+});
+const helper = "ci/gitlab/e2e-github-key.mjs", shell = "ci/gitlab/e2e-local.sh";
+const observations = () => existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n").map(line => JSON.parse(line)) : [];
+const noLeak = result => {
+  assert.ok(!`${result.stdout}${result.stderr}`.includes(encoded), "encoded credential leaked");
+  assert.ok(!`${result.stdout}${result.stderr}`.includes("-----BEGIN"), "decoded credential leaked");
+};
+function rejectedBeforeServices(changes) {
+  rmSync(calls, { force: true });
+  const result = run("bash", ["-x", shell], changes);
+  assert.equal(result.status, 1, "unsafe credential must fail the production entry point");
+  assert.match(result.stderr, /one valid bounded PEM private key/);
+  assert.deepEqual(observations(), [], "credential rejection must precede every external consumer");
+  noLeak(result);
+}
+try {
+  mkdirSync(path.join(fixture, "ci/gitlab"), { recursive: true }); mkdirSync(bin);
+  for (const file of ["e2e-local.sh", "e2e-github-key.mjs", "owned-isolation-config.mjs", "assert-git-metadata.sh", "require-vars.sh", "wait-docker-api.sh"])
+    copyFileSync(path.join(root, "ci/gitlab", file), path.join(fixture, "ci/gitlab", file));
+  assert.equal(run("git", ["init", "-q"]).status, 0);
+  const stub = `#!${process.execPath}
+const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+const command = path.basename(process.argv[1]), args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({command, args,
+  keyHash: crypto.createHash("sha256").update(process.env.GITHUB_APP_PRIVATE_KEY || "").digest("hex"),
+  encodedRemoved: !Object.hasOwn(process.env, "ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64")}) + "\\n");
+if (command === "prepare-postgrest.sh") fs.mkdirSync(".ci-bin", {recursive:true});
+if (command === "pnpm" && args[1] === "scripts/print-test-jwts.ts") process.stdout.write("NEXT_PUBLIC_SUPABASE_ANON_KEY=local-generated\\nSUPABASE_SERVICE_ROLE_KEY=local-generated\\n");
+if (command === "pnpm" && args.join(" ") === "exec playwright test") process.exit(Number(process.env.FIXTURE_PLAYWRIGHT_EXIT || 0));
+`;
+  for (const command of ["docker", "pnpm", "createdb", "psql"])
+    writeFileSync(path.join(bin, command), stub, { mode: 0o755 });
+  for (const command of ["prepare-postgrest.sh", "verify-revision.sh"])
+    writeFileSync(path.join(fixture, "ci/gitlab", command), stub, { mode: 0o755 });
+  for (const app of ["main", "rag"]) {
+    const migrations = path.join(fixture, "apps", app, "supabase/migrations");
+    mkdirSync(migrations, { recursive: true }); writeFileSync(path.join(migrations, "fixture.sql"), "SELECT 1;\n");
+  }
+  for (const valid of [pem, privateKey.export({ type: "pkcs1", format: "pem" }), pem.replaceAll("\n", "\r\n")]) {
+    const result = run(process.execPath, [helper], { ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: Buffer.from(valid).toString("base64") });
+    assert.equal(result.status, 0, "valid private PEM rejected");
+    assert.ok(result.stdout === valid, "private PEM changed during decoding");
+    assert.equal(result.stderr, "");
+  }
+  for (const [, changes] of invalid) rejectedBeforeServices(changes);
+  const extraArgument = run(process.execPath, [helper, "--file", "/private/unsafe-input"]);
+  assert.equal(extraArgument.status, 1); noLeak(extraArgument);
+  rmSync(calls, { force: true });
+  const accepted = run("bash", ["-xv", shell]);
+  assert.equal(accepted.status, 0, "valid bounded key must reach the complete local E2E command sequence"); noLeak(accepted);
+  const steps = observations();
+  for (const step of steps) {
+    assert.equal(step.keyHash, digest(pem.trimEnd()), "consumer received a different private key");
+    assert.equal(step.encodedRemoved, true, "encoded alias must not reach children");
+  }
+  assert.deepEqual(steps.map(({ command, args }) => `${command} ${args.join(" ")}`), [
+    "docker info", `docker run --detach --rm --name atc-e2e-1234 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER=postgres -e POSTGRES_DB=postgres -p 5432:5432 ${environment.ATC_PGVECTOR_IMAGE}`,
+    "docker exec atc-e2e-1234 pg_isready -U postgres", "docker exec atc-e2e-1234 pg_isready -U postgres",
+    "prepare-postgrest.sh ", "pnpm tsx scripts/print-test-jwts.ts", "pnpm exec playwright install chromium --with-deps",
+    "createdb atc_main_test", "createdb atc_rag_test", "psql -d atc_rag_test -c CREATE EXTENSION IF NOT EXISTS vector;",
+    "psql -d atc_main_test -f scripts/local-pg-bootstrap.sql", "psql -d atc_rag_test -f scripts/local-pg-bootstrap.sql",
+    "psql -v ON_ERROR_STOP=1 -d atc_main_test -f apps/main/supabase/migrations/fixture.sql",
+    "psql -v ON_ERROR_STOP=1 -d atc_rag_test -f apps/rag/supabase/migrations/fixture.sql",
+    "psql -v ON_ERROR_STOP=1 -d atc_main_test -f scripts/local-pg-grants.sql",
+    "pnpm tsx scripts/seed-tier2-test.ts", "pnpm rls:coverage", "pnpm check:tenant-scoped-columns",
+    `verify-revision.sh ${environment.CI_COMMIT_SHA}`, "pnpm exec playwright test", "docker rm -f atc-e2e-1234",
+  ]);
+  const failedTests = run("bash", [shell], { FIXTURE_PLAYWRIGHT_EXIT: "37" });
+  assert.equal(failedTests.status, 37, "Playwright failure must fail the job");
+  assert.equal(observations().at(-1).command, "docker"); noLeak(failedTests);
+
+  const productionShell = readFileSync(path.join(fixture, shell), "utf8");
+  writeFileSync(path.join(fixture, shell), productionShell.replace('GITHUB_APP_PRIVATE_KEY="$(node ci/gitlab/e2e-github-key.mjs)"', 'GITHUB_APP_PRIVATE_KEY="ci-placeholder-private-key"'));
+  assert.throws(() => rejectedBeforeServices({ ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: undefined }), /unsafe credential must fail/);
+  assert.ok(observations().some(step => step.command === "docker"), "disabled consumer must expose the service-start regression");
+  writeFileSync(path.join(fixture, shell), productionShell);
+  const productionHelper = readFileSync(path.join(fixture, helper), "utf8");
+  writeFileSync(path.join(fixture, helper), productionHelper.replace('process.env.CI_ENVIRONMENT_NAME !== "local-e2e"', "false"));
+  assert.throws(() => rejectedBeforeServices({ CI_ENVIRONMENT_NAME: "production" }), /unsafe credential must fail/);
+  writeFileSync(path.join(fixture, helper), productionHelper);
+  const parserFile = path.join(fixture, "ci/gitlab/owned-isolation-config.mjs");
+  const productionParser = readFileSync(parserFile, "utf8");
+  writeFileSync(parserFile, productionParser.replace("createPrivateKey(env.GITHUB_APP_PRIVATE_KEY);", "void env.GITHUB_APP_PRIVATE_KEY;"));
+  assert.throws(() => rejectedBeforeServices(invalid.find(([name]) => name === "fake-pem")[1]), /unsafe credential must fail/);
+  writeFileSync(parserFile, productionParser);
+
+  const ci = JSON.parse(spawnSync("ruby", ["-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))", path.join(root, ".gitlab-ci.yml")], { encoding: "utf8" }).stdout);
+  assert.deepEqual(ci.e2e_local.environment, { name: "local-e2e" });
+  assert.ok(!Object.hasOwn(ci.e2e_local.variables, "GITHUB_APP_PRIVATE_KEY"));
+  assert.deepEqual(ci.e2e_local.script, [shell]);
+  assert.ok(ci.gitlab_migration_validation.script.includes("node ci/gitlab/test-e2e-github-key.mjs"));
+  console.log(`OK: 3 private-PEM formats; ${invalid.length} unsafe inputs rejected before services; ${steps.length} unchanged E2E steps; no credential traces; test failure propagation; 3 production guard-removal falsifiers.`);
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+}

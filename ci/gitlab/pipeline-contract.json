@@ -511,7 +511,8 @@
         "node ci/gitlab/test-git-metadata.mjs",
         "node ci/gitlab/test-comparison-base.mjs",
         "node ci/gitlab/test-test-drift.mjs",
-        "node ci/gitlab/test-owned-isolation.mjs"
+        "node ci/gitlab/test-owned-isolation.mjs",
+        "node ci/gitlab/test-e2e-github-key.mjs"
       ]
     },
     "semgrep_source_analysis": {
@@ -618,6 +619,9 @@
     "e2e_local": {
       "stage": "browser",
       "resource_group": "atc-local-e2e-service",
+      "environment": {
+        "name": "local-e2e"
+      },
       "services": [
         {
           "name": "docker:28.5.1-dind-rootless",
@@ -655,7 +659,6 @@
         "MICROSOFT_GRAPH_CLIENT_SECRET": "ci-placeholder-msgraph-client-secret",
         "GITHUB_APP_ID": "0",
         "GITHUB_APP_INSTALLATION_ID": "0",
-        "GITHUB_APP_PRIVATE_KEY": "ci-placeholder-private-key",
         "GITHUB_REPO_OWNER": "ci-placeholder-owner",
         "GITHUB_REPO_NAME": "ci-placeholder-repo",
         "TEST_AUTH_BYPASS_TOKEN": "tier2-local-test-secret",
@@ -1099,7 +1102,11 @@
       "path": "ci/gitlab/deploy-staging.sh"
     },
     {
-      "sha256": "58329264ec1b72bdc557d54b96f1940d9bab9dc6381cd7fad8324784070ec85d",
+      "sha256": "c7cf84c2fc7839f41f87c65fbb81a9c30a76a308a275070e1e2fe69a2e39280a",
+      "path": "ci/gitlab/e2e-github-key.mjs"
+    },
+    {
+      "sha256": "c2ec299d26e32a63e450c93512931da34c9f95cbfbd5d8dcf232ff69f90ae3e7",
       "path": "ci/gitlab/e2e-local.sh"
     },
     {
@@ -1201,6 +1208,10 @@
     {
       "sha256": "3d57466698e5297519ec77f7465c0fc5d0164dce813307de910c83c7c628dec5",
       "path": "ci/gitlab/test-drift.sh"
+    },
+    {
+      "sha256": "e0ef220f3c8d82689d62992629b13ca0e5262c9eeb888dbd4d5df05692124f96",
+      "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
       "sha256": "5b104916463d326f1f6f76a7e7e78b91b4b80703843dea2e77867f99f3410df8",

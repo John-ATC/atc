@@ -225,6 +225,7 @@ gitlab_migration_validation:
     - node ci/gitlab/test-comparison-base.mjs
     - node ci/gitlab/test-test-drift.mjs
     - node ci/gitlab/test-owned-isolation.mjs
+    - node ci/gitlab/test-e2e-github-key.mjs
 
 semgrep_source_analysis:
   extends: .code_rules
@@ -300,6 +301,8 @@ test_database_drift:
 e2e_local:
   stage: browser
   resource_group: atc-local-e2e-service
+  environment:
+    name: local-e2e
   services:
     - name: docker:28.5.1-dind-rootless
       alias: docker
@@ -334,7 +337,6 @@ e2e_local:
     MICROSOFT_GRAPH_CLIENT_SECRET: "ci-placeholder-msgraph-client-secret"
     GITHUB_APP_ID: "0"
     GITHUB_APP_INSTALLATION_ID: "0"
-    GITHUB_APP_PRIVATE_KEY: "ci-placeholder-private-key"
     GITHUB_REPO_OWNER: "ci-placeholder-owner"
     GITHUB_REPO_NAME: "ci-placeholder-repo"
     TEST_AUTH_BYPASS_TOKEN: "tier2-local-test-secret"
