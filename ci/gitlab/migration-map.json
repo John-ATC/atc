@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "source_commit": "c7b4b2e7f6bc20c65851ecbb279867400722b84d",
+  "source_default_branch": "dev",
+  "workflows": [
+    {
+      "source": ".github/workflows/ci.yml",
+      "source_jobs": ["detect-changes", "guards"],
+      "status": "ported",
+      "gitlab_jobs": ["guards_build"],
+      "evidence": "All guard, RAG-test, build, and bundle-secret commands run on MR, dev, and release pipelines; GitLab rules replace event-level change detection."
+    },
+    {
+      "source": ".github/workflows/codeql.yml",
+      "source_jobs": ["analyze"],
+      "status": "blocked",
+      "gitlab_jobs": ["codeql_adapter_blocked"],
+      "reason": "GitHub CodeQL initialization and security-events upload are provider-specific; no destination SAST entitlement or SARIF sink was recovered.",
+      "falsifier": "A reviewed GitLab SAST or CodeQL CLI job retains SARIF and fails at the agreed severity threshold."
+    },
+    {
+      "source": ".github/workflows/contracts-canary.yml",
+      "source_jobs": ["canary"],
+      "status": "ported",
+      "gitlab_jobs": ["contract_canary"],
+      "evidence": "The scheduled/manual job re-records live fixtures, fails on drift, and retains the diff as an artifact; GitLab pipeline failure replaces GitHub issue creation."
+    },
+    {
+      "source": ".github/workflows/dependabot-automerge.yml",
+      "source_jobs": ["enable-automerge"],
+      "status": "blocked",
+      "gitlab_jobs": ["dependency_automation_blocked"],
+      "reason": "Dependabot identity and GitHub auto-merge semantics are absent at the destination.",
+      "falsifier": "A configured GitLab dependency bot proves equivalent metadata filtering and protected auto-merge behavior."
+    },
+    {
+      "source": ".github/workflows/dependabot-regression-detector.yml",
+      "source_jobs": ["detect"],
+      "status": "blocked",
+      "gitlab_jobs": ["dependency_automation_blocked"],
+      "reason": "The source enumerates GitHub check runs and labels GitHub pull requests.",
+      "falsifier": "A GitLab adapter identifies bot MRs, distinguishes release-age failures, and applies a deduplicated regression label."
+    },
+    {
+      "source": ".github/workflows/dependabot-retry-ci.yml",
+      "source_jobs": ["retry"],
+      "status": "blocked",
+      "gitlab_jobs": ["dependency_automation_blocked"],
+      "reason": "The source re-runs GitHub Actions checks through GitHub APIs.",
+      "falsifier": "A bounded GitLab retry adapter targets only failed required jobs on dependency-bot MRs."
+    },
+    {
+      "source": ".github/workflows/dependabot-update-branch.yml",
+      "source_jobs": ["update-branches"],
+      "status": "blocked",
+      "gitlab_jobs": ["dependency_automation_blocked"],
+      "reason": "The source updates GitHub Dependabot PR branches with a GitHub PAT.",
+      "falsifier": "A configured GitLab dependency bot rebases eligible MRs and triggers new pipelines under least privilege."
+    },
+    {
+      "source": ".github/workflows/dependency-ignore-watch.yml",
+      "source_jobs": ["watch"],
+      "status": "blocked",
+      "gitlab_jobs": ["dependency_ignore_signal_blocked"],
+      "reason": "The detector's durable deduplicated signal is a GitHub issue created by gh.",
+      "falsifier": "The detector creates or updates a deduplicated GitLab issue and fails when a cleared watch cannot be recorded."
+    },
+    {
+      "source": ".github/workflows/dependency-review.yml",
+      "source_jobs": ["dependency-review"],
+      "status": "ported",
+      "gitlab_jobs": ["dependency_review"],
+      "evidence": "Manifest-changing MRs run the frozen lockfile audit and fail at high severity."
+    },
+    {
+      "source": ".github/workflows/deploy.yml",
+      "source_jobs": ["detect-changes", "typecheck", "lint", "test", "secret-scan", "cve-scan", "rls-snapshot-diff", "integration-tests-critical", "contract-tests", "cross-tenant-probe", "deploy-rag-beta", "db-copy", "deploy-staging", "deploy-production"],
+      "status": "ported",
+      "gitlab_jobs": ["typecheck", "lint", "unit_tests", "secret_scan", "cve_scan", "database_isolation", "contract_tests", "deploy_rag_beta", "deploy_staging", "deploy_production"],
+      "evidence": "GitLab rules replace event detection; validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync, release creation, and merge-back are executable jobs."
+    },
+    {
+      "source": ".github/workflows/e2e.yml",
+      "source_jobs": ["e2e"],
+      "status": "ported",
+      "gitlab_jobs": ["e2e_local"],
+      "evidence": "The manual expensive job starts a digest-pinned pgvector service, checksum-verifies PostgREST, applies both schemas, seeds fixtures, runs guards, executes Playwright, and retains failure artifacts."
+    },
+    {
+      "source": ".github/workflows/inngest-sync.yml",
+      "source_jobs": ["sync"],
+      "status": "ported",
+      "gitlab_jobs": ["inngest_sync"],
+      "evidence": "A web-pipeline selector invokes the authenticated Inngest sync API and fails on missing credentials or API errors."
+    },
+    {
+      "source": ".github/workflows/nightly-full-test.yml",
+      "source_jobs": ["full-test"],
+      "status": "ported",
+      "gitlab_jobs": ["nightly_full_test"],
+      "evidence": "A named schedule runs database isolation plus serialized main/RAG suites and retains reports; GitLab pipeline failure replaces GitHub issue creation."
+    },
+    {
+      "source": ".github/workflows/pr-audit-section-check.yml",
+      "source_jobs": ["pr-audit-section-check"],
+      "status": "ported",
+      "gitlab_jobs": ["audit_marker_gate"],
+      "evidence": "The MR gate computes an exact local diff hash, queries GitLab MR notes, preserves bot/doc exemptions, and requires both audit markers for that hash."
+    },
+    {
+      "source": ".github/workflows/prod-drift-check.yml",
+      "source_jobs": ["prod-drift"],
+      "status": "ported",
+      "gitlab_jobs": ["prod_drift"],
+      "evidence": "A named schedule runs read-only production RLS, grants, and ledger checks; the failed pipeline is the durable destination signal."
+    },
+    {
+      "source": ".github/workflows/release.yml",
+      "source_jobs": ["create-branch"],
+      "status": "ported",
+      "gitlab_jobs": ["create_release_branch"],
+      "evidence": "A web pipeline validates SemVer and creates release/x.y.z from the destination default branch through the GitLab API."
+    },
+    {
+      "source": ".github/workflows/supabase-advisor-check.yml",
+      "source_jobs": ["advisor-check"],
+      "status": "ported",
+      "gitlab_jobs": ["supabase_advisor"],
+      "evidence": "A named schedule runs the existing advisor scanner, fails on findings/errors, and retains the output; GitLab pipeline failure replaces GitHub issue creation."
+    }
+  ]
+}
