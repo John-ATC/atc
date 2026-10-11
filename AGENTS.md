@@ -323,6 +323,19 @@ If `pnpm verify` fails, fix and re-verify before pushing. If a failure is pre-ex
 
 ### Pull requests
 
+For GitLab work, use merge requests into `dev` and the GitLab jobs in
+`.gitlab-ci.yml`. The provider-specific commands below are GitHub compatibility
+instructions. Create the MR with `glab mr create`, supply its full HTTPS URL to
+both independent audit agents, and have each post through
+`scripts/post-audit-comment.sh --gitlab "$MR_URL" <prefix> <report-file>`.
+The GitLab `audit_marker_gate` binds both the exact source head and the shared
+raw Git diff hash; any head change requires new audits. Retry that job after
+both notes exist, then require every mandatory job to pass before merging.
+Use authenticated local `glab` for posting; `CI_JOB_TOKEN` reads notes only.
+Imported GitHub issue and PR history is archival evidence, not native GitLab
+merge-request history. Never infer an MR IID from a GitHub PR number. See the
+GitLab section of `docs/runbooks/pr-workflow.md` for exact commands and bounds.
+
 **You can open and merge PRs into `dev`** when (1) all required CI status checks pass, (2) the work is complete (not a WIP), and (3) the merge isn't into a protected release branch.
 
 Every PR needs **hash-bound audit marker comments** posted by the audit agents (`d091-reviewer` + `pre-pr-reviewer`) — the `pr-audit-section-check` gate is required and you cannot bypass it. **The full mechanics (how the diff-hash works, what stales an audit, exemptions, hard rules) live in `docs/runbooks/pr-workflow.md`.** The essential ordering:
