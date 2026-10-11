@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { images } from "./owned-isolation-config.mjs";
+
+const modulePath = process.env.ATC_RESOURCE_PROOF_MODULE || path.join(import.meta.dirname, "owned-resource-bounds.mjs");
+const { createOwnedResourceBounds, parseCgroupObservation, evaluateOwnedResourceBounds, resourcePolicy, cgroupProbeScript } = await import(pathToFileURL(modulePath).href);
+const fixture = mkdtempSync(path.join(tmpdir(), "atc-resource-proof-"));
+const binding = { commit: "a".repeat(40), tree: "b".repeat(40), jobId: "1234", run: "atc-isolation-1234-abcdef123456" };
+const id = "c".repeat(64);
+const secret = "PRIVATE_SENTINEL_MUST_NEVER_APPEAR";
+let cases = 0;
+let sequence = 0;
+function raw(challenge, kind = "service") {
+  return `challenge=${challenge}\nhostname=${kind === "service" ? id.slice(0, 12) : "dddddddddddd"}\nbootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\nnamespace=cgroup:[${kind === "service" ? 456 : 123}]\ndevice=30\ninode=${kind === "service" ? 200 : 100}\nselfMembership=0::/\ninitMembership=0::/\nmount=45 44 0:30 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw\nmemory.max=${kind === "service" ? 1610612736 : 3221225472}\nmemory.swap.max=0\nmemory.current=32768\nmemory.peak=65536\nmemory.events=low 0\nmemory.events=high 0\nmemory.events=max 0\nmemory.events=oom 0\nmemory.events=oom_kill 0\nmemory.events=oom_group_kill 0\npids.max=${kind === "service" ? 512 : "max"}\npids.current=20\npids.peak=25\npids.events=max 0\ncpu.max=${kind === "service" ? 100000 : 300000} 100000\ncpu.stat=usage_usec 10\ncpu.stat=user_usec 5\ncpu.stat=system_usec 5\ncpu.stat=nr_periods 1\ncpu.stat=nr_throttled 0\ncpu.stat=throttled_usec 0\nSwapTotal:=0\nSwapFree:=0\n`;
+}
+function inspected(role = "db") {
+  const mib = { db: 768, auth: 128, "rest-main": 128, "rest-rag": 128, redis: 64 }[role];
+  return { Id: role === "db" ? id : ({ auth: "e", "rest-main": "f", "rest-rag": "1", redis: "2" })[role].repeat(64),
+    Name: `${"/" + binding.run}-${role}`, Image: "9".repeat(64), RestartCount: 0,
+    Config: { Image: ({ db: images.postgres, auth: images.auth, "rest-main": images.rest, "rest-rag": images.rest, redis: images.redis })[role],
+      Labels: { "atc.owned-isolation": binding.run }, Env: [secret], Cmd: [secret] },
+    State: { Running: true, Dead: false, Restarting: false, OOMKilled: false, Pid: 50, ExitCode: 0, StartedAt: "2026-10-11T16:00:00.000000000Z", Error: secret },
+    HostConfig: { Memory: mib * 1048576, MemorySwap: mib * 1048576, NanoCpus: 1e9, PidsLimit: 128,
+      Privileged: false, CgroupParent: "", CgroupnsMode: "private", PidMode: "", IpcMode: "private", UsernsMode: "",
+      CapAdd: null, Devices: [], DeviceRequests: [], Binds: null, VolumesFrom: null }, Mounts: [] };
+}
+function info() {
+  return { ID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", Name: "abababababab", Architecture: "aarch64", CgroupDriver: "none", CgroupVersion: "2",
+    SecurityOptions: ["name=rootless", "name=seccomp,profile=builtin"], MemoryLimit: false, SwapLimit: false, CpuCfsPeriod: false,
+    CpuCfsQuota: false, PidsLimit: false, Unrelated: secret };
+}
+function setup(options = {}) {
+  const root = mkdtempSync(path.join(fixture, "case-"));
+  const state = { phase: "baseline", items: options.all ? ["db", "auth", "rest-main", "rest-rag", "redis"].map(inspected) : [inspected()], calls: [] };
+  const context = { root, ...binding, get containers() { return state.items.map(value => value.Name.slice(1)); }, docker(args, configuration) {
+    state.calls.push(args);
+    assert.ok(configuration.timeout <= 10000);
+    assert.ok(configuration.maxBuffer <= 131072);
+    if (args[0] === "info") {
+      const value = info(); options.info?.(value, state);
+      return JSON.stringify(value);
+    }
+    if (args[0] === "ps") return state.items.map(value => value.Id).join("\n") + (options.foreign ? "\n" + "0".repeat(64) : "");
+    if (args[0] === "inspect") {
+      const value = structuredClone(state.items.filter(item => args.slice(1).some(name => name === item.Id || "/" + name === item.Name))); options.inspect?.(value, state);
+      return JSON.stringify(value);
+    }
+    if (args[0] === "exec") {
+      assert.equal(args[1], id);
+      assert.equal(args[2], "sh");
+      assert.equal(args.at(-2), "--");
+      const value = raw(args.at(-1));
+      return options.service ? options.service(value, state) : value;
+    }
+    assert.fail("Unexpected Docker action");
+  } };
+  const effect = { source: () => ({ commit: binding.commit, tree: binding.tree }), nonce: () => (++sequence).toString(16).padStart(64, "0"),
+    local: challenge => options.job ? options.job(raw(challenge, "job"), state) : raw(challenge, "job") };
+  const resource = createOwnedResourceBounds(context, effect);
+  return { root, resource, state, context, effect };
+}
+function rejection(options, phase = "baseline") {
+  const test = setup(options);
+  if (phase === "final") { assert.equal(test.resource.capture("baseline").passed, true); test.state.phase = "final"; }
+  const result = test.resource.capture(phase);
+  assert.equal(result.passed, false, `Expected rejection: ${JSON.stringify(result.evidence.errors)}`);
+  assert.equal(test.resource.evidence.passed, false);
+  const saved = readFileSync(test.resource.output, "utf8");
+  assert.equal(saved.includes(secret), false);
+  cases++;
+}
+try {
+  const syntax = spawnSync("sh", ["-n"], { input: cgroupProbeScript, encoding: "utf8", timeout: 5000 });
+  assert.equal(syntax.status, 0, "The exact production probe must be valid shell.");
+  const test = setup({ all: true });
+  assert.equal(test.resource.capture("baseline").passed, true);
+  test.state.phase = "final";
+  assert.equal(test.resource.capture("final").passed, true);
+  assert.equal(test.resource.evidence.passed, true);
+  assert.equal(test.resource.evidence.runtimeAcceptance, false);
+  assert.equal(test.resource.evidence.policy.childEnforcement, false);
+  assert.equal(test.resource.evidence.final.daemon.childEnforcement, false);
+  assert.equal(test.resource.evidence.final.containers.length, 5);
+  assert.equal(test.state.calls.filter(value => value[0] === "exec").length, 2);
+  assert.equal(test.resource.evidence.final.containers[2].membership, "inferred-from-verified-ordinary-launch-in-current-rootless-driver-none-daemon");
+  assert.equal(readFileSync(test.resource.output, "utf8").includes(secret), false);
+  assert.equal(test.resource.evidence.final.job.limits.pids.status, "unbounded");
+  assert.equal(resourcePolicy.service.memoryBytes, 1610612736);
+  assert.equal(resourcePolicy.job.memoryBytes, 3221225472);
+
+  for (const [from, to] of [
+    ["memory.max=1610612736", "memory.max=max"], ["memory.max=1610612736", "memory.max=1610612737"],
+    ["memory.max=1610612736", "memory.max=0"], ["memory.max=1610612736", "memory.max=garbage"],
+    ["memory.max=1610612736\n", ""], ["memory.max=1610612736", "memory.max=unavailable"],
+    ["cpu.max=100000 100000", "cpu.max=max 100000"], ["cpu.max=100000 100000", "cpu.max=100001 100000"],
+    ["cpu.max=100000 100000", "cpu.max=100000 0"], ["cpu.max=100000 100000", "cpu.max=1"],
+    ["pids.max=512", "pids.max=max"], ["pids.max=512", "pids.max=513"], ["pids.max=512", "pids.max=-1"],
+    ["memory.events=oom 0", "memory.events=oom 1"], ["memory.events=oom_kill 0", "memory.events=oom_kill 1"],
+    ["memory.events=oom_kill 0\n", ""], ["pids.events=max 0", "pids.events=max 1"], ["pids.events=max 0", "pids.events=unavailable"],
+    ["selfMembership=0::/", "selfMembership=0::/foreign"], ["initMembership=0::/", "initMembership=0::/foreign"],
+    [" / /sys/fs/cgroup ", " /foreign /sys/fs/cgroup "], [" - cgroup2 ", " - cgroup "],
+    ["inode=200", "inode=0"], ["memory.swap.max=0", "memory.swap.max=unavailable"], ["SwapTotal:=0", "SwapTotal:=unknown"],
+  ]) rejection({ service: value => value.replace(from, to) });
+  rejection({ service: value => value.replace(/^challenge=.*$/m, "challenge=" + "f".repeat(64)) });
+  rejection({ service: value => value.replace("hostname=" + id.slice(0, 12), "hostname=ffffffffffff") });
+  rejection({ service: () => { throw new Error(secret); } });
+  rejection({ service: () => secret.repeat(10000) });
+  rejection({ foreign: true });
+  for (const mutation of [
+    value => { value.CgroupDriver = "systemd"; }, value => { value.SecurityOptions = []; },
+    value => { value.Architecture = "unknown"; }, value => { delete value.MemoryLimit; },
+  ]) rejection({ info: mutation });
+  for (const mutation of [
+    item => { item.Config.Labels["atc.owned-isolation"] = "another-run"; },
+    item => { item.Config.Image = images.auth; }, item => { item.Id = "bad-id"; },
+    item => { item.HostConfig.CgroupParent = "/foreign"; }, item => { item.HostConfig.CgroupnsMode = "host"; },
+    item => { item.HostConfig.PidMode = "host"; }, item => { item.HostConfig.Privileged = true; },
+    item => { item.HostConfig.SecurityOpt = ["seccomp=unconfined"]; },
+    item => { item.HostConfig.CapAdd = ["SYS_ADMIN"]; }, item => { item.HostConfig.Binds = ["/:/host"]; },
+    item => { item.HostConfig.Memory = 0; }, item => { item.HostConfig.MemorySwap = -1; },
+    item => { item.State.OOMKilled = true; }, item => { item.State.Running = false; }, item => { delete item.State.OOMKilled; },
+  ]) rejection({ inspect: items => mutation(items[0]) });
+  for (const [from, to] of [
+    ["memory.max=3221225472", "memory.max=3221225473"], ["cpu.max=300000 100000", "cpu.max=300001 100000"],
+    ["memory.events=oom 0", "memory.events=oom 1"], ["inode=100", "inode=200"],
+  ]) rejection({ job: value => value.replace(from, to) });
+
+  for (const [from, to] of [
+    ["inode=200", "inode=201"], ["device=30", "device=31"],
+    ["memory.events=oom_kill 0", "memory.events=unavailable"], ["memory.max=1610612736", "memory.max=1073741824"],
+    ["cpu.stat=usage_usec 10", "cpu.stat=usage_usec 0"], ["memory.swap.max=0", "memory.swap.max=max"],
+  ]) rejection({ service: (value, state) => state.phase === "final" ? value.replace(from, to) : value }, "final");
+  rejection({ info: (value, state) => { if (state.phase === "final") value.ID = "ffffffff-ffff-ffff-ffff-ffffffffffff"; } }, "final");
+  rejection({ inspect: (items, state) => { if (state.phase === "final") items[0].State.StartedAt = "2026-10-11T16:01:00.000000000Z"; } }, "final");
+  rejection({ service: (value, state) => { if (state.phase === "final") throw new Error(secret); return value; } }, "final");
+
+  const pressure = setup({ service: (value, state) => state.phase === "final"
+    ? value.replace("memory.events=high 0", "memory.events=high 7").replace("memory.events=max 0", "memory.events=max 2")
+      .replace("cpu.stat=nr_throttled 0", "cpu.stat=nr_throttled 3").replace("cpu.stat=throttled_usec 0", "cpu.stat=throttled_usec 9") : value });
+  assert.equal(pressure.resource.capture("baseline").passed, true);
+  pressure.state.phase = "final";
+  assert.equal(pressure.resource.capture("final").passed, true, "Pressure and throttling are observations, not OOM events.");
+  const noBoot = setup({ service: value => value.replace("bootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "bootId=unavailable") });
+  assert.equal(noBoot.resource.capture("baseline").passed, true);
+  noBoot.state.phase = "final";
+  assert.equal(noBoot.resource.capture("final").passed, true);
+  assert.equal(noBoot.resource.evidence.final.service.identity.bootIdStatus, "unavailable");
+  const ratio = setup({ service: value => value.replace("cpu.max=100000 100000", "cpu.max=50000 100000") });
+  assert.equal(ratio.resource.capture("baseline").passed, true);
+  const optional = setup({ service: value => value.replace("memory.peak=65536", "memory.peak=unavailable").replace("pids.peak=25", "pids.peak=unavailable") });
+  assert.equal(optional.resource.capture("baseline").passed, true);
+  assert.equal(optional.resource.evidence.baseline.service.usage.pidsPeak.status, "unavailable");
+  assert.throws(() => createOwnedResourceBounds({ ...test.context, jobId: "1235" }, test.effect)); cases++;
+  assert.throws(() => parseCgroupObservation(raw("a".repeat(64)) + "environment=" + secret, "a".repeat(64))); cases++;
+  const swapped = structuredClone(test.resource.evidence.final);
+  swapped.daemon.childEnforcement = true;
+  assert.equal(evaluateOwnedResourceBounds(swapped, test.resource.evidence.baseline).passed, false); cases++;
+  const wrongBinding = structuredClone(test.resource.evidence.final);
+  wrongBinding.binding.commit = "d".repeat(40);
+  assert.equal(evaluateOwnedResourceBounds(wrongBinding, test.resource.evidence.baseline).passed, false); cases++;
+
+  const noBaseline = setup();
+  assert.equal(noBaseline.resource.capture("final").passed, false);
+  assert.ok(noBaseline.resource.evidence.final.job, "Failure diagnostics still collect the current job");
+  cases++;
+  const tampered = setup();
+  assert.equal(tampered.resource.capture("baseline").passed, true);
+  const tamperedEvidence = JSON.parse(readFileSync(tampered.resource.output, "utf8"));
+  tamperedEvidence.baseline.service.environment = secret;
+  writeFileSync(tampered.resource.output, JSON.stringify(tamperedEvidence), { mode: 0o600 });
+  assert.throws(() => createOwnedResourceBounds({ ...tampered.context, resume: true }, tampered.effect));
+  cases++;
+
+  const resume = setup();
+  assert.equal(resume.resource.capture("baseline").passed, true);
+  resume.state.phase = "final";
+  const resumed = createOwnedResourceBounds({ ...resume.context, resume: true }, resume.effect);
+  assert.equal(resumed.capture("final").passed, true);
+  assert.equal(resumed.evidence.passed, true);
+
+  if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
+    const source = readFileSync(modulePath, "utf8");
+    const reversions = [
+      ["remove-parent-gate", 'snapshot.result = evaluateOwnedResourceBounds(snapshot, phase === "final" ? evidence.baseline : null);', 'snapshot.result = { passed: true, status: "observed-contained", errors: [], childEnforcement: false };'],
+      ["mislabel-child-enforcement", 'childEnforcement: false,\n    nameIsHostInspectedOuterId', 'childEnforcement: true,\n    nameIsHostInspectedOuterId'],
+      ["reuse-baseline-at-completion", 'snapshot.service = parseCgroupObservation(docker(["exec", witness.id, "sh", "-c", cgroupProbeScript, "--", serviceChallenge]), serviceChallenge);', 'snapshot.service = phase === "final" ? evidence.baseline.service : parseCgroupObservation(docker(["exec", witness.id, "sh", "-c", cgroupProbeScript, "--", serviceChallenge]), serviceChallenge);'],
+    ];
+    for (const [name, old, replacement] of reversions) {
+      assert.ok(source.includes(old), `Reversion must change production behavior: ${name}`);
+      const filename = path.join(fixture, name + ".mjs");
+      const changed = source.replace(old, replacement).replaceAll('"./owned-isolation-provenance.mjs"', JSON.stringify(pathToFileURL(path.join(import.meta.dirname, "owned-isolation-provenance.mjs")).href))
+        .replaceAll('"./owned-isolation-config.mjs"', JSON.stringify(pathToFileURL(path.join(import.meta.dirname, "owned-isolation-config.mjs")).href));
+      writeFileSync(filename, changed);
+      const result = spawnSync(process.execPath, [path.join(import.meta.dirname, "test-owned-resource-bounds.mjs")], {
+        encoding: "utf8", timeout: 30000, maxBuffer: 1048576,
+        env: { ...process.env, ATC_RESOURCE_PROOF_MODULE: filename },
+      });
+      assert.notEqual(result.status, 0, `Unchanged controls must fail against ${name}`);
+      assert.equal(result.error, undefined, `Reversion must fail a check, not its harness: ${name}`);
+      assert.match(result.stderr, /AssertionError/);
+    }
+  }
+  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 3 production reversions.`);
+} finally { rmSync(fixture, { recursive: true, force: true }); }
