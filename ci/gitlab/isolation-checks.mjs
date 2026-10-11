@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { atomicEvidence, safeFailure } from "./runtime-evidence.mjs";
+
+const moduleUrl = pathToFileURL(realpathSync(fileURLToPath(import.meta.url)));
 
 export const families = [
   ["rls-snapshots", ["rls:check"], "targets"],
@@ -83,9 +85,9 @@ export async function runIsolationChecks(root, env = process.env, launch = spawn
   results.passed = true; persist();
   return true;
 }
-if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && moduleUrl.href === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     if (process.argv.length !== 2 || process.env.ATC_OWNED_ISOLATION !== "true") throw new Error("Owned invocation required.");
-    if (!await runIsolationChecks(path.resolve(import.meta.dirname, "../.."))) process.exitCode = 1;
+    if (!await runIsolationChecks(path.resolve(path.dirname(fileURLToPath(moduleUrl)), "../.."))) process.exitCode = 1;
   } catch { console.error("ERROR: required isolation family evidence is incomplete."); process.exitCode = 1; }
 }

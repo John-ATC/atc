@@ -3,10 +3,12 @@ import { randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { images } from "./owned-isolation-config.mjs";
 import { checkedSource } from "./owned-isolation-provenance.mjs";
+
+const moduleUrl = pathToFileURL(realpathSync(fileURLToPath(import.meta.url)));
 
 const rootlessImage = "docker:28.5.1-dind-rootless@sha256:87d03cfe51f2bf87eec6dda1922dc572da4d37a1d21c5ca8e8b22c8a1fa107cc";
 const endpoint = "tcp://docker:2375";
@@ -459,12 +461,12 @@ export function createOwnedResourceBounds(context, effects = {}) {
   return { capture, get evidence() { return evidence; }, output };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (process.argv[1] && moduleUrl.href === pathToFileURL(realpathSync(process.argv[1])).href) {
   let temporary;
   try {
     const [mode, phase] = process.argv.slice(2);
     requireValue(process.argv.length === 4 && mode === "e2e" && ["baseline", "final"].includes(phase), "INVALID_RESOURCE_COMMAND");
-    const root = path.resolve(import.meta.dirname, "../..");
+    const root = path.resolve(path.dirname(fileURLToPath(moduleUrl)), "../..");
     const source = checkedSource(root, process.env.CI_COMMIT_SHA);
     const jobId = process.env.CI_JOB_ID;
     const run = process.env.ATC_E2E_RESOURCE_RUN;

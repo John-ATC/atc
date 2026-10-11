@@ -259,6 +259,64 @@ process.exit(status==='failed'?19:0);
     invoke(realpathSync(filename));
     writeFileSync(filename, production);
   }
+  const modes = [
+    { flags: [], env: {} },
+    { flags: ["--preserve-symlinks-main"], env: {} },
+    { flags: [], env: { NODE_OPTIONS: "--preserve-symlinks-main" } },
+    { flags: ["--preserve-symlinks-main", "--preserve-symlinks"], env: {} },
+    { flags: [], env: { NODE_OPTIONS: "--preserve-symlinks-main --preserve-symlinks" } },
+  ];
+  const rootProbe = path.join(fixture, "root-probe.json"), receipt = path.join(fixture, "root-receipt.json");
+  const preservedAlias = path.join(fixture, "path aliases # %", "ci/gitlab");
+  mkdirSync(path.dirname(preservedAlias), { recursive: true }); symlinkSync(entry, preservedAlias, "dir");
+  writeFileSync(receipt, JSON.stringify({ schema: 1, root: realpathSync(fixture) }), { mode: 0o600 });
+  writeFileSync(path.join(bin, "bash"), `#!${process.execPath}\nrequire('node:fs').writeFileSync(process.env.ROOT_PROBE, JSON.stringify({ cwd: process.cwd(), script: process.argv[2] })); process.exit(73);\n`, { mode: 0o755 });
+  for (const [name, args, error, artifact] of [
+    ["runtime-evidence.mjs", ["unsupported"], "ERROR: runtime diagnostic evidence could not be persisted.", "e2e-local-diagnostic.json"],
+    ["owned-isolation-bindings.mjs", ["--assert"], "ERROR: owned isolation binding or schema reload failed.", null],
+    ["owned-isolation-bindings.mjs", ["--reload"], "ERROR: owned isolation binding or schema reload failed.", null],
+    ["isolation-checks.mjs", [], "ERROR: required isolation family evidence is incomplete.", "isolation-families.json"],
+  ]) {
+    const filename = path.join(entry, name), production = readFileSync(filename, "utf8");
+    const sibling = path.join(entry, `alias-${args[0] ?? "checks"}-${name}`), external = path.join(fixture, `alias-${args[0] ?? "checks"}-${name}`);
+    symlinkSync(filename, sibling); symlinkSync(filename, external);
+    const paths = [realpathSync(filename), path.join(preservedAlias, name), sibling, external];
+    const destination = artifact && path.join(fixture, "ci-receipts", artifact);
+    const invoke = (executable, mode, probe = false, imported = false) => {
+      if (destination) rmSync(destination, { force: true });
+      rmSync(rootProbe, { force: true });
+      const command = imported ? ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(executable).href)});`] : [executable, ...(probe && name === "runtime-evidence.mjs" ? ["init"] : args)];
+      const result = spawnSync(process.execPath, [...mode.flags, ...command], { encoding: "utf8", timeout: 5000,
+        env: { PATH: bin, ...mode.env, ...(probe ? { ATC_OWNED_ISOLATION: "true", ATC_OWNED_RUNTIME_RECEIPT: receipt, ROOT_PROBE: rootProbe } : {}) } });
+      assert.equal(result.error, undefined); assert.equal(result.stdout, ""); noSecrets(result.stderr);
+      const preserved = mode.flags.includes("--preserve-symlinks-main") || Boolean(mode.env.NODE_OPTIONS);
+      const preservedImport = mode.flags.includes("--preserve-symlinks") || mode.env.NODE_OPTIONS?.split(/\s+/).includes("--preserve-symlinks");
+      const unresolved = executable === external && name !== "runtime-evidence.mjs" && (imported ? preservedImport : preserved);
+      assert.equal(result.status, unresolved || !imported && !(probe && name === "runtime-evidence.mjs") ? 1 : 0, "Every CLI identity mode must execute or fail closed; imports must stay inert.");
+      if (unresolved) assert.match(result.stderr, /ERR_MODULE_NOT_FOUND/, "External preserved file aliases without adjacent dependencies are explicitly unsupported.");
+      else if (imported || probe && name === "runtime-evidence.mjs") assert.equal(result.stderr, "");
+      else assert.equal(result.stderr.trim(), error);
+      if (!unresolved && probe && !imported) {
+        if (destination) assert.ok(existsSync(destination), "CLI evidence must use the canonical checkout root.");
+        else assert.deepEqual(JSON.parse(readFileSync(rootProbe, "utf8")), { cwd: realpathSync(fixture), script: path.join(realpathSync(fixture), "ci/gitlab/assert-git-metadata.sh") }, "Binding provenance must use the canonical checkout root.");
+      }
+      if (imported) { if (destination) assert.ok(!existsSync(destination)); assert.ok(!existsSync(rootProbe)); }
+    };
+    for (const mode of modes) for (const executable of paths) {
+      invoke(executable, mode); invoke(executable, mode, true); invoke(executable, mode, false, true); controls += 3;
+    }
+    for (const [old, replacement, probe] of [
+      ['moduleUrl.href ===', 'import.meta.url ===', false],
+      ['path.dirname(fileURLToPath(moduleUrl))', 'import.meta.dirname', true],
+    ]) {
+      assert.ok(production.includes(old)); writeFileSync(filename, production.replace(old, replacement));
+      assert.throws(() => invoke(path.join(preservedAlias, name), modes[1], probe), /Every CLI identity|canonical checkout|ENOENT/, "Reverting module identity or root canonicalization must fail unchanged CLI controls."); controls++;
+      writeFileSync(filename, production);
+    }
+    writeFileSync(filename, production.replace('if (process.argv[1] &&', 'if (true || process.argv[1] &&'));
+    assert.throws(() => invoke(realpathSync(filename), modes[0], false, true), /Every CLI identity/, "Removing the main-entry guard must fail the inert-import assertion."); controls++;
+    writeFileSync(filename, production);
+  }
   const ci = JSON.parse(spawnSync("ruby", ["-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))", path.join(root, ".gitlab-ci.yml")], { encoding: "utf8" }).stdout);
   for (const [job, files] of [["database_isolation", ["owned-isolation-diagnostic.json", "owned-resource-bounds.json", "isolation-families.json", "isolation-preparation.json"]], ["e2e_local", ["e2e-local-diagnostic.json", "owned-resource-bounds-e2e.json"]]]) {
     assert.equal(ci[job].artifacts.when, "always");

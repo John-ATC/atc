@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+
+const moduleUrl = pathToFileURL(realpathSync(fileURLToPath(import.meta.url)));
 
 const stages = new Set(["preflight", "official-images", "managed-postgres", "real-auth-schema", "real-app-bootstrap", "mandatory-database-isolation", "cleanup", "credential", "docker-api", "postgres-create", "postgres-readiness", "resource-baseline", "resource-final", "postgrest", "jwt-generation", "chromium", "create-main", "create-rag", "vector", "bootstrap-main", "bootstrap-rag", "migrate-main", "migrate-rag", "grants", "seed", "rls-coverage", "tenant-columns", "revision", "playwright"]);
 const operations = new Set(["preflight", "docker-api", "docker-info", "image-pull", "network-create", "volume-create", "postgres-create", "postgres-readiness", "postgres-role-passwords", "database-clone", "auth-create", "auth-readiness", "auth-stop", "auth-start", "rest-main-create", "rest-main-readiness", "rest-rag-create", "rest-rag-readiness", "redis-create", "gateway-main", "gateway-rag", "main-app-spawn", "rag-app-spawn", "main-app-readiness", "rag-app-readiness", "database-checks", "source-verification", "receipt-verification", "cleanup", ...stages]);
@@ -106,8 +108,8 @@ export function createRuntimeEvidence(root, kind, source = process.env) {
 }
 
 // The shell supplies only enum stage names and numeric outcomes; no shell command or log is serialized.
-if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  const root = path.resolve(import.meta.dirname, "../..");
+if (process.argv[1] && existsSync(process.argv[1]) && moduleUrl.href === pathToFileURL(realpathSync(process.argv[1])).href) {
+  const root = path.resolve(path.dirname(fileURLToPath(moduleUrl)), "../..");
   const filename = path.join(root, "ci-receipts/e2e-local-diagnostic.json");
   try {
     const evidence = createRuntimeEvidence(root, "e2e-local");

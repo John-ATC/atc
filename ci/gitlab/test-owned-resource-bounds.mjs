@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -289,10 +289,52 @@ try {
     cases++;
   }
 
+  const aliasDirectory = path.join(fixture, "path aliases # %");
+  symlinkSync(path.dirname(modulePath), aliasDirectory, "dir");
+  const fileDirectory = path.join(fixture, "file aliases # %"), supportedFileAlias = path.join(fileDirectory, "resource.mjs");
+  mkdirSync(fileDirectory); symlinkSync(modulePath, supportedFileAlias);
+  for (const name of ["owned-isolation-config.mjs", "owned-isolation-provenance.mjs"])
+    symlinkSync(path.join(import.meta.dirname, name), path.join(fileDirectory, name));
+  const bin = path.join(fixture, "bin"), rootProbe = path.join(fixture, "root-probe.json");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "bash"), `#!${process.execPath}\nrequire('node:fs').writeFileSync(process.env.ROOT_PROBE, JSON.stringify({ cwd: process.cwd(), script: process.argv[2] })); process.exit(73);\n`, { mode: 0o755 });
+  for (const mode of [
+    { flags: [], env: {} },
+    { flags: ["--preserve-symlinks-main"], env: {} },
+    { flags: [], env: { NODE_OPTIONS: "--preserve-symlinks-main" } },
+    { flags: ["--preserve-symlinks-main", "--preserve-symlinks"], env: {} },
+    { flags: [], env: { NODE_OPTIONS: "--preserve-symlinks-main --preserve-symlinks" } },
+  ]) for (const entry of [realpathSync(modulePath), path.join(aliasDirectory, path.basename(modulePath)), supportedFileAlias, alias]) {
+    for (const operation of ["invalid", "root", "import"]) {
+      rmSync(rootProbe, { force: true });
+      const command = operation === "import" ? ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(entry).href)});`]
+        : [entry, ...(operation === "root" ? ["e2e", "baseline"] : ["invalid-mode"])];
+      const result = spawnSync(process.execPath, [...mode.flags, ...command], {
+        encoding: "utf8", timeout: 5000, maxBuffer: 65536, env: { PATH: bin, ROOT_PROBE: rootProbe, ...mode.env },
+      });
+      const preserved = mode.flags.includes("--preserve-symlinks-main") || Boolean(mode.env.NODE_OPTIONS);
+      const preservedImport = mode.flags.includes("--preserve-symlinks") || mode.env.NODE_OPTIONS?.split(/\s+/).includes("--preserve-symlinks");
+      const unresolved = !process.env.ATC_RESOURCE_PROOF_MODULE && entry === alias && (operation === "import" ? preservedImport : preserved);
+      assert.equal(result.error, undefined); assert.equal(result.stdout, "");
+      assert.equal(result.status, operation === "import" && !unresolved ? 0 : 1, "Every resource CLI identity mode must execute or fail closed; imports must stay inert.");
+      if (unresolved) assert.match(result.stderr, /ERR_MODULE_NOT_FOUND/, "External preserved file aliases without adjacent dependencies are explicitly unsupported.");
+      else if (operation === "import") assert.equal(result.stderr, "");
+      else assert.match(result.stderr, new RegExp(`ERROR: owned resource evidence rejected \\(${operation === "root" ? "OBSERVATION_UNAVAILABLE" : "INVALID_RESOURCE_COMMAND"}\\)`));
+      if (operation === "root" && !unresolved) {
+        const canonicalRoot = path.resolve(path.dirname(realpathSync(modulePath)), "../..");
+        assert.deepEqual(JSON.parse(readFileSync(rootProbe, "utf8")), { cwd: canonicalRoot, script: path.join(canonicalRoot, "ci/gitlab/assert-git-metadata.sh") }, "Resource provenance must use the canonical checkout root.");
+      } else assert.ok(!existsSync(rootProbe), "Imports and invalid modes must not run source or service commands.");
+      assert.equal(result.stderr.includes(secret), false); cases++;
+    }
+  }
+
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
       ["skip-symlink-cli", 'pathToFileURL(realpathSync(process.argv[1])).href', 'pathToFileURL(path.resolve(process.argv[1])).href'],
+      ["skip-preserved-symlink-cli", 'moduleUrl.href ===', 'import.meta.url ==='],
+      ["alias-relative-checkout-root", 'path.dirname(fileURLToPath(moduleUrl))', 'import.meta.dirname'],
+      ["execute-on-import", 'if (process.argv[1] &&', 'if (true || process.argv[1] &&'],
       ["retain-unvalidated-saved-values", 'assertClosedBaseline(previous.baseline, context);', '/* Reverted saved-domain boundary. */'],
       ["throw-before-final-diagnostics", 'catch (error) { baselineReadError = safeError(error); }', 'catch (error) { throw error; }'],
       ["require-tagged-witness", '/(?:supabase\\/postgres|pgvector\\/pgvector)(?::[^@]+)?@sha256:[0-9a-f]{64}$/', '/(?:supabase\\/postgres|pgvector\\/pgvector):/'],
@@ -315,5 +357,5 @@ try {
       assert.match(result.stderr, /AssertionError/);
     }
   }
-  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 7 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} negative controls and 10 production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }
