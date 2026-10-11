@@ -959,39 +959,138 @@
       ]
     }
   },
-  "helpers": {
-    ".gitleaks.toml": "ea1ebcd1f540f2d101805c6191694b6701bb47c653cc8304c59d7945395c7395",
-    "ci/gitlab/audit-diff-hash.sh": "10d15e867d7049296e7cd05eee4c7e4581ace7480de7fe9f2402c5129a5ac61a",
-    "ci/gitlab/blocked-control.sh": "803979d0751016c1dd11a83513d3f4f910e70dfd7b6d5a6260c26896e750bca1",
-    "ci/gitlab/bootstrap.sh": "be6d0415cfc7a9690112677702498726129e0774cff533846af4b6f110c9d062",
-    "ci/gitlab/check-audit-notes.mjs": "6c7e5390ed3c4caefdf40cec338bd586afa1f41d099bb8077f3480df7e6a6b3e",
-    "ci/gitlab/check-pg-restore.sh": "22085151d031477eb7190d03aa9bedd61cca92378e7a997e0ff5bd1ed888a7fa",
-    "ci/gitlab/create-release-branch.sh": "bf3a3f3ffb55eea66fbcc8b63776d67e66fc4e3cb9abc8bbeb52a007681d1caa",
-    "ci/gitlab/database-isolation.sh": "cd33eb7f6d3e738c7701eb8dff97251df1bc868cea92230fcfd5ebd5d3bd7f60",
-    "ci/gitlab/deploy-production.sh": "5492eed15e91e03ff8b286076cecf322fbe8ad6483534d1c79443c39179c5aff",
-    "ci/gitlab/deploy-rag-beta.sh": "5008bf3c809d796ab4fac1929e33b7862b1d068a36e8fb25d4a67c34ec23e57b",
-    "ci/gitlab/deploy-staging.sh": "f319eb9c1803c65aef84015f32582a81476e21fb77fcbf0c6d697b1bc7f25d56",
-    "ci/gitlab/e2e-local.sh": "fdd1a38d08a343067c69e37fedfe377e4be4d39d6c7a6ce23df37674f6fcf22a",
-    "ci/gitlab/gitleaks-history-exceptions.json": "5d7ce18014604b2c76437513d4def215a78ffa0514931805746618032501df52",
-    "ci/gitlab/gitleaks-history.ignore": "531a9a0ccbae197fbeef5b3beb3710bcfab72745787b8627cde1617af2d835d1",
-    "ci/gitlab/gitleaks.toml": "062cced57f8bc2e7767e2f7a5168553c207fd5601e2f5f96e5a09d86fe077581",
-    "ci/gitlab/inngest-sync.sh": "e8078b919abfc62e2d509be418f03024981467cb5e097e45451001851058d4e6",
-    "ci/gitlab/install-tools.sh": "9af7d16ae6431f5de95d185b855a5d5d62be65d7c33e5faa4b4d6cd138ce5784",
-    "ci/gitlab/post-audit-comment.sh": "45da0114301b7bf20d02fc5cf86b6afff8eb43f55644f813cc69906df1afea11",
-    "ci/gitlab/prepare-postgrest.sh": "2d7a1f78b1b47a88b501a2f635e59c90c6f6d23ccf460cbd54383d77bfc6713c",
-    "ci/gitlab/require-vars.sh": "531d157edac265db1d18562a874010bf42945737db14e3f5d9f5e5d3c4c123d8",
-    "ci/gitlab/scan-secrets.sh": "130c0fdcfa2c7382726da5c87382c87aa8cb517fe778e83ac91d75a8aa1dbd1e",
-    "ci/gitlab/semgrep.yml": "f1d8910f45b4116df0072de708abb1a198b6fb00c87ca1755d8c82148a78dbbf",
-    "ci/gitlab/test-audit-roundtrip.mjs": "d51b68f9f92cd411ac2d31a7774311d1e7807aae49507f89270b9387d6f6e507",
-    "ci/gitlab/test-docker-api-ready.sh": "45fbc46df4a2bc1d3e3ffec50fb23def2435f477908857c0f5b131df43dc4f36",
-    "ci/gitlab/test-gitleaks-fail-closed.sh": "561148766b9a8467b00f870bd2a046ed942903cb75f7349e71fed4ca4ce8fe74",
-    "ci/gitlab/test-pg-restore-filter.sh": "d6292efd3db7dca69faf681eb99adbcc718c9e43a029339f8bce1bd46333d576",
-    "ci/gitlab/test-semgrep-fail-closed.sh": "0fe964ef08098c81b05312874a4a9422434074dc846b2521c9a689049e27739b",
-    "ci/gitlab/verify-audit-markers.sh": "be1b0dd6d1eef96a58c52eaaf7b4b7283fe74938fbb1efc4736a2f1d371167f9",
-    "ci/gitlab/verify-gitleaks-exceptions.mjs": "955503f388a75555b8e8c56db5c7d2c80a0e2fab544621cd2804be37d1aadbc9",
-    "ci/gitlab/verify-revision.sh": "486b586b951c99cd1cfb9ddb1715cfe93c8efd7d48428859ebc99f0db87f4516",
-    "ci/gitlab/wait-docker-api.sh": "11f176a9e72a7cc8667e669e32ddbf1bd6a8b1d228c10472206c2eaaf2ce02e9",
-    "renovate.json": "2317d34b5c4d8f4df0043f32c95d1f85257037ff276b47cf453802a370b4d256",
-    "scripts/post-audit-comment.sh": "85c83a92a572a75f890c5ad352a1aeea606df558bda4c9dbc118b1a6b6370f0c"
-  }
+  "helpers": [
+    {
+      "sha256": "ea1ebcd1f540f2d101805c6191694b6701bb47c653cc8304c59d7945395c7395",
+      "path": ".gitleaks.toml"
+    },
+    {
+      "sha256": "10d15e867d7049296e7cd05eee4c7e4581ace7480de7fe9f2402c5129a5ac61a",
+      "path": "ci/gitlab/audit-diff-hash.sh"
+    },
+    {
+      "sha256": "803979d0751016c1dd11a83513d3f4f910e70dfd7b6d5a6260c26896e750bca1",
+      "path": "ci/gitlab/blocked-control.sh"
+    },
+    {
+      "sha256": "be6d0415cfc7a9690112677702498726129e0774cff533846af4b6f110c9d062",
+      "path": "ci/gitlab/bootstrap.sh"
+    },
+    {
+      "sha256": "6c7e5390ed3c4caefdf40cec338bd586afa1f41d099bb8077f3480df7e6a6b3e",
+      "path": "ci/gitlab/check-audit-notes.mjs"
+    },
+    {
+      "sha256": "22085151d031477eb7190d03aa9bedd61cca92378e7a997e0ff5bd1ed888a7fa",
+      "path": "ci/gitlab/check-pg-restore.sh"
+    },
+    {
+      "sha256": "bf3a3f3ffb55eea66fbcc8b63776d67e66fc4e3cb9abc8bbeb52a007681d1caa",
+      "path": "ci/gitlab/create-release-branch.sh"
+    },
+    {
+      "sha256": "cd33eb7f6d3e738c7701eb8dff97251df1bc868cea92230fcfd5ebd5d3bd7f60",
+      "path": "ci/gitlab/database-isolation.sh"
+    },
+    {
+      "sha256": "5492eed15e91e03ff8b286076cecf322fbe8ad6483534d1c79443c39179c5aff",
+      "path": "ci/gitlab/deploy-production.sh"
+    },
+    {
+      "sha256": "5008bf3c809d796ab4fac1929e33b7862b1d068a36e8fb25d4a67c34ec23e57b",
+      "path": "ci/gitlab/deploy-rag-beta.sh"
+    },
+    {
+      "sha256": "f319eb9c1803c65aef84015f32582a81476e21fb77fcbf0c6d697b1bc7f25d56",
+      "path": "ci/gitlab/deploy-staging.sh"
+    },
+    {
+      "sha256": "fdd1a38d08a343067c69e37fedfe377e4be4d39d6c7a6ce23df37674f6fcf22a",
+      "path": "ci/gitlab/e2e-local.sh"
+    },
+    {
+      "sha256": "1e0079e420d91e6204ecb841bed8f8abd686417033b3405dff478e240ba419f6",
+      "path": "ci/gitlab/gitleaks-history-exceptions.json"
+    },
+    {
+      "sha256": "c5458cff89779a6c4606cc54706e7bbb57430c109234603d8a8efde78fddfffd",
+      "path": "ci/gitlab/gitleaks-history.ignore"
+    },
+    {
+      "sha256": "062cced57f8bc2e7767e2f7a5168553c207fd5601e2f5f96e5a09d86fe077581",
+      "path": "ci/gitlab/gitleaks.toml"
+    },
+    {
+      "sha256": "e8078b919abfc62e2d509be418f03024981467cb5e097e45451001851058d4e6",
+      "path": "ci/gitlab/inngest-sync.sh"
+    },
+    {
+      "sha256": "9af7d16ae6431f5de95d185b855a5d5d62be65d7c33e5faa4b4d6cd138ce5784",
+      "path": "ci/gitlab/install-tools.sh"
+    },
+    {
+      "sha256": "45da0114301b7bf20d02fc5cf86b6afff8eb43f55644f813cc69906df1afea11",
+      "path": "ci/gitlab/post-audit-comment.sh"
+    },
+    {
+      "sha256": "2d7a1f78b1b47a88b501a2f635e59c90c6f6d23ccf460cbd54383d77bfc6713c",
+      "path": "ci/gitlab/prepare-postgrest.sh"
+    },
+    {
+      "sha256": "531d157edac265db1d18562a874010bf42945737db14e3f5d9f5e5d3c4c123d8",
+      "path": "ci/gitlab/require-vars.sh"
+    },
+    {
+      "sha256": "130c0fdcfa2c7382726da5c87382c87aa8cb517fe778e83ac91d75a8aa1dbd1e",
+      "path": "ci/gitlab/scan-secrets.sh"
+    },
+    {
+      "sha256": "f1d8910f45b4116df0072de708abb1a198b6fb00c87ca1755d8c82148a78dbbf",
+      "path": "ci/gitlab/semgrep.yml"
+    },
+    {
+      "sha256": "d51b68f9f92cd411ac2d31a7774311d1e7807aae49507f89270b9387d6f6e507",
+      "path": "ci/gitlab/test-audit-roundtrip.mjs"
+    },
+    {
+      "sha256": "45fbc46df4a2bc1d3e3ffec50fb23def2435f477908857c0f5b131df43dc4f36",
+      "path": "ci/gitlab/test-docker-api-ready.sh"
+    },
+    {
+      "sha256": "6632a2723d11a1a2c52fcee868e139b853601d933d4a939ae28e1ca51d08db5b",
+      "path": "ci/gitlab/test-gitleaks-fail-closed.sh"
+    },
+    {
+      "sha256": "d6292efd3db7dca69faf681eb99adbcc718c9e43a029339f8bce1bd46333d576",
+      "path": "ci/gitlab/test-pg-restore-filter.sh"
+    },
+    {
+      "sha256": "0fe964ef08098c81b05312874a4a9422434074dc846b2521c9a689049e27739b",
+      "path": "ci/gitlab/test-semgrep-fail-closed.sh"
+    },
+    {
+      "sha256": "be1b0dd6d1eef96a58c52eaaf7b4b7283fe74938fbb1efc4736a2f1d371167f9",
+      "path": "ci/gitlab/verify-audit-markers.sh"
+    },
+    {
+      "sha256": "b0ba7c80b5df059fa557bdc85f04e7da44bdf88a00f1c24263c85c3bdf7cf663",
+      "path": "ci/gitlab/verify-gitleaks-exceptions.mjs"
+    },
+    {
+      "sha256": "486b586b951c99cd1cfb9ddb1715cfe93c8efd7d48428859ebc99f0db87f4516",
+      "path": "ci/gitlab/verify-revision.sh"
+    },
+    {
+      "sha256": "11f176a9e72a7cc8667e669e32ddbf1bd6a8b1d228c10472206c2eaaf2ce02e9",
+      "path": "ci/gitlab/wait-docker-api.sh"
+    },
+    {
+      "sha256": "2317d34b5c4d8f4df0043f32c95d1f85257037ff276b47cf453802a370b4d256",
+      "path": "renovate.json"
+    },
+    {
+      "sha256": "85c83a92a572a75f890c5ad352a1aeea606df558bda4c9dbc118b1a6b6370f0c",
+      "path": "scripts/post-audit-comment.sh"
+    }
+  ]
 }

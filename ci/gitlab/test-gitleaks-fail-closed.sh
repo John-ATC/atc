@@ -15,7 +15,11 @@ git -C "$tmp" commit -qm 'Clean fixture'
 "$gitleaks_bin" git --config "$config" --gitleaks-ignore-path "$ignore" --redact --no-banner "$tmp" >/dev/null 2>&1
 # Construct a deliberately fake AWS identifier; never use a real credential.
 mkdir -p "$tmp/apps/main"
-node -e 'console.log(`api_key = "${"AKIA" + "ZYPWLGSDKNTRQFXC"}"`)' >"$tmp/apps/main/.env.example"
+node - <<'NODE' >"$tmp/apps/main/.env.example"
+console.log(`api_key = "${"AKIA" + "ZYPWLGSDKNTRQFXC"}"`);
+console.log("\n".repeat(266));
+console.log(`service_api_key = "${["sR7vYNdP", "C24WzLMh", "j9QxBG5K", "n6VtH3Fm"].join("")}"`);
+NODE
 git -C "$tmp" add .
 git -C "$tmp" commit -qm 'Planted fixture'
 set +e
@@ -31,6 +35,9 @@ node -e '
   const result=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));
   if(!result.some(r=>r.RuleID === "aws-access-token" && r.File === "apps/main/.env.example")) {
     throw new Error("The production gitleaks config missed the planted credential");
+  }
+  if(!result.some(r=>r.RuleID === "generic-api-key" && r.File === "apps/main/.env.example" && r.StartLine === 269)) {
+    throw new Error("A new credential at the exact excepted path, rule, and line was missed");
   }
 ' "$tmp/report.json"
 # Removing one historical exception must expose that exact old finding.

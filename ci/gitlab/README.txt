@@ -240,11 +240,14 @@ CI runners.
 Exact historical secret exceptions
 ----------------------------------
 The production secret scan uses Gitleaks 8.24.3 default rules and passes
-ci/gitlab/gitleaks-history.ignore explicitly through scan-secrets.sh. Its 25
-commit-qualified fingerprints cover 17 independently proven local fixtures and
-8 noncredential detections. gitleaks-history-exceptions.json documents every
+ci/gitlab/gitleaks-history.ignore explicitly through scan-secrets.sh. Its 28
+commit-qualified fingerprints cover 17 independently proven local fixtures,
+8 noncredential detections, and 3 derived helper checksums. gitleaks-history-exceptions.json documents every
 row's reason, review ID, rule, path, line, commit, blob SHA-256, and authority
-SHA-256. The prior migration credential review is private; its content hash
+SHA-256. Each derived-checksum row additionally proves that its captured value
+equals SHA256 of the exact referenced helper Git blob at the detection commit.
+The contract now stores hashes separately from paths to avoid confusing API or
+secret-related filenames with credential assignments. The prior migration credential review is private; its content hash
 binds the approval without publishing credential values or private records.
 
 No new path, rule, global fingerprint, or future commit exception is authorized.
@@ -252,7 +255,7 @@ The runtime checker validates the exact count, membership, and historical blobs.
 The finite pipeline contract binds both exception files, the checker, and the
 explicit scanner command; changes require independent review and contract refresh.
 The actual scanner test proves a new credential in apps/main/.env.example still
-fails, and removing an old fingerprint makes its exact historical finding fail.
+fails at the same rule and line in a new commit, and removing an old fingerprint makes its exact historical finding fail.
 Use ci/gitlab/scan-secrets.sh for the complete current Git history scan.
 
 The supported commit-fingerprint mechanism is defined by Gitleaks v8.24.3:

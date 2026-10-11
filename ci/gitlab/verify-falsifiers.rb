@@ -78,7 +78,7 @@ Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
       ->(bytes) { bytes.lines.reject.with_index { |line, index| index == 1 }.join },
       ->(bytes) { bytes + "apps/main/.env.example:generic-api-key:269\n" }
     ],
-    "ci/gitlab/gitleaks-history-exceptions.json" => [->(bytes) { bytes.sub('"exception_count": 25', '"exception_count": 26') }]
+    "ci/gitlab/gitleaks-history-exceptions.json" => [->(bytes) { bytes.sub('"exception_count": 28', '"exception_count": 29') }]
   }.each do |name, edits|
     file = File.join(fixture, name)
     original = File.binread(file)
@@ -91,7 +91,8 @@ Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
     end
   end
   helpers = JSON.parse(File.read(File.join(root, "ci/gitlab/pipeline-contract.json"))).fetch("helpers")
-  helpers.each_key do |name|
+  helpers.each do |helper|
+    name = helper.fetch("path")
     next unless name.end_with?(".sh")
     file = File.join(fixture, name)
     original = File.binread(file)

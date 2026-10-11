@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "gitleaks_version": "8.24.3",
-  "exception_count": 25,
+  "exception_count": 28,
   "fixture_count": 17,
   "noncredential_count": 8,
   "authority": "Independently reviewed migration credential-review.json, approved exact candidate set; supervisor adjudicated these 25 historical detections. No new commit, path, or rule exception is authorized.",
@@ -188,6 +188,40 @@
       "reason": "Test initializes loopback Supabase/PostgREST and uses the same JWT pair cryptographically derived from the committed local-postgrest.conf fixture secret; these are local integration-test credentials."
     },
     {
+      "fingerprint": "656bfcfb70425668bf8d4b81d41e7f2e40a33399:ci/gitlab/pipeline-contract.json:generic-api-key:983",
+      "rule": "generic-api-key",
+      "path": "ci/gitlab/pipeline-contract.json",
+      "line": 983,
+      "commit": "656bfcfb70425668bf8d4b81d41e7f2e40a33399",
+      "blob_sha256": "3bba3dfbb115f19e31b5ca753588e3cc1a24a267c4349de4c2f06d91ba35d6a1",
+      "classification": "derived_checksum",
+      "review_id": "ATC-DERIVED-001",
+      "authority_sha256": "89e75245b162ebe5ebb1d7e2a59781fbffd6987e217fbd13dd9a3e3fd870c192",
+      "reason": "The generic API-key detector matched a SHA256 contract checksum beside an API/secret-named helper. The captured value equals SHA256 of the exact referenced helper Git blob at this detection commit; it is derived integrity metadata, not a credential.",
+      "referenced_helper": "ci/gitlab/test-docker-api-ready.sh",
+      "referenced_blob_oid": "7c433e6b9e2360efc2c129cbb956cd5d2b5b6669",
+      "referenced_blob_sha256": "45fbc46df4a2bc1d3e3ffec50fb23def2435f477908857c0f5b131df43dc4f36",
+      "captured_value": "45fbc46df4a2bc1d3e3ffec50fb23def2435f477908857c0f5b131df43dc4f36",
+      "captured_value_equals_derived_sha256": true
+    },
+    {
+      "fingerprint": "656bfcfb70425668bf8d4b81d41e7f2e40a33399:ci/gitlab/pipeline-contract.json:generic-api-key:989",
+      "rule": "generic-api-key",
+      "path": "ci/gitlab/pipeline-contract.json",
+      "line": 989,
+      "commit": "656bfcfb70425668bf8d4b81d41e7f2e40a33399",
+      "blob_sha256": "3bba3dfbb115f19e31b5ca753588e3cc1a24a267c4349de4c2f06d91ba35d6a1",
+      "classification": "derived_checksum",
+      "review_id": "ATC-DERIVED-002",
+      "authority_sha256": "89e75245b162ebe5ebb1d7e2a59781fbffd6987e217fbd13dd9a3e3fd870c192",
+      "reason": "The generic API-key detector matched a SHA256 contract checksum beside an API/secret-named helper. The captured value equals SHA256 of the exact referenced helper Git blob at this detection commit; it is derived integrity metadata, not a credential.",
+      "referenced_helper": "ci/gitlab/wait-docker-api.sh",
+      "referenced_blob_oid": "35dfd754c371845568ba4770e6c42497b39b2d1a",
+      "referenced_blob_sha256": "11f176a9e72a7cc8667e669e32ddbf1bd6a8b1d228c10472206c2eaaf2ce02e9",
+      "captured_value": "11f176a9e72a7cc8667e669e32ddbf1bd6a8b1d228c10472206c2eaaf2ce02e9",
+      "captured_value_equals_derived_sha256": true
+    },
+    {
       "fingerprint": "aa2f17d74eb49548b2dad8cfcdb27af9db35a2ab:apps/main/.env.example:generic-api-key:269",
       "rule": "generic-api-key",
       "path": "apps/main/.env.example",
@@ -246,6 +280,23 @@
       "review_id": "ATC-002",
       "authority_sha256": "a229d9624bf21c275dc1abc84539f8035848de388717ddb1837d2d8fb95a77ad",
       "reason": "Matched strings are envKey names used to read numeric pre-cruise scheduling intervals, not API key values."
+    },
+    {
+      "fingerprint": "d84c7938995a30f81a59a8bfc6e28ed5d7d6eaf0:ci/gitlab/pipeline-contract.json:generic-api-key:983",
+      "rule": "generic-api-key",
+      "path": "ci/gitlab/pipeline-contract.json",
+      "line": 983,
+      "commit": "d84c7938995a30f81a59a8bfc6e28ed5d7d6eaf0",
+      "blob_sha256": "f52fee3a7d682d8a44752f817874e0618d0b6b6888fc4d1fff8f8510c5147828",
+      "classification": "derived_checksum",
+      "review_id": "ATC-DERIVED-003",
+      "authority_sha256": "89e75245b162ebe5ebb1d7e2a59781fbffd6987e217fbd13dd9a3e3fd870c192",
+      "reason": "The generic API-key detector matched a SHA256 contract checksum beside an API/secret-named helper. The captured value equals SHA256 of the exact referenced helper Git blob at this detection commit; it is derived integrity metadata, not a credential.",
+      "referenced_helper": "ci/gitlab/scan-secrets.sh",
+      "referenced_blob_oid": "0a11095aadc18242887be4a65b5fdda462c8ffe9",
+      "referenced_blob_sha256": "130c0fdcfa2c7382726da5c87382c87aa8cb517fe778e83ac91d75a8aa1dbd1e",
+      "captured_value": "130c0fdcfa2c7382726da5c87382c87aa8cb517fe778e83ac91d75a8aa1dbd1e",
+      "captured_value_equals_derived_sha256": true
     },
     {
       "fingerprint": "ea9e237d4f5789c7dfd9246740d82f9949b12de5:apps/main/src/inngest/pre-cruise-email-scheduler.ts:generic-api-key:27",
@@ -307,5 +358,8 @@
       "authority_sha256": "a229d9624bf21c275dc1abc84539f8035848de388717ddb1837d2d8fb95a77ad",
       "reason": "The explicitly documented test secret locally generates HMAC signature fixtures for positive and negative verification tests; no live Resend service is involved."
     }
-  ]
+  ],
+  "derived_checksum_count": 3,
+  "derived_authority_sha256": "89e75245b162ebe5ebb1d7e2a59781fbffd6987e217fbd13dd9a3e3fd870c192",
+  "derived_authority": "Scoped supervisor adjudication of exactly three mechanically proven historical helper checksums; independent final review required."
 }

@@ -22,7 +22,9 @@ begin
     changed = (ci.keys | expected.keys).select { |key| ci[key] != expected[key] }
     raise "unreviewed pipeline contract change: #{changed.join(', ')}"
   end
-  contract.fetch("helpers").each do |name, hash|
+  contract.fetch("helpers").each do |helper|
+    name = helper.fetch("path")
+    hash = helper.fetch("sha256")
     path = File.join(root, name)
     raise "helper #{name} differs from its reviewed executable contract" unless File.file?(path) && Digest::SHA256.file(path).hexdigest == hash
     raise "helper #{name} is not executable" if name.end_with?(".sh") && !File.executable?(path)
