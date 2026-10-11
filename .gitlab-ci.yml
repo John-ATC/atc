@@ -249,9 +249,11 @@ database_isolation:
   script:
     - ci/gitlab/database-isolation.sh
   artifacts:
+    when: always
     expire_in: 1 day
     paths:
       - ci-receipts/database.sha
+      - ci-receipts/isolation-preflight.env
 
 e2e_local:
   stage: browser
@@ -335,6 +337,8 @@ nightly_full_test:
     paths:
       - vitest-report.json
       - apps/rag/rag-vitest-report.json
+      - ci-receipts/nightly-status.tsv
+      - ci-receipts/isolation-preflight.env
 
 contract_canary:
   stage: scheduled
@@ -348,7 +352,7 @@ contract_canary:
     - ci/gitlab/require-vars.sh STRIPE_TEST_SECRET_KEY ANTHROPIC_API_KEY_TEST
     - cp -R tests/contracts/fixtures tests/contracts/fixtures-baseline
     - pnpm tsx scripts/record-contracts.ts
-    - diff -ru tests/contracts/fixtures-baseline tests/contracts/fixtures > contract-drift.txt
+    - node ci/gitlab/compare-contract-schemas.mjs tests/contracts/fixtures-baseline tests/contracts/fixtures contract-drift.txt
   artifacts:
     when: on_failure
     expire_in: 14 days
@@ -364,10 +368,12 @@ prod_drift:
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "prod-drift"'
     - when: never
   script:
-    - ci/gitlab/require-vars.sh SUPABASE_PROD_DB_URL SUPABASE_RAG_PROD_DB_URL
-    - SUPABASE_DB_URL="$SUPABASE_PROD_DB_URL" SUPABASE_RAG_DB_URL="$SUPABASE_RAG_PROD_DB_URL" pnpm rls:check
-    - SUPABASE_DB_URL="$SUPABASE_PROD_DB_URL" SUPABASE_RAG_DB_URL="$SUPABASE_RAG_PROD_DB_URL" pnpm grants:check
-    - SUPABASE_DB_URL="$SUPABASE_PROD_DB_URL" pnpm check:ledger-objects:main
+    - ci/gitlab/prod-drift.sh
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - ci-receipts/prod-drift-status.tsv
 
 supabase_advisor:
   stage: scheduled

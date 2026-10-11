@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 const root = process.cwd();
 const ci = readFileSync(path.join(root, ".gitlab-ci.yml"), "utf8");
 const database = readFileSync(path.join(root, "ci/gitlab/database-isolation.sh"), "utf8");
+const preparation = readFileSync(path.join(root, "ci/gitlab/prepare-test-db.sh"), "utf8");
+const nightlyHelper = readFileSync(path.join(root, "ci/gitlab/nightly-tests.sh"), "utf8");
 const production = readFileSync(path.join(root, "ci/gitlab/deploy-production.sh"), "utf8");
 
 function job(name: string): string {
@@ -17,6 +19,14 @@ function job(name: string): string {
 }
 
 describe("active GitLab mutable-state provenance", () => {
+  it("retains real provider-neutral decisions and independent nightly and drift outcomes", () => {
+    const result = spawnSync(process.execPath, ["ci/gitlab/test-provider-parity.mjs"], {
+      cwd: root, encoding: "utf8", timeout: 30_000,
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  }, 35_000);
+
   it("rejects killed restore processes even after a tolerated diagnostic", () => {
     const result = spawnSync("bash", ["ci/gitlab/test-pg-restore-filter.sh"], {
       cwd: root, encoding: "utf8",
@@ -34,10 +44,11 @@ describe("active GitLab mutable-state provenance", () => {
   }, 50_000);
 
   it("binds each destructive reset to confirmation and its distinct non-production URL", () => {
-    expect(database).toContain('CONFIRM_TEST_DB_RESET=true RESET_TARGET_DB_URL="$SUPABASE_TEST_DB_URL"');
-    expect(database).toContain("pnpm db:reset:ci -- --target=main");
-    expect(database).toContain('CONFIRM_TEST_DB_RESET=true RESET_TARGET_DB_URL="$SUPABASE_RAG_TEST_DB_URL"');
-    expect(database).toContain("pnpm db:reset:ci -- --target=rag");
+    expect(preparation).toContain('CONFIRM_TEST_DB_RESET=true RESET_TARGET_DB_URL="$database_url"');
+    expect(preparation).toContain('main) database_url=${SUPABASE_DB_URL:?}');
+    expect(preparation).toContain('rag) database_url=${SUPABASE_RAG_DB_URL:?}');
+    expect(database).toContain("ci/gitlab/prepare-test-db.sh main");
+    expect(database).toContain("ci/gitlab/prepare-test-db.sh rag");
   });
 
   it("holds one noninterruptible lock from nightly preparation through both activated suites", () => {
@@ -48,8 +59,8 @@ describe("active GitLab mutable-state provenance", () => {
     expect(nightly).not.toMatch(/^\s{2}needs:/m);
     expect(database).toContain('export SUPABASE_DB_URL="$SUPABASE_TEST_DB_URL"');
     expect(database).toContain('export SUPABASE_RAG_DB_URL="$SUPABASE_RAG_TEST_DB_URL"');
-    expect(database).toContain("vitest-report.json");
-    expect(database).toContain("rag-vitest-report.json");
+    expect(nightlyHelper).toContain("vitest-report.json");
+    expect(nightlyHelper).toContain("rag-vitest-report.json");
   });
 
   it("requires exact source and prepared/staging receipts before production release APIs", () => {

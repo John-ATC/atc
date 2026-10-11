@@ -131,8 +131,11 @@ URL a wildcard variable.
   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
   SUPABASE_SERVICE_ROLE_KEY, APP_BASE_URL, STRIPE_TEST_SECRET_KEY,
   STRIPE_WEBHOOK_SECRET.
-- nightly-tests: the same nine test-only keys as isolation-tests. These are
-  distinct scoped entries even when the reviewed values are identical.
+- nightly-tests: SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL,
+  NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  SUPABASE_SERVICE_ROLE_KEY, ANTHROPIC_API_KEY_TEST. These are distinct scoped
+  entries even when reviewed values match another environment. Nightly uses
+  local Stripe HMAC fixtures and requires no hosted APP_BASE_URL.
 - staging: PROD_DB_URL (read-only dump source), STAGING_DB_URL,
   TEST_E2E_OWNER_EMAIL, TEST_E2E_OWNER_PASSWORD, ANTHROPIC_API_KEY_TEST,
   SUPABASE_TEST_URL, SUPABASE_TEST_ANON_KEY, VERCEL_TOKEN, VERCEL_ORG_ID,
@@ -260,3 +263,32 @@ Use ci/gitlab/scan-secrets.sh for the complete current Git history scan.
 
 The supported commit-fingerprint mechanism is defined by Gitleaks v8.24.3:
 https://github.com/gitleaks/gitleaks/blob/v8.24.3/detect/detect.go
+
+Provider parity safety decisions
+--------------------------------
+Database isolation writes the provider-neutral CRITICAL_DB_OUTPUT receipt at
+ci-receipts/isolation-preflight.env. Both run_main_rls and run_rag_scope must be
+true before ledger checks or either reset. The source preflight retains its
+GITHUB_OUTPUT fallback for GitHub consumers. Failed or missing decisions stop
+the job; receipts are retained as GitLab artifacts, including failed runs.
+Nightly mode invokes the existing idempotent seed-tier2-test.ts after main
+migrations and before main suites. A seed failure remains a reported failure
+while independently prepared main and RAG suites still run, preserving results
+for tests that do not depend on the seed. Nightly uses the original local Stripe
+HMAC placeholders and does not require a hosted APP_BASE_URL or live Stripe key. Every stage is
+recorded in nightly-status.tsv; any failure or unassessed required stage makes
+the aggregate red and emits no success SHA. RLS/grants and focused checks keep
+their own outcomes and cannot suppress either independently ready full suite.
+Production drift likewise retains all three read-only check statuses even when
+an earlier check fails, then fails the aggregate. Both status files are retained
+as GitLab artifacts.
+
+The contracts canary compares response.body key paths and primitive types, as
+the original workflow did. Fresh response IDs, timestamps, and generated text
+do not indicate schema drift. Missing or newly recorded fixtures and changed
+response shapes fail and write contract-drift.txt. Malformed JSON also fails.
+
+Bot-authored code and workflow changes require both current-head audit markers.
+Author names confer no exemption; the existing documentation-only path rule
+remains. The roundtrip harness checks all three former bot names against large
+application diffs and workflow-only diffs without using live GitLab APIs.

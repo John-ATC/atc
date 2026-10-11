@@ -68,6 +68,7 @@ Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
   FileUtils.cp_r(File.join(root, "ci/gitlab"), File.join(fixture, "ci/gitlab"))
   FileUtils.mkdir_p(File.join(fixture, "scripts"))
   FileUtils.cp(File.join(root, "scripts/post-audit-comment.sh"), File.join(fixture, "scripts/post-audit-comment.sh"), preserve: true)
+  %w[check-critical-rag-db.ts seed-tier2-test.ts record-contracts.ts].each { |name| FileUtils.cp(File.join(root, "scripts", name), File.join(fixture, "scripts", name)) }
   FileUtils.mkdir_p(File.join(fixture, ".github"))
   FileUtils.cp_r(File.join(root, ".github/workflows"), File.join(fixture, ".github/workflows"))
   FileUtils.cp(File.join(root, ".gitlab-ci.yml"), File.join(fixture, ".gitlab-ci.yml"))

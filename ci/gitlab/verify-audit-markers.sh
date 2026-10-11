@@ -9,18 +9,14 @@ mr_url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQ
 mr_json=$(curl --fail --silent --show-error \
   --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "$mr_url")
 
-author=$(printf '%s' "$mr_json" | node -e '
+printf '%s' "$mr_json" | node -e '
   let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
     const v=JSON.parse(s);
     if(v.sha !== process.env.CI_COMMIT_SHA || v.diff_refs?.base_sha !== process.env.CI_MERGE_REQUEST_DIFF_BASE_SHA) {
       console.error("ERROR: MR revision changed; run a pipeline for its current head/base."); process.exit(1);
     }
-    process.stdout.write(v.author?.username ?? "");
   });
-')
-case "$author" in
-  dependabot|renovate-bot|gitlab-bot) exit 0 ;;
-esac
+'
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

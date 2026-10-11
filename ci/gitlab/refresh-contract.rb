@@ -5,7 +5,7 @@ require "yaml"
 require "digest"
 abort "Use --accept-reviewed-contract only after reviewing every changed contract row." unless ARGV == ["--accept-reviewed-contract"]
 root = File.expand_path("../..", __dir__)
-helpers = (Dir.glob(File.join(__dir__, "*.sh")) + Dir.glob(File.join(__dir__, "*.mjs")) + [File.join(root, "scripts/post-audit-comment.sh"), File.join(root, "ci/gitlab/semgrep.yml"), File.join(root, "ci/gitlab/gitleaks.toml"), File.join(root, "ci/gitlab/gitleaks-history.ignore"), File.join(root, "ci/gitlab/gitleaks-history-exceptions.json"), File.join(root, "renovate.json"), File.join(root, ".gitleaks.toml")]).sort
+helpers = (Dir.glob(File.join(__dir__, "*.sh")) + Dir.glob(File.join(__dir__, "*.mjs")) + [File.join(root, "scripts/post-audit-comment.sh"), File.join(root, "scripts/check-critical-rag-db.ts"), File.join(root, "scripts/seed-tier2-test.ts"), File.join(root, "scripts/record-contracts.ts"), File.join(root, "ci/gitlab/semgrep.yml"), File.join(root, "ci/gitlab/gitleaks.toml"), File.join(root, "ci/gitlab/gitleaks-history.ignore"), File.join(root, "ci/gitlab/gitleaks-history-exceptions.json"), File.join(root, "renovate.json"), File.join(root, ".gitleaks.toml")]).sort
 contract = {
   "rationale" => "Finite reviewed GitLab contract. Rule expressions, order, inheritance, commands, helper bytes, image, cache, variables, environments, stages and needs are closed. Every change requires independent review; candidate input never regenerates this contract.",
   "migration_map" => JSON.parse(File.read(File.join(__dir__, "migration-map.json"))),

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+target=${1:?usage: prepare-test-db.sh main|rag}
+case "$target" in
+  main) database_url=${SUPABASE_DB_URL:?} ;;
+  rag) database_url=${SUPABASE_RAG_DB_URL:?} ;;
+  *) echo "ERROR: unknown test database target." >&2; exit 1 ;;
+esac
+pnpm tsx scripts/check-migration-ledger.ts "--target=$target"
+CONFIRM_TEST_DB_RESET=true RESET_TARGET_DB_URL="$database_url" pnpm db:reset:ci -- "--target=$target"
+cd "apps/$target"
+pnpm dlx "supabase@${ATC_SUPABASE_CLI_VERSION:?}" db push --include-all --db-url "$database_url"

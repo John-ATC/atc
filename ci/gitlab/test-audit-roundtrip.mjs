@@ -73,9 +73,29 @@ process.stdout.write(JSON.stringify(value));
     writeFileSync(path.join(temp, "notes.json"), JSON.stringify(bad));
     run("bash", ["ci/gitlab/verify-audit-markers.sh"], false);
   }
+  for (const username of ["gitlab-bot", "renovate-bot", "dependabot"]) {
+    writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...mr, author: { username } }));
+    writeFileSync(path.join(temp, "notes.json"), "[]");
+    run("bash", ["ci/gitlab/verify-audit-markers.sh"], false);
+    writeFileSync(path.join(temp, "notes.json"), goodNotes);
+    run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  }
   writeFileSync(path.join(temp, "notes.json"), goodNotes);
   writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...mr, sha: base }));
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")], false);
   run("bash", ["ci/gitlab/verify-audit-markers.sh"], false);
-  console.log("OK: actual GitLab producer/gate agree across 8,000 paths and page 2; stale, split, missing and moved-head markers fail.");
+  writeFileSync(path.join(repo, ".gitlab-ci.yml"), "# Workflow-only audit fixture\n");
+  run("git", ["add", ".gitlab-ci.yml"]); run("git", ["commit", "-qm", "Workflow-only audited change"]);
+  const workflowHead = run("git", ["rev-parse", "HEAD"]);
+  env = { ...env, CI_COMMIT_SHA: workflowHead, CI_MERGE_REQUEST_DIFF_BASE_SHA: head };
+  const workflowMR = { ...mr, sha: workflowHead, diff_refs: { base_sha: head, head_sha: workflowHead } };
+  writeFileSync(path.join(temp, "notes.json"), "[]");
+  for (const username of ["gitlab-bot", "renovate-bot", "dependabot"]) {
+    writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...workflowMR, author: { username } }));
+    run("bash", ["ci/gitlab/verify-audit-markers.sh"], false);
+  }
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  console.log("OK: actual GitLab producer/gate agree across 8,000 paths and page 2; stale, split, missing, moved-head and bot-author bypass controls fail.");
 } finally { rmSync(temp, { recursive: true, force: true }); }
