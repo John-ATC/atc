@@ -59,6 +59,10 @@ variables:
 guards_build:
   extends: .code_rules
   stage: verify
+  tags:
+    - atc
+    - owned-build-4g
+    - linux
   variables:
     PLATFORM_PRIMARY_DOMAIN: "ci.example.com"
     PLATFORM_DOMAIN_REGEX: '^([a-z0-9-]+)\.ci\.example\.com$'
@@ -118,7 +122,7 @@ guards_build:
     - pnpm check:help-screenshots
     - pnpm test:error-injection
     - pnpm test:rag
-    - pnpm -r build
+    - ci/gitlab/run-workspace.sh build
     - pnpm scan:bundle-secrets
 
 typecheck:

@@ -21,7 +21,7 @@ printf '%s' "$mr_json" | node -e '
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-git diff --name-only -z "$CI_MERGE_REQUEST_DIFF_BASE_SHA...$CI_COMMIT_SHA" >"$tmp/paths"
+git diff --no-renames --name-only -z "$CI_MERGE_REQUEST_DIFF_BASE_SHA...$CI_COMMIT_SHA" >"$tmp/paths"
 non_doc=$(node -e '
   const fs=require("node:fs");
   const paths=fs.readFileSync(process.argv[1],"utf8").split("\0").filter(Boolean);

@@ -30,13 +30,22 @@ The pipeline is intentionally split by cost and blast radius:
 
 OWNED RUNNER CONTRACT
 
-Every job is tagged atc, owned, and linux. Register the owned 4-CPU/6-GB Linux
-runner with a single-job limit and a 3-CPU/3-GB unprivileged build allocation.
+Default jobs are tagged atc, owned, and linux and retain a 3-CPU/3-GiB
+unprivileged allocation. Only guards_build uses atc, owned-build-4g, and linux,
+requiring a separate 3-CPU/4-GiB profile. That profile must not carry the generic
+owned tag, which would let it accept the other jobs. Keep global concurrency 1
+across both profiles on the owned 4-CPU/6-GiB Linux VM.
 The job image is a pinned multi-architecture Node 24 Bookworm digest.
-Typecheck runs through ci/gitlab/run-workspace.sh with one workspace at a time
-and a 2048-MiB Node old-space ceiling. It retains the full recursive workspace
-selection and propagates failures. The ceiling applies only to this command,
-leaving the 3-GB runner allocation and other gates unchanged.
+Typecheck and build run through ci/gitlab/run-workspace.sh with one workspace
+at a time and a command-scoped 2048-MiB Node old-space ceiling. Both retain the
+complete recursive selection and propagate failures; build retains the original
+engine, integrated TypeScript validation, and static generation for both apps.
+With repaired Next 16.3.8, an isolated 4-GiB build completed with zero OOM kills;
+the same original-engine command failed at 3 GiB. Peak usage reached the 4-GiB
+ceiling while reclaiming file cache, so headroom is limited. This is the smallest
+tested passing cap, not an exact minimum or a repeatability guarantee. Validate
+the registered profile before activation. Local staging/Vercel builds require
+separate capacity verification.
 ci/gitlab/install-tools.sh installs the exact reviewed packages and checksum-
 verified binaries needed by each job, then executes them to validate availability.
 This includes Ruby, Docker CLI 28.5.1, gitleaks 8.24.3, jq, PostgreSQL client
@@ -310,8 +319,10 @@ response shapes fail and write contract-drift.txt. Malformed JSON also fails.
 
 Bot-authored code and workflow changes require both current-head audit markers.
 Author names confer no exemption; the existing documentation-only path rule
-remains. The roundtrip harness checks all three former bot names against large
-application diffs and workflow-only diffs without using live GitLab APIs.
+remains. Path classification disables rename detection so moving application
+source into docs still requires audits for the deleted source path. The roundtrip
+harness checks this rename, genuine docs-only changes, and all three former bot
+names against large application diffs and workflow-only diffs without live APIs.
 
 Git metadata environment boundary
 ---------------------------------

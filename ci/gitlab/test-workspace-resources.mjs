@@ -15,7 +15,7 @@ fs.writeFileSync(process.env.RECEIPT, JSON.stringify({ args: process.argv.slice(
 process.exit(Number(process.env.CHILD_STATUS || 0));
 `, { mode: 0o755 });
   const env = { ...process.env, PATH: `${temp}:${process.env.PATH}`, RECEIPT: receipt, NODE_OPTIONS: "--max-old-space-size=8192" };
-  for (const command of ["typecheck"]) {
+  for (const command of ["typecheck", "build"]) {
     const result = spawnSync("bash", ["ci/gitlab/run-workspace.sh", command], { cwd: root, env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(readFileSync(receipt)), {
@@ -24,12 +24,16 @@ process.exit(Number(process.env.CHILD_STATUS || 0));
     });
     const failed = spawnSync("bash", ["ci/gitlab/run-workspace.sh", command], { cwd: root, env: { ...env, CHILD_STATUS: "42" } });
     assert.equal(failed.status, 42, "A failing workspace must fail the job.");
+    rmSync(receipt, { force: true });
+    const overridden = spawnSync("bash", ["ci/gitlab/run-workspace.sh", command], { cwd: root, env: { ...env, GIT_REPLACE_REF_BASE: "" } });
+    assert.equal(overridden.status, 1, "Git metadata overrides must fail before workspace execution.");
+    assert.throws(() => readFileSync(receipt), /ENOENT/);
   }
-  for (const args of [[], ["build"], ["lint"], ["typecheck", "--filter=@atc/rag"]]) {
+  for (const args of [[], ["lint"], ["--filter=@atc/rag"], ["typecheck", "--filter=@atc/rag"], ["build", "--filter=@atc/rag"], ["build", "--webpack"]]) {
     rmSync(receipt, { force: true });
     const result = spawnSync("bash", ["ci/gitlab/run-workspace.sh", ...args], { cwd: root, env });
     assert.equal(result.status, 2);
     assert.throws(() => readFileSync(receipt), /ENOENT/);
   }
-  console.log("OK: full workspace typecheck is serialized, heap-bounded and fails closed.");
+  console.log("OK: full workspace typecheck and build are serialized, heap-bounded and fail closed.");
 } finally { rmSync(temp, { recursive: true, force: true }); }

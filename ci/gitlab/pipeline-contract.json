@@ -317,6 +317,11 @@
     "guards_build": {
       "extends": ".code_rules",
       "stage": "verify",
+      "tags": [
+        "atc",
+        "owned-build-4g",
+        "linux"
+      ],
       "variables": {
         "PLATFORM_PRIMARY_DOMAIN": "ci.example.com",
         "PLATFORM_DOMAIN_REGEX": "^([a-z0-9-]+)\\.ci\\.example\\.com$",
@@ -377,7 +382,7 @@
         "pnpm check:help-screenshots",
         "pnpm test:error-injection",
         "pnpm test:rag",
-        "pnpm -r build",
+        "ci/gitlab/run-workspace.sh build",
         "pnpm scan:bundle-secrets"
       ]
     },
@@ -1117,7 +1122,7 @@
       "path": "ci/gitlab/require-vars.sh"
     },
     {
-      "sha256": "c9be3504409119427710e4cdbc7213b2ce5f2dc3b64c66de42f4081839745b8f",
+      "sha256": "4b2b5485cf581c40d8e8d2dbe7d9cb3d960fd0d17b1fad1bb66c1f7b1030ea70",
       "path": "ci/gitlab/run-workspace.sh"
     },
     {
@@ -1129,7 +1134,7 @@
       "path": "ci/gitlab/semgrep.yml"
     },
     {
-      "sha256": "791067fbce210056f32adbdffb8e168a8cad9ad6ee8d8b74461150a8ea4e25fb",
+      "sha256": "a6ee43d2d5d6c5ddc2c97e329884b55908c4c96623b7f8b5d70fce279479ec9a",
       "path": "ci/gitlab/test-audit-roundtrip.mjs"
     },
     {
@@ -1173,11 +1178,11 @@
       "path": "ci/gitlab/test-test-drift.mjs"
     },
     {
-      "sha256": "4db18a0d5c35f1e9719aed67a205729f74468fecab6b281e46d67425b6a09c84",
+      "sha256": "592308496ac77990b4a65b1f19ea7a52275eeaf3aa6d00cc270de8dd652f3dae",
       "path": "ci/gitlab/test-workspace-resources.mjs"
     },
     {
-      "sha256": "598692f24aaf5d7435858ac6ad95ecd8942552a45ccc9ec3b60dbc96894812c1",
+      "sha256": "cc7add32432f21821e8aa8b0d1a053352247b9555c3d2a835ae5e591d1b28121",
       "path": "ci/gitlab/verify-audit-markers.sh"
     },
     {
