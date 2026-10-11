@@ -4,6 +4,24 @@ Newest entries on top.
 
 ---
 
+## D-387 — 2026-10-11 — Use private GitLab hosting and owned CI capacity
+
+**Decision.** GitLab is the private migration destination, with verification on a separate owned Linux runner and one concurrent job. Cutover remains gated by local verification, independent acceptance and actual hosted checks; missing deployment credentials or test databases block activation. Hosted issues and merge requests also retain private canonical SQLite, original-response and portable-export archives outside disposable worktrees.
+
+**Why.**
+- GitHub account restrictions interrupted access to code hosting and issue state. Local records preserve recoverable evidence while explicitly disclosing unavailable source text and unknown current status.
+- Owned capacity bounds resource use and keeps repository verification separate from general application computing. Explicit job selectors, protected environments and scoped credentials preserve release boundaries.
+- Provider-specific workflow behavior must be translated and verified at its producer and consumer; a passing configuration parser does not establish CI/CD parity.
+
+**Rejected.**
+- *Treat another shared CI service as unrestricted computing capacity.* A provider change does not resolve workload policy or resource ownership.
+- *Assume historical issue closure is current acceptance.* Recovered history does not establish the suspended host's current state.
+- *Waive secret scanning for historical paths or generated files.* Only individually verified historic fingerprints are retained; new credentials must still fail the real scanner.
+
+**Related artifacts.** `.gitlab-ci.yml`, `ci/gitlab/migration-map.json`, `ci/gitlab/pipeline-contract.json`, `ci/gitlab/gitleaks-history-exceptions.json`, `ci/gitlab/README.txt`, `docs/runbooks/pr-workflow.md`; private canonical archives at `~/.codex/issue-backups/`.
+
+---
+
 ## D-386 — 2026-09-07 — Order Resend status events atomically
 
 **Decision.** Signed Resend delivery-status events are serialized through a tenant-scoped, row-locking `SECURITY INVOKER` database function. The function persists the last accepted provider `created_at` and Svix event ID, and a transition applies only when it does not regress the fixed status precedence `complained > hard_bounced > delivered > soft_bounced` or the provider timestamp; equal timestamps require higher precedence. Hard-bounce and complaint suppressions are inserted idempotently in the same transaction even when the status transition is stale. Soft-retry eligibility is returned by that transaction only for an original send whose soft-bounce state is current, including exact redelivery recovery, and the route uses a deterministic Inngest event ID.
