@@ -121,11 +121,12 @@ try {
     POSTGRES_DB: "postgres", PGDATABASE: "postgres", PGPORT: "5432", POSTGRES_PORT: "5432" },
   ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "log_min_messages=fatal"],
   ["--publish", "15432:5432", "--mount", `type=volume,source=${run},target=/var/lib/postgresql/data`]);
-  await ready("managed-postgres", () => { docker(["exec", pg, "pg_isready", "-U", "postgres"]); return true; });
-  // These are the official self-hosted managed role password assignments, not application grants.
+  // The image's temporary initialization server accepts sockets before its final TCP server starts.
+  await ready("managed-postgres", () => { docker(["exec", pg, "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]); return true; });
+  // Assign passwords only to roles supplied by the pinned image. ATC does not use the external database-webhook component.
   const sql = (database, statement) => docker(["exec", "--interactive", pg, "psql", "--no-psqlrc", "-U", "supabase_admin", "-d", database,
     "--set", "ON_ERROR_STOP=1"], { input: statement });
-  sql("postgres", ["authenticator", "pgbouncer", "supabase_auth_admin", "supabase_functions_admin", "supabase_storage_admin"]
+  sql("postgres", ["authenticator", "pgbouncer", "supabase_auth_admin", "supabase_storage_admin"]
     .map(role => `ALTER USER ${role} WITH PASSWORD '${generated.password}';`).join("\n"));
   stage = "real-auth-schema";
   const auth = service("auth", images.auth, 128, {
