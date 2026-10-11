@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 target=${1:?usage: prepare-test-db.sh main|rag}
 case "$target" in
   main) database_url=${SUPABASE_DB_URL:?} ;;

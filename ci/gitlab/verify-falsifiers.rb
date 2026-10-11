@@ -52,6 +52,10 @@ source.each do |name, job|
     end
   end
 end
+source.each do |name, job|
+  next unless job.is_a?(Hash) && job["before_script"]
+  mutations["#{name} metadata guard removed"] = ->(ci) { ci[name]["before_script"].shift }
+end
 rejected = 0
 Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
   mutations.each do |name, mutate|

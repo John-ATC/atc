@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 # The runner supplies isolation; tools must exist inside this pinned job image.
 job=${1:?usage: install-tools.sh JOB_NAME}

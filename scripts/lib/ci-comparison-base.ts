@@ -9,6 +9,7 @@ export function requireGitLabComparison(ok: boolean, reason: string): void {
 export function comparisonBase(variable: string, root: string): string {
   const base = process.env[variable] ?? "origin/dev";
   if (process.env.GITLAB_CI !== "true") return base;
+  execFileSync("bash", [`${root}/ci/gitlab/assert-git-metadata.sh`], { stdio: "pipe" });
 
   requireGitLabComparison(
     process.env.CI_PIPELINE_SOURCE !== "merge_request_event" ||

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 # GitLab's before_script must source this file so every later child inherits it.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

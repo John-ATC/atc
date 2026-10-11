@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 mode=post
 if [[ ${1:-} == --check ]]; then mode=check; shift; fi

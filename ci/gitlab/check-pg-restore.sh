@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 if [[ $# -ne 2 ]] || [[ ! "$1" =~ ^[0-9]+$ ]] || [[ ! -f "$2" ]]; then
   echo "usage: check-pg-restore.sh EXIT_CODE STDERR_FILE" >&2

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 ci/gitlab/require-vars.sh \
   CI_API_V4_URL CI_PROJECT_ID CI_MERGE_REQUEST_IID \

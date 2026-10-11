@@ -9,7 +9,7 @@ const root = path.resolve(import.meta.dirname, "../..");
 const temp = mkdtempSync(path.join(tmpdir(), "atc-test-drift-"));
 mkdirSync(path.join(temp, "ci/gitlab"), { recursive: true });
 mkdirSync(path.join(temp, "bin"));
-for (const file of ["test-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(temp, "ci/gitlab", file));
+for (const file of ["assert-git-metadata.sh", "test-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(temp, "ci/gitlab", file));
 const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CI_|SUPABASE_|PROD_DB_URL|RLS_|GRANTS_)/.test(key)));
 const run = (cmd, args) => {
   const result = spawnSync(cmd, args, { cwd: temp, env: clean, encoding: "utf8" });

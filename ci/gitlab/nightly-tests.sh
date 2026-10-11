@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 ci/gitlab/require-vars.sh CI_COMMIT_SHA ATC_SUPABASE_CLI_VERSION
 if [[ ! "$ATC_SUPABASE_CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "ERROR: ATC_SUPABASE_CLI_VERSION must be an exact version." >&2
@@ -77,7 +78,7 @@ fi
 # RAG readiness depends on its own preflight and preparation, even after main fails.
 if "$rag_ready"; then
   run_stage rag_isolation pnpm -C apps/rag exec vitest run test/integration/retrieval-scope-isolation.test.ts || :
-  run_stage rag_suite pnpm --dir apps/rag run test -- --reporter=default --reporter=json --outputFile=rag-vitest-report.json --no-file-parallelism || :
+  run_stage rag_suite pnpm --dir apps/rag run test --reporter=default --reporter=json --outputFile=rag-vitest-report.json --no-file-parallelism || :
 else
   skip_stage rag_isolation preparation-failed
   skip_stage rag_suite preparation-failed

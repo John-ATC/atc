@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 attempts=${DOCKER_READY_ATTEMPTS:-60}
 delay=${DOCKER_READY_DELAY_SECONDS:-1}
 if [[ ! "$attempts" =~ ^[1-9][0-9]*$ ]] || [[ ! "$delay" =~ ^[0-9]+$ ]]; then

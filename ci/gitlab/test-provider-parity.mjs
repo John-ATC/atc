@@ -13,11 +13,11 @@ const repo = path.join(temp, "repo");
 const bin = path.join(temp, "bin");
 for (const dir of ["ci/gitlab", "scripts", "apps/main", "apps/rag"]) mkdirSync(path.join(repo, dir), { recursive: true });
 mkdirSync(bin);
-for (const file of ["database-isolation.sh", "nightly-tests.sh", "prepare-test-db.sh", "prod-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
+for (const file of ["assert-git-metadata.sh", "database-isolation.sh", "nightly-tests.sh", "prepare-test-db.sh", "prod-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
 cpSync(path.join(root, "scripts/check-critical-rag-db.ts"), path.join(repo, "scripts/check-critical-rag-db.ts"));
 writeFileSync(path.join(repo, "package.json"), '{"type":"module"}\n');
 const env = {
-  PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+  PATH: `${bin}:${process.env.PATH}`, HOME: path.join(temp, "home"),
   REAL_TSX_LOADER: tsx, TRACE_FILE: path.join(temp, "trace.jsonl"),
   ATC_SUPABASE_CLI_VERSION: "2.50.5", CI_PIPELINE_SOURCE: "schedule",
   SUPABASE_TEST_DB_URL: "postgresql://test.invalid/main", SUPABASE_RAG_TEST_DB_URL: "postgresql://test.invalid/rag",

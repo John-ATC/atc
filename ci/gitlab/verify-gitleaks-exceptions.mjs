@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
+execFileSync("bash", [path.join(here, "assert-git-metadata.sh")], { stdio: "inherit" });
 const manifest = JSON.parse(readFileSync(path.join(here, "gitleaks-history-exceptions.json"), "utf8"));
 const ignored = readFileSync(path.join(here, "gitleaks-history.ignore"), "utf8")
   .split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith("#"));

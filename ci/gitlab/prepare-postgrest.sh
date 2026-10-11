@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 ci/gitlab/require-vars.sh POSTGREST_SHA256
 if [[ ! "$POSTGREST_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
   echo 'ERROR: reviewed PostgREST archive checksum is required.' >&2

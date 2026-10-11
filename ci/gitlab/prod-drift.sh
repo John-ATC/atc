@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 ci/gitlab/require-vars.sh SUPABASE_PROD_DB_URL SUPABASE_RAG_PROD_DB_URL
 export SUPABASE_DB_URL="$SUPABASE_PROD_DB_URL"
 export SUPABASE_RAG_DB_URL="$SUPABASE_RAG_PROD_DB_URL"

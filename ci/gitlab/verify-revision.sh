@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 expected=${1:-${CI_COMMIT_SHA:-}}
 actual=$(git rev-parse HEAD)

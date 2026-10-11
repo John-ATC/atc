@@ -25,6 +25,7 @@ default:
     - linux
   interruptible: true
   before_script:
+    - ci/gitlab/assert-git-metadata.sh
     - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
     - . ci/gitlab/comparison-base.sh
     - ci/gitlab/bootstrap.sh
@@ -138,6 +139,7 @@ unit_tests:
   stage: verify
   script:
     - node ci/gitlab/test-comparison-base.mjs --consumers
+    - node ci/gitlab/test-nightly-arguments.mjs
     - pnpm vitest run tests/unit/scripts/check-critical-rag-db.test.ts tests/unit/workflows/deploy-test-db-provenance.test.ts tests/unit/workflows/gitlab-ci-provenance.test.ts
     - pnpm test
   artifacts:
@@ -150,6 +152,7 @@ secret_scan:
   extends: .code_rules
   stage: verify
   before_script:
+    - ci/gitlab/assert-git-metadata.sh
     - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   script:
     - command -v gitleaks
@@ -193,6 +196,7 @@ contract_tests:
 audit_marker_gate:
   stage: verify
   before_script:
+    - ci/gitlab/assert-git-metadata.sh
     - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -204,6 +208,7 @@ gitlab_migration_validation:
   extends: .code_rules
   stage: verify
   before_script:
+    - ci/gitlab/assert-git-metadata.sh
     - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   script:
     - ruby ci/gitlab/verify.rb
@@ -211,6 +216,7 @@ gitlab_migration_validation:
     - ci/gitlab/test-pg-restore-filter.sh
     - ci/gitlab/test-docker-api-ready.sh
     - node ci/gitlab/test-audit-roundtrip.mjs
+    - node ci/gitlab/test-git-metadata.mjs
     - node ci/gitlab/test-comparison-base.mjs
     - node ci/gitlab/test-test-drift.mjs
 
@@ -519,6 +525,7 @@ create_release_branch:
   environment:
     name: release-automation
   before_script:
+    - ci/gitlab/assert-git-metadata.sh
     - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "create-release"'
@@ -543,6 +550,7 @@ dependency_updates:
 dependency_controls_gap:
   stage: blocked-controls
   before_script:
+    - ci/gitlab/assert-git-metadata.sh
     - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "dependency-controls-gap"'
@@ -553,6 +561,7 @@ dependency_controls_gap:
 dependency_ignore_signal_blocked:
   stage: blocked-controls
   before_script:
+    - ci/gitlab/assert-git-metadata.sh
     - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "dependency-ignore-adapter"'

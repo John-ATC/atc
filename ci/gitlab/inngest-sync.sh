@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 ci/gitlab/require-vars.sh INNGEST_API_KEY INNGEST_SERVE_URL
 curl --fail --silent --show-error --request POST \

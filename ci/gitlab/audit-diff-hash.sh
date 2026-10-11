@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 base=${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}
 head=${CI_COMMIT_SHA:-}

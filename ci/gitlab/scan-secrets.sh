@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 test "$(gitleaks version)" = 8.24.3

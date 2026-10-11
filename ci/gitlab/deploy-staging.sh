@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 ci/gitlab/require-vars.sh \
   CI_COMMIT_SHA PROD_DB_URL STAGING_DB_URL TEST_E2E_OWNER_EMAIL \

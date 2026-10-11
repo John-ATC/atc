@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 mode=${1:-focused}
 case "$mode" in
   nightly) exec ci/gitlab/nightly-tests.sh ;;

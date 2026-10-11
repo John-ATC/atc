@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 ci/gitlab/require-vars.sh CI_JOB_ID CI_COMMIT_SHA ATC_PGVECTOR_IMAGE POSTGREST_SHA256
 if [[ "$ATC_PGVECTOR_IMAGE" != *@sha256:* ]]; then

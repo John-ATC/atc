@@ -312,3 +312,15 @@ Bot-authored code and workflow changes require both current-head audit markers.
 Author names confer no exemption; the existing documentation-only path rule
 remains. The roundtrip harness checks all three former bot names against large
 application diffs and workflow-only diffs without using live GitLab APIs.
+
+Git metadata environment boundary
+---------------------------------
+Every effective before_script rejects inherited Git repository, index, object,
+replacement, shallow and configuration overrides before setup. Direct production
+helpers repeat the same check; the four GitLab comparison CLIs check before Git
+reads. Empty values are rejected, and diagnostics contain names only. No global
+Git configuration or trust is changed. CI transport settings such as GIT_DEPTH
+remain permitted. Run node ci/gitlab/test-git-metadata.mjs for the real replacement
+tree/missing-audits falsifier and per-entrypoint checks. Nightly RAG options must
+reach Vitest without an extra pnpm separator; node ci/gitlab/test-nightly-arguments.mjs
+checks the installed pnpm/Vitest transport and the regressed argument shape.

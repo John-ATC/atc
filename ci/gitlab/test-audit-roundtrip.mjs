@@ -11,7 +11,7 @@ const repo = path.join(temp, "repo");
 const bin = path.join(temp, "bin");
 mkdirSync(repo); mkdirSync(bin); mkdirSync(path.join(repo, "ci/gitlab"), { recursive: true });
 mkdirSync(path.join(repo, "scripts"));
-for (const file of ["post-audit-comment.sh", "require-vars.sh", "audit-diff-hash.sh", "verify-audit-markers.sh", "check-audit-notes.mjs"]) {
+for (const file of ["assert-git-metadata.sh", "post-audit-comment.sh", "require-vars.sh", "audit-diff-hash.sh", "verify-audit-markers.sh", "check-audit-notes.mjs"]) {
   cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
 }
 cpSync(path.join(root, "scripts/post-audit-comment.sh"), path.join(repo, "scripts/post-audit-comment.sh"));

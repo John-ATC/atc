@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 ci/gitlab/require-vars.sh \
   CI_COMMIT_SHA ATC_VERCEL_CLI_VERSION VERCEL_TOKEN VERCEL_ORG_ID \

@@ -55,7 +55,7 @@ try {
   run("git", ["add", "."]); run("git", ["commit", "-qm", "Branch independently owns version"]);
   run("git", ["show-ref", "--verify", "refs/remotes/origin/dev"], {}, false);
   mkdirSync(path.join(repo, "ci/gitlab"), { recursive: true });
-  for (const file of ["comparison-base.sh", "require-vars.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
+  for (const file of ["assert-git-metadata.sh", "comparison-base.sh", "require-vars.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
   for (const file of ["install-tools.sh", "bootstrap.sh"]) {
     writeFileSync(path.join(repo, "ci/gitlab", file), "#!/usr/bin/env bash\nset -euo pipefail\n", { mode: 0o755 });
   }
