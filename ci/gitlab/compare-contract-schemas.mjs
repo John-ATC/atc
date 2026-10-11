@@ -21,9 +21,13 @@ for (const file of [...files].sort()) {
   const [before, after] = paths.map(filePath => {
     let fixture;
     try { fixture = JSON.parse(readFileSync(filePath, "utf8")); }
-    catch { throw new Error(`Invalid fixture JSON: ${file}`); }
+    catch {
+      differences.push(`${file}: invalid fixture JSON in ${filePath === paths[0] ? "baseline" : "new recording"}`);
+      return null;
+    }
     return new Set(keys(fixture.response?.body));
   });
+  if (!before || !after) continue;
   const removed = [...before].filter(key => !after.has(key)).sort();
   const added = [...after].filter(key => !before.has(key)).sort();
   if (removed.length || added.length) {
