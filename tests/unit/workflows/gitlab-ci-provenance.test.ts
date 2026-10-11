@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -16,6 +17,22 @@ function job(name: string): string {
 }
 
 describe("active GitLab mutable-state provenance", () => {
+  it("rejects killed restore processes even after a tolerated diagnostic", () => {
+    const result = spawnSync("bash", ["ci/gitlab/test-pg-restore-filter.sh"], {
+      cwd: root, encoding: "utf8",
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
+  it("posts and consumes exact-head audits across large diffs and all notes pages", () => {
+    const result = spawnSync(process.execPath, ["ci/gitlab/test-audit-roundtrip.mjs"], {
+      cwd: root, encoding: "utf8", timeout: 45_000,
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  }, 50_000);
+
   it("binds each destructive reset to confirmation and its distinct non-production URL", () => {
     expect(database).toContain('CONFIRM_TEST_DB_RESET=true RESET_TARGET_DB_URL="$SUPABASE_TEST_DB_URL"');
     expect(database).toContain("pnpm db:reset:ci -- --target=main");

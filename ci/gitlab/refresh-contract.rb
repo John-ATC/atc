@@ -1,0 +1,16 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+require "json"
+require "yaml"
+require "digest"
+abort "Use --accept-reviewed-contract only after reviewing every changed contract row." unless ARGV == ["--accept-reviewed-contract"]
+root = File.expand_path("../..", __dir__)
+helpers = (Dir.glob(File.join(__dir__, "*.sh")) + Dir.glob(File.join(__dir__, "*.mjs")) + [File.join(root, "scripts/post-audit-comment.sh"), File.join(root, "ci/gitlab/semgrep.yml"), File.join(root, "ci/gitlab/gitleaks.toml"), File.join(root, "renovate.json"), File.join(root, ".gitleaks.toml")]).sort
+contract = {
+  "rationale" => "Finite reviewed GitLab contract. Rule expressions, order, inheritance, commands, helper bytes, image, cache, variables, environments, stages and needs are closed. Every change requires independent review; candidate input never regenerates this contract.",
+  "migration_map" => JSON.parse(File.read(File.join(__dir__, "migration-map.json"))),
+  "pipeline" => YAML.safe_load(File.read(File.join(root, ".gitlab-ci.yml")), aliases: true),
+  "helpers" => helpers.to_h { |path| [path.delete_prefix(root + "/"), Digest::SHA256.file(path).hexdigest] }
+}
+File.write(File.join(__dir__, "pipeline-contract.json"), JSON.pretty_generate(contract) + "\n")
+puts "Updated reviewed pipeline and #{helpers.length} helper SHA-256 records; independently review the complete diff."

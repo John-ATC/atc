@@ -1,23 +1,88 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 require "tmpdir"
+require "fileutils"
 require "yaml"
+require "json"
 root = File.expand_path("../..", __dir__)
 source = YAML.safe_load(File.read(File.join(root, ".gitlab-ci.yml")), aliases: true)
+verifier = File.join(root, "ci/gitlab/verify.rb")
+abort "ERROR: positive production contract failed" unless system("ruby", verifier)
 mutations = {
-  "unit echo" => ->(ci) { ci["unit_tests"]["script"] = ["echo ok"] },
-  "unit disabled" => ->(ci) { ci["unit_tests"]["rules"] = [{ "when" => "never" }] },
-  "unit allowed failure" => ->(ci) { ci["unit_tests"]["allow_failure"] = true },
-  "production wrong stage" => ->(ci) { ci["deploy_production"]["stage"] = "verify" },
-  "production branch rule removed" => ->(ci) { ci["deploy_production"]["rules"] = [{ "when" => "manual" }] },
-  "nightly split lock" => ->(ci) { ci["nightly_full_test"]["needs"] = [{ "job" => "database_isolation" }]; ci["nightly_full_test"]["script"] = ["pnpm test"] }
+  "unit disabled first match" => ->(ci) { ci["unit_tests"]["rules"] = [{ "when" => "never" }] + ci[".code_rules"]["rules"] },
+  "unit manual" => ->(ci) { ci["unit_tests"]["rules"] = [{ "when" => "manual" }] },
+  "inherited allowed failure" => ->(ci) { ci[".code_rules"]["allow_failure"] = true },
+  "rule allowed failure" => ->(ci) { ci[".code_rules"]["rules"][0]["allow_failure"] = true },
+  "object allowed failure" => ->(ci) { ci["unit_tests"]["allow_failure"] = { "exit_codes" => [1, 137] } },
+  "default early exit" => ->(ci) { ci["default"]["before_script"].unshift("exit 0") },
+  "inherited before override" => ->(ci) { ci[".code_rules"]["before_script"] = ["exit 0"] },
+  "mutable image" => ->(ci) { ci["default"]["image"] = "node:latest" },
+  "foreign runner" => ->(ci) { ci["default"]["tags"] = ["shared"] },
+  "artifact cache poisoning" => ->(ci) { ci["default"]["cache"]["paths"] << "ci-receipts/" },
+  "cache cross branch" => ->(ci) { ci["default"]["cache"]["key"] = "shared" },
+  "nightly lock removed" => ->(ci) { ci["nightly_full_test"].delete("resource_group") },
+  "nightly split consumption" => ->(ci) { ci["nightly_full_test"]["needs"] = ["database_isolation"] },
+  "nightly interruptible" => ->(ci) { ci["nightly_full_test"]["interruptible"] = true },
+  "wrong secret scope" => ->(ci) { ci["nightly_full_test"]["environment"]["name"] = "production" },
+  "stage inversion" => ->(ci) { ci["deploy_production"]["stage"] = "verify" },
+  "automatic first production match" => ->(ci) { ci["deploy_production"]["rules"].unshift({ "when" => "on_success" }) },
+  "production unknown var" => ->(ci) { ci["deploy_production"]["rules"].unshift({ "if" => '$UNREVIEWED == "yes"' }) },
+  "production new literal" => ->(ci) { ci["deploy_production"]["rules"].unshift({ "if" => '$CI_COMMIT_BRANCH == "release/19.83.21"' }) },
+  "unreachable manual selector" => ->(ci) { ci["create_release_branch"]["rules"].unshift({ "when" => "never" }) },
+  "beta ignores pipeline source" => ->(ci) { ci["deploy_rag_beta"]["rules"][0]["if"] = '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH' },
+  "workflow unsupported source" => ->(ci) { ci["workflow"]["rules"].unshift({ "if" => '$CI_PIPELINE_SOURCE == "api"' }) },
+  "workflow unknown condition" => ->(ci) { ci["workflow"]["rules"].unshift({ "if" => '$NEW_FLAG == "true"' }) },
+  "optional safety dependency" => ->(ci) { ci["deploy_production"]["needs"][0] = { "job" => "guards_build", "optional" => true } },
+  "missing safety dependency" => ->(ci) { ci["deploy_production"]["needs"].pop },
+  "suppress inherited defaults" => ->(ci) { ci["unit_tests"]["inherit"] = false },
+  "unreviewed remote include" => ->(ci) { ci["include"] = "https://example.invalid/ci.yml" },
+  "unreviewed trigger job" => ->(ci) { ci["skip_gate"] = { "trigger" => "another/project" } }
 }
-Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
-  mutations.each do |name, mutate|
-    copy = Marshal.load(Marshal.dump(source)); mutate.call(copy)
-    path = File.join(dir, "#{name.tr(' ', '-')}.yml"); File.write(path, YAML.dump(copy))
-    ok = system("ruby", File.join(root, "ci/gitlab/verify.rb"), "--root", root, "--ci", path, out: File::NULL, err: File::NULL)
-    abort "ERROR: validator accepted unsafe mutation: #{name}" if ok
+source.each do |name, job|
+  next if name.start_with?(".") || !job.is_a?(Hash) || !job["script"]
+  ["echo", "exit", "false branch", "comment"].each do |kind|
+    mutations["#{name} #{kind}"] = lambda do |ci|
+      original = ci[name].fetch("script")
+      ci[name]["script"] = case kind
+      when "echo" then ["echo #{original.join(' ')}"]
+      when "exit" then ["exit 0"] + original
+      when "false branch" then ["if false; then\n#{original.join("\n")}\nfi"]
+      when "comment" then original.map { |command| "# #{command}" }
+      end
+    end
   end
 end
-puts "OK: validator rejected six unsafe semantic mutations."
+rejected = 0
+Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
+  mutations.each do |name, mutate|
+    ci = Marshal.load(Marshal.dump(source))
+    mutate.call(ci)
+    candidate = File.join(dir, "candidate.yml")
+    File.write(candidate, YAML.dump(ci))
+    accepted = system("ruby", verifier, "--root", root, "--ci", candidate, out: File::NULL, err: File::NULL)
+    abort "ERROR: validator accepted unsafe mutation: #{name}" if accepted
+    rejected += 1
+  end
+  fixture = File.join(dir, "fixture")
+  FileUtils.mkdir_p(File.join(fixture, "ci"))
+  FileUtils.cp_r(File.join(root, "ci/gitlab"), File.join(fixture, "ci/gitlab"))
+  FileUtils.mkdir_p(File.join(fixture, "scripts"))
+  FileUtils.cp(File.join(root, "scripts/post-audit-comment.sh"), File.join(fixture, "scripts/post-audit-comment.sh"), preserve: true)
+  FileUtils.mkdir_p(File.join(fixture, ".github"))
+  FileUtils.cp_r(File.join(root, ".github/workflows"), File.join(fixture, ".github/workflows"))
+  FileUtils.cp(File.join(root, ".gitlab-ci.yml"), File.join(fixture, ".gitlab-ci.yml"))
+  %w[renovate.json .gitleaks.toml].each { |name| FileUtils.cp(File.join(root, name), File.join(fixture, name)) }
+  abort "ERROR: isolated positive contract failed" unless system("ruby", verifier, "--root", fixture)
+  helpers = JSON.parse(File.read(File.join(root, "ci/gitlab/pipeline-contract.json"))).fetch("helpers")
+  helpers.each_key do |name|
+    next unless name.end_with?(".sh")
+    file = File.join(fixture, name)
+    original = File.binread(file)
+    File.write(file, original.sub("set -euo pipefail", "exit 0\nset -euo pipefail"))
+    accepted = system("ruby", verifier, "--root", fixture, out: File::NULL, err: File::NULL)
+    abort "ERROR: validator accepted disabled helper #{name}" if accepted
+    File.binwrite(file, original)
+    rejected += 1
+  end
+end
+puts "OK: actual verifier rejected #{rejected} pipeline/helper mutations covering commands, first-match rules, inheritance, unknown inputs, cache, locks, environments, stages and needs."

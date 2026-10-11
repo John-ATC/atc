@@ -74,6 +74,8 @@ pnpm dlx "vercel@${ATC_VERCEL_CLI_VERSION}" deploy \
   --meta gitlabCommitRef="${CI_COMMIT_REF_NAME:-release}" \
   --meta gitlabCommitSha="$CI_COMMIT_SHA"
 
+pnpm exec playwright install chromium --with-deps
+
 BASE_URL=${STAGING_HEALTH_URL%/api/health} \
 ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY_TEST" \
 NEXT_PUBLIC_SUPABASE_URL="$SUPABASE_TEST_URL" \

@@ -1,0 +1,993 @@
+{
+  "rationale": "Finite reviewed GitLab contract. Rule expressions, order, inheritance, commands, helper bytes, image, cache, variables, environments, stages and needs are closed. Every change requires independent review; candidate input never regenerates this contract.",
+  "migration_map": {
+    "schema_version": 1,
+    "source_commit": "c7b4b2e7f6bc20c65851ecbb279867400722b84d",
+    "source_default_branch": "dev",
+    "workflows": [
+      {
+        "source": ".github/workflows/ci.yml",
+        "source_jobs": [
+          "detect-changes",
+          "guards"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "guards_build"
+        ],
+        "evidence": "All guard, RAG-test, build, and bundle-secret commands run on MR, dev, and release pipelines; GitLab rules replace event-level change detection."
+      },
+      {
+        "source": ".github/workflows/codeql.yml",
+        "source_jobs": [
+          "analyze"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "semgrep_source_analysis"
+        ],
+        "evidence": "Automatic MR/default/release Semgrep scans use a local reviewed ruleset, strict parsing, error-on-findings behavior, and a retained JSON report. CodeQL query-pack and GitHub security-events storage are not claimed equivalent."
+      },
+      {
+        "source": ".github/workflows/contracts-canary.yml",
+        "source_jobs": [
+          "canary"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "contract_canary"
+        ],
+        "evidence": "The scheduled/manual job re-records live fixtures, fails on drift, and retains the diff as an artifact; GitLab pipeline failure replaces GitHub issue creation."
+      },
+      {
+        "source": ".github/workflows/dependabot-automerge.yml",
+        "source_jobs": [
+          "enable-automerge"
+        ],
+        "status": "partial",
+        "gitlab_jobs": [
+          "dependency_updates",
+          "dependency_controls_gap"
+        ],
+        "reason": "Project-scoped Renovate creates grouped, cooled-down dependency MRs and requests platform automerge behind protected checks; GitHub Dependabot identity semantics are not identical.",
+        "falsifier": "A destination run proves only bot-authored MRs receive automerge and protected required jobs prevent a regressed update from merging."
+      },
+      {
+        "source": ".github/workflows/dependabot-regression-detector.yml",
+        "source_jobs": [
+          "detect"
+        ],
+        "status": "partial",
+        "gitlab_jobs": [
+          "dependency_updates",
+          "dependency_controls_gap"
+        ],
+        "reason": "Renovate exposes failed dependency MRs and minimum release age, but the source release-age-aware GitHub regression labeler is not ported.",
+        "falsifier": "A GitLab adapter identifies only dependency MRs, distinguishes release-age failures, and applies a deduplicated regression label."
+      },
+      {
+        "source": ".github/workflows/dependabot-retry-ci.yml",
+        "source_jobs": [
+          "retry"
+        ],
+        "status": "partial",
+        "gitlab_jobs": [
+          "dependency_updates",
+          "dependency_controls_gap"
+        ],
+        "reason": "Renovate recreates/rebases dependency branches and pipelines, but no destination control retries only failed required jobs with the source bound.",
+        "falsifier": "A bounded GitLab retry adapter targets only failed required jobs on dependency-bot MRs."
+      },
+      {
+        "source": ".github/workflows/dependabot-update-branch.yml",
+        "source_jobs": [
+          "update-branches"
+        ],
+        "status": "partial",
+        "gitlab_jobs": [
+          "dependency_updates",
+          "dependency_controls_gap"
+        ],
+        "reason": "Renovate is configured to rebase dependency MRs behind dev using a project-scoped token; destination runtime identity and protection remain to be verified.",
+        "falsifier": "A destination run proves the scoped bot rebases only its eligible MRs and cannot bypass protected branches or environments."
+      },
+      {
+        "source": ".github/workflows/dependency-ignore-watch.yml",
+        "source_jobs": [
+          "watch"
+        ],
+        "status": "blocked",
+        "gitlab_jobs": [
+          "dependency_ignore_signal_blocked"
+        ],
+        "reason": "The detector's durable deduplicated signal is a GitHub issue created by gh.",
+        "falsifier": "The detector creates or updates a deduplicated GitLab issue and fails when a cleared watch cannot be recorded."
+      },
+      {
+        "source": ".github/workflows/dependency-review.yml",
+        "source_jobs": [
+          "dependency-review"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "dependency_review"
+        ],
+        "evidence": "Manifest-changing MRs run the frozen lockfile audit and fail at high severity."
+      },
+      {
+        "source": ".github/workflows/deploy.yml",
+        "source_jobs": [
+          "detect-changes",
+          "typecheck",
+          "lint",
+          "test",
+          "secret-scan",
+          "cve-scan",
+          "rls-snapshot-diff",
+          "integration-tests-critical",
+          "contract-tests",
+          "cross-tenant-probe",
+          "deploy-rag-beta",
+          "db-copy",
+          "deploy-staging",
+          "deploy-production"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "typecheck",
+          "lint",
+          "unit_tests",
+          "secret_scan",
+          "cve_scan",
+          "database_isolation",
+          "contract_tests",
+          "deploy_rag_beta",
+          "deploy_staging",
+          "deploy_production"
+        ],
+        "evidence": "GitLab rules replace event detection; validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync, release creation, and merge-back are executable jobs."
+      },
+      {
+        "source": ".github/workflows/e2e.yml",
+        "source_jobs": [
+          "e2e"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "e2e_local"
+        ],
+        "evidence": "The manual expensive job starts a digest-pinned pgvector service, checksum-verifies PostgREST, applies both schemas, seeds fixtures, runs guards, executes Playwright, and retains failure artifacts."
+      },
+      {
+        "source": ".github/workflows/inngest-sync.yml",
+        "source_jobs": [
+          "sync"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "inngest_sync"
+        ],
+        "evidence": "A web-pipeline selector invokes the authenticated Inngest sync API and fails on missing credentials or API errors."
+      },
+      {
+        "source": ".github/workflows/nightly-full-test.yml",
+        "source_jobs": [
+          "full-test"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "nightly_full_test"
+        ],
+        "evidence": "One noninterruptible resource-group holder binds distinct confirmed test DB targets, resets/applies both schemas, exports both activation URLs, executes the main/RAG suites, and retains reports."
+      },
+      {
+        "source": ".github/workflows/pr-audit-section-check.yml",
+        "source_jobs": [
+          "pr-audit-section-check"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "audit_marker_gate"
+        ],
+        "evidence": "The MR gate uses the same-project ephemeral CI_JOB_TOKEN to query MR metadata/notes, computes an exact local diff hash, preserves bot/doc exemptions, and requires both audit markers for that hash."
+      },
+      {
+        "source": ".github/workflows/prod-drift-check.yml",
+        "source_jobs": [
+          "prod-drift"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "prod_drift"
+        ],
+        "evidence": "A named schedule runs read-only production RLS, grants, and ledger checks; the failed pipeline is the durable destination signal."
+      },
+      {
+        "source": ".github/workflows/release.yml",
+        "source_jobs": [
+          "create-branch"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "create_release_branch"
+        ],
+        "evidence": "A web pipeline validates SemVer and creates release/x.y.z from the destination default branch through the GitLab API."
+      },
+      {
+        "source": ".github/workflows/supabase-advisor-check.yml",
+        "source_jobs": [
+          "advisor-check"
+        ],
+        "status": "ported",
+        "gitlab_jobs": [
+          "supabase_advisor"
+        ],
+        "evidence": "A named schedule runs the existing advisor scanner, fails on findings/errors, and retains the output; GitLab pipeline failure replaces GitHub issue creation."
+      }
+    ]
+  },
+  "pipeline": {
+    "workflow": {
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\""
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"schedule\" && $ATC_SCHEDULE_KIND =~ /^(nightly|contracts|dependencies|prod-drift|supabase-advisor)$/"
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB =~ /^(create-release|inngest-sync|contracts|prod-drift|supabase-advisor|dependency-updates|dependency-controls-gap|dependency-ignore-adapter)$/"
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/"
+        },
+        {
+          "when": "never"
+        }
+      ]
+    },
+    "stages": [
+      "verify",
+      "integration",
+      "browser",
+      "scheduled",
+      "staging",
+      "production",
+      "release",
+      "blocked-controls"
+    ],
+    "default": {
+      "image": "node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0",
+      "tags": [
+        "atc",
+        "owned",
+        "linux"
+      ],
+      "interruptible": true,
+      "before_script": [
+        "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\"",
+        "ci/gitlab/bootstrap.sh"
+      ],
+      "cache": {
+        "key": {
+          "prefix": "atc-$CI_PROJECT_ID-$CI_COMMIT_REF_PROTECTED",
+          "files": [
+            "pnpm-lock.yaml"
+          ]
+        },
+        "paths": [
+          ".pnpm-store/"
+        ]
+      }
+    },
+    "variables": {
+      "GIT_DEPTH": "0",
+      "PNPM_STORE_DIR": "$CI_PROJECT_DIR/.pnpm-store",
+      "INNGEST_SERVE_URL": "https://ai-travelconcierge.com/api/inngest",
+      "PRODUCTION_HEALTH_URL": "https://ai-travelconcierge.com/api/health",
+      "RAG_PRODUCTION_HEALTH_URL": "https://rag.ai-travelconcierge.com/api/health",
+      "POSTGREST_SHA256": "086e1ce85b597cd69d8e0ed0969abdecb4bc63572eaa63b162c6cfda993c0487",
+      "ATC_GITLEAKS_VERSION": "8.24.3",
+      "ATC_VERCEL_CLI_VERSION": "63.1.2",
+      "ATC_SEMGREP_VERSION": "1.180.0",
+      "ATC_RENOVATE_VERSION": "44.149.3"
+    },
+    ".code_rules": {
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\""
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/"
+        },
+        {
+          "when": "never"
+        }
+      ]
+    },
+    "guards_build": {
+      "extends": ".code_rules",
+      "stage": "verify",
+      "variables": {
+        "PLATFORM_PRIMARY_DOMAIN": "ci.example.com",
+        "PLATFORM_DOMAIN_REGEX": "^([a-z0-9-]+)\\.ci\\.example\\.com$",
+        "NEXT_PUBLIC_SUPABASE_URL": "https://ci.supabase.co",
+        "NEXT_PUBLIC_SUPABASE_ANON_KEY": "ci-placeholder-anon-key",
+        "SUPABASE_SERVICE_ROLE_KEY": "ci-placeholder-service-role-key",
+        "STRIPE_SECRET_KEY": "sk_test_ci-placeholder",
+        "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_test_ci-placeholder",
+        "STRIPE_WEBHOOK_SECRET": "whsec_ci-placeholder",
+        "STRIPE_CONNECT_WEBHOOK_SECRET": "whsec_ci-placeholder-connect",
+        "INNGEST_SIGNING_KEY": "signkey-ci-placeholder",
+        "INNGEST_EVENT_KEY": "eventkey-ci-placeholder",
+        "SERVICE_JWT_PRIVATE_KEY": "ci-placeholder-service-jwt-private-key",
+        "SERVICE_JWT_KEY_ID_CURRENT": "v1",
+        "RAG_SERVICE_URL": "https://rag.ci.example.com",
+        "RAG_WEBHOOK_SECRET": "ci-placeholder-rag-webhook-secret",
+        "SUPABASE_RAG_URL": "https://ci-rag.supabase.co",
+        "SUPABASE_RAG_SERVICE_ROLE_KEY": "ci-placeholder-rag-service-role-key",
+        "SERVICE_JWT_PUBLIC_KEY": "ci-placeholder-service-jwt-public-key",
+        "SERVICE_JWT_ACCEPTED_KEY_IDS": "v1",
+        "REDIS_URL": "redis://localhost:6379",
+        "MAIN_APP_URL": "https://ci.example.com",
+        "MAIN_APP_ADMIN_API_KEY": "ci-placeholder-admin-api-key",
+        "OPENAI_API_KEY": "ci-placeholder-openai-api-key",
+        "OPENAI_EMBEDDING_MODEL": "text-embedding-3-small",
+        "SUPABASE_RAG_ANON_KEY": "ci-placeholder-rag-anon-key"
+      },
+      "script": [
+        "pnpm lint:migrations",
+        "pnpm check:policy-snapshot",
+        "pnpm check:migration-collision",
+        "pnpm check:memory-decision-collision",
+        "pnpm check:dropped-columns",
+        "pnpm check:column-readers",
+        "pnpm check:ambiguous-embeds",
+        "pnpm check:duplication",
+        "pnpm check:server-only",
+        "pnpm check:d091",
+        "pnpm check:permission-matrix",
+        "pnpm check:admin-auth",
+        "pnpm check:error-egress",
+        "pnpm check:unbounded-select",
+        "pnpm check:serial-await",
+        "pnpm check:rls-policy-semantics",
+        "pnpm check:extension-manifest",
+        "pnpm check:mocked-tenant-tests",
+        "pnpm check:app-router-boundaries",
+        "pnpm check:pii-columns",
+        "pnpm check:env-schema",
+        "pnpm check:job-service-role-tenant",
+        "pnpm check:url-validator",
+        "pnpm check:rate-limit-store",
+        "pnpm check:webhook-replay",
+        "pnpm check:ai-purpose",
+        "pnpm check:auth-error",
+        "pnpm check:debug-routes",
+        "pnpm check:lifecycle-scripts",
+        "pnpm check:help-screenshots",
+        "pnpm test:error-injection",
+        "pnpm test:rag",
+        "pnpm -r build",
+        "pnpm scan:bundle-secrets"
+      ]
+    },
+    "typecheck": {
+      "extends": ".code_rules",
+      "stage": "verify",
+      "script": [
+        "pnpm -r typecheck"
+      ]
+    },
+    "lint": {
+      "extends": ".code_rules",
+      "stage": "verify",
+      "script": [
+        "pnpm -r lint"
+      ]
+    },
+    "unit_tests": {
+      "extends": ".code_rules",
+      "stage": "verify",
+      "script": [
+        "pnpm vitest run tests/unit/scripts/check-critical-rag-db.test.ts tests/unit/workflows/deploy-test-db-provenance.test.ts tests/unit/workflows/gitlab-ci-provenance.test.ts",
+        "pnpm test"
+      ],
+      "artifacts": {
+        "when": "always",
+        "expire_in": "7 days",
+        "paths": [
+          "coverage/"
+        ]
+      }
+    },
+    "secret_scan": {
+      "extends": ".code_rules",
+      "stage": "verify",
+      "before_script": [
+        "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
+      ],
+      "script": [
+        "command -v gitleaks",
+        "ci/gitlab/require-vars.sh ATC_GITLEAKS_VERSION",
+        "test \"$(gitleaks version)\" = \"$ATC_GITLEAKS_VERSION\"",
+        "ci/gitlab/test-gitleaks-fail-closed.sh",
+        "gitleaks git --config=ci/gitlab/gitleaks.toml --redact --no-banner ."
+      ]
+    },
+    "cve_scan": {
+      "extends": ".code_rules",
+      "stage": "verify",
+      "script": [
+        "pnpm audit --audit-level=critical",
+        "pnpm audit --audit-level=high --json > pnpm-audit-high.json || true"
+      ],
+      "artifacts": {
+        "when": "always",
+        "expire_in": "7 days",
+        "paths": [
+          "pnpm-audit-high.json"
+        ]
+      }
+    },
+    "dependency_review": {
+      "stage": "verify",
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+          "changes": [
+            "package.json",
+            "pnpm-lock.yaml",
+            "pnpm-workspace.yaml",
+            "apps/**/package.json",
+            "packages/**/package.json"
+          ]
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "pnpm audit --audit-level=high"
+      ]
+    },
+    "contract_tests": {
+      "extends": ".code_rules",
+      "stage": "verify",
+      "script": [
+        "pnpm test:contracts"
+      ]
+    },
+    "audit_marker_gate": {
+      "stage": "verify",
+      "before_script": [
+        "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
+      ],
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/verify-audit-markers.sh"
+      ]
+    },
+    "gitlab_migration_validation": {
+      "extends": ".code_rules",
+      "stage": "verify",
+      "before_script": [
+        "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
+      ],
+      "script": [
+        "ruby ci/gitlab/verify.rb",
+        "ruby ci/gitlab/verify-falsifiers.rb",
+        "ci/gitlab/test-pg-restore-filter.sh",
+        "ci/gitlab/test-docker-api-ready.sh",
+        "node ci/gitlab/test-audit-roundtrip.mjs"
+      ]
+    },
+    "semgrep_source_analysis": {
+      "extends": ".code_rules",
+      "stage": "verify",
+      "script": [
+        "ci/gitlab/require-vars.sh ATC_SEMGREP_VERSION",
+        "test \"$(printf '%s' \"$ATC_SEMGREP_VERSION\" | grep -Ec '^[0-9]+\\.[0-9]+\\.[0-9]+$')\" = 1",
+        "python3 -m venv .semgrep-venv",
+        ".semgrep-venv/bin/pip install --disable-pip-version-check \"semgrep==${ATC_SEMGREP_VERSION}\"",
+        ".semgrep-venv/bin/semgrep scan --strict --error --metrics=off --config ci/gitlab/semgrep.yml --json-output=semgrep.json apps packages scripts",
+        "ci/gitlab/test-semgrep-fail-closed.sh .semgrep-venv/bin/semgrep"
+      ],
+      "artifacts": {
+        "when": "always",
+        "expire_in": "14 days",
+        "paths": [
+          "semgrep.json"
+        ]
+      }
+    },
+    "database_isolation": {
+      "stage": "integration",
+      "environment": {
+        "name": "isolation-tests"
+      },
+      "resource_group": "atc-shared-test-db",
+      "interruptible": false,
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "needs": [
+        "typecheck",
+        "lint",
+        "unit_tests",
+        "secret_scan",
+        "contract_tests",
+        "semgrep_source_analysis"
+      ],
+      "script": [
+        "ci/gitlab/database-isolation.sh"
+      ],
+      "artifacts": {
+        "expire_in": "1 day",
+        "paths": [
+          "ci-receipts/database.sha"
+        ]
+      }
+    },
+    "e2e_local": {
+      "stage": "browser",
+      "resource_group": "atc-local-e2e-service",
+      "services": [
+        {
+          "name": "docker:28.5.1-dind-rootless",
+          "alias": "docker"
+        }
+      ],
+      "variables": {
+        "DOCKER_HOST": "tcp://docker:2375",
+        "DOCKER_TLS_CERTDIR": "",
+        "PLATFORM_PRIMARY_DOMAIN": "localhost",
+        "PLATFORM_DOMAIN_REGEX": "^([a-z0-9-]+)\\.localhost$",
+        "NEXT_PUBLIC_SUPABASE_URL": "http://127.0.0.1:54321",
+        "STRIPE_SECRET_KEY": "sk_test_ci-placeholder",
+        "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_test_ci-placeholder",
+        "STRIPE_WEBHOOK_SECRET": "whsec_ci-placeholder",
+        "STRIPE_CONNECT_WEBHOOK_SECRET": "whsec_ci-placeholder-connect",
+        "INNGEST_SIGNING_KEY": "signkey-ci-placeholder",
+        "INNGEST_EVENT_KEY": "eventkey-ci-placeholder",
+        "CRON_SECRET": "cron-secret-ci-placeholder",
+        "SERVICE_JWT_PRIVATE_KEY": "ci-placeholder-service-jwt-private-key",
+        "SERVICE_JWT_KEY_ID_CURRENT": "v1",
+        "RAG_SERVICE_URL": "http://localhost:3001",
+        "RAG_WEBHOOK_SECRET": "ci-placeholder-rag-webhook-secret",
+        "MAIN_APP_ADMIN_API_KEY": "ci-placeholder-admin-api-key",
+        "APP_ENCRYPTION_KEY_CURRENT": "YoOSb0MA3sHr9bR5Li7pLTkMNLfF01LbENEGOrYN99Y=",
+        "APP_ENCRYPTION_KEY_ID_CURRENT": "app-v1",
+        "INVITATION_TOKEN_HMAC_KEY": "ci-placeholder-invitation-hmac",
+        "ANON_COOKIE_SECRET": "ci-placeholder-anon-cookie-secret-32chars",
+        "ANTHROPIC_API_KEY": "sk-ant-ci-placeholder",
+        "PLATFORM_PEPPER": "ci-placeholder-pepper",
+        "FORENSICS_ENCRYPTION_KEY_CURRENT": "p4zfG+1D1S1KXF33Z9wqwfybOnOVGWe4L1dmRDmVk7s=",
+        "FORENSICS_ENCRYPTION_KEY_ID_CURRENT": "forensics-v1",
+        "OAUTH_MICROSOFT_ENABLED": "false",
+        "MICROSOFT_GRAPH_CLIENT_ID": "ci-placeholder-msgraph-client-id",
+        "MICROSOFT_GRAPH_CLIENT_SECRET": "ci-placeholder-msgraph-client-secret",
+        "GITHUB_APP_ID": "0",
+        "GITHUB_APP_INSTALLATION_ID": "0",
+        "GITHUB_APP_PRIVATE_KEY": "ci-placeholder-private-key",
+        "GITHUB_REPO_OWNER": "ci-placeholder-owner",
+        "GITHUB_REPO_NAME": "ci-placeholder-repo",
+        "TEST_AUTH_BYPASS_TOKEN": "tier2-local-test-secret",
+        "TEST_AUTH_BYPASS_TENANT_ID": "22222222-0000-0000-0000-0000000000a1",
+        "TEST_AUTH_BYPASS_USER_ID": "a0000000-0000-0000-0000-0000000000a1",
+        "TEST_AUTH_BYPASS_PUBLIC_USER_ID": "b0000000-0000-0000-0000-0000000000b1"
+      },
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "needs": [
+        "typecheck",
+        "lint",
+        "unit_tests"
+      ],
+      "script": [
+        "ci/gitlab/e2e-local.sh"
+      ],
+      "artifacts": {
+        "when": "on_failure",
+        "expire_in": "7 days",
+        "paths": [
+          "playwright-report/",
+          "test-results/"
+        ]
+      }
+    },
+    "nightly_full_test": {
+      "stage": "scheduled",
+      "environment": {
+        "name": "nightly-tests"
+      },
+      "resource_group": "atc-shared-test-db",
+      "interruptible": false,
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"schedule\" && $ATC_SCHEDULE_KIND == \"nightly\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/database-isolation.sh nightly"
+      ],
+      "artifacts": {
+        "when": "always",
+        "expire_in": "14 days",
+        "paths": [
+          "vitest-report.json",
+          "apps/rag/rag-vitest-report.json"
+        ]
+      }
+    },
+    "contract_canary": {
+      "stage": "scheduled",
+      "environment": {
+        "name": "monitoring/contracts"
+      },
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"schedule\" && $ATC_SCHEDULE_KIND == \"contracts\""
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB == \"contracts\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/require-vars.sh STRIPE_TEST_SECRET_KEY ANTHROPIC_API_KEY_TEST",
+        "cp -R tests/contracts/fixtures tests/contracts/fixtures-baseline",
+        "pnpm tsx scripts/record-contracts.ts",
+        "diff -ru tests/contracts/fixtures-baseline tests/contracts/fixtures > contract-drift.txt"
+      ],
+      "artifacts": {
+        "when": "on_failure",
+        "expire_in": "14 days",
+        "paths": [
+          "contract-drift.txt"
+        ]
+      }
+    },
+    "prod_drift": {
+      "stage": "scheduled",
+      "environment": {
+        "name": "monitoring/prod-drift"
+      },
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"schedule\" && $ATC_SCHEDULE_KIND == \"prod-drift\""
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB == \"prod-drift\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/require-vars.sh SUPABASE_PROD_DB_URL SUPABASE_RAG_PROD_DB_URL",
+        "SUPABASE_DB_URL=\"$SUPABASE_PROD_DB_URL\" SUPABASE_RAG_DB_URL=\"$SUPABASE_RAG_PROD_DB_URL\" pnpm rls:check",
+        "SUPABASE_DB_URL=\"$SUPABASE_PROD_DB_URL\" SUPABASE_RAG_DB_URL=\"$SUPABASE_RAG_PROD_DB_URL\" pnpm grants:check",
+        "SUPABASE_DB_URL=\"$SUPABASE_PROD_DB_URL\" pnpm check:ledger-objects:main"
+      ]
+    },
+    "supabase_advisor": {
+      "stage": "scheduled",
+      "environment": {
+        "name": "monitoring/supabase-advisor"
+      },
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"schedule\" && $ATC_SCHEDULE_KIND == \"supabase-advisor\""
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB == \"supabase-advisor\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/require-vars.sh SUPABASE_ACCESS_TOKEN",
+        "set -o pipefail; pnpm tsx scripts/check-supabase-advisors.ts 2>&1 | tee advisor-output.txt"
+      ],
+      "artifacts": {
+        "when": "on_failure",
+        "expire_in": "14 days",
+        "paths": [
+          "advisor-output.txt"
+        ]
+      }
+    },
+    "deploy_rag_beta": {
+      "stage": "staging",
+      "environment": {
+        "name": "beta/atc-rag",
+        "url": "$RAG_BETA_URL"
+      },
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+          "changes": [
+            "apps/rag/**/*",
+            "packages/**/*",
+            "pnpm-lock.yaml"
+          ],
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "needs": [
+        "typecheck",
+        "lint",
+        "unit_tests",
+        "secret_scan",
+        "semgrep_source_analysis"
+      ],
+      "script": [
+        "ci/gitlab/deploy-rag-beta.sh"
+      ]
+    },
+    "deploy_staging": {
+      "stage": "staging",
+      "resource_group": "atc-shared-test-db",
+      "interruptible": false,
+      "environment": {
+        "name": "staging",
+        "url": "$STAGING_URL"
+      },
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\"",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "needs": [
+        "guards_build",
+        "typecheck",
+        "lint",
+        "unit_tests",
+        "secret_scan",
+        "cve_scan",
+        "contract_tests",
+        "semgrep_source_analysis",
+        "gitlab_migration_validation",
+        {
+          "job": "database_isolation",
+          "artifacts": true
+        }
+      ],
+      "script": [
+        "test \"$(cat ci-receipts/database.sha)\" = \"$CI_COMMIT_SHA\"",
+        "ci/gitlab/deploy-staging.sh"
+      ],
+      "artifacts": {
+        "when": "always",
+        "expire_in": "14 days",
+        "paths": [
+          "ci-receipts/staging.sha",
+          "playwright-report/",
+          "test-results/"
+        ]
+      }
+    },
+    "deploy_production": {
+      "stage": "production",
+      "resource_group": "atc-production-release",
+      "interruptible": false,
+      "environment": {
+        "name": "production",
+        "url": "$PRODUCTION_URL"
+      },
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\"",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "needs": [
+        "guards_build",
+        "typecheck",
+        "lint",
+        "unit_tests",
+        "secret_scan",
+        "cve_scan",
+        "contract_tests",
+        "semgrep_source_analysis",
+        "gitlab_migration_validation",
+        {
+          "job": "database_isolation",
+          "artifacts": true
+        },
+        {
+          "job": "deploy_staging",
+          "artifacts": true
+        }
+      ],
+      "script": [
+        "test \"$(cat ci-receipts/database.sha)\" = \"$CI_COMMIT_SHA\"",
+        "ci/gitlab/deploy-production.sh"
+      ]
+    },
+    "inngest_sync": {
+      "stage": "release",
+      "environment": {
+        "name": "production"
+      },
+      "interruptible": false,
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB == \"inngest-sync\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/inngest-sync.sh"
+      ]
+    },
+    "create_release_branch": {
+      "stage": "release",
+      "environment": {
+        "name": "release-automation"
+      },
+      "before_script": [
+        "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
+      ],
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB == \"create-release\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/create-release-branch.sh"
+      ]
+    },
+    "dependency_updates": {
+      "stage": "scheduled",
+      "environment": {
+        "name": "dependency-maintenance"
+      },
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"schedule\" && $ATC_SCHEDULE_KIND == \"dependencies\""
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB == \"dependency-updates\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/require-vars.sh ATC_RENOVATE_VERSION RENOVATE_TOKEN CI_API_V4_URL CI_PROJECT_PATH",
+        "test \"$(printf '%s' \"$ATC_RENOVATE_VERSION\" | grep -Ec '^[0-9]+\\.[0-9]+\\.[0-9]+$')\" = 1",
+        "pnpm --package \"renovate@${ATC_RENOVATE_VERSION}\" dlx renovate-config-validator renovate.json",
+        "pnpm dlx \"renovate@${ATC_RENOVATE_VERSION}\" --platform=gitlab --endpoint=\"${CI_API_V4_URL}/\" --token=\"$RENOVATE_TOKEN\" --autodiscover=false \"$CI_PROJECT_PATH\""
+      ]
+    },
+    "dependency_controls_gap": {
+      "stage": "blocked-controls",
+      "before_script": [
+        "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
+      ],
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB == \"dependency-controls-gap\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/blocked-control.sh dependency-controls \"Renovate creates project-scoped dependency MRs with grouping, cooldown, ignore, rebase and protected automerge policy; the GitHub-specific regression labeler and bounded failed-job retry are not equivalent.\" \"Destination tests prove release-age regression labeling and bounded retry of only failed required GitLab jobs.\""
+      ]
+    },
+    "dependency_ignore_signal_blocked": {
+      "stage": "blocked-controls",
+      "before_script": [
+        "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
+      ],
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB == \"dependency-ignore-adapter\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "ci/gitlab/blocked-control.sh dependency-ignore-watch \"The detector can query npm, but its durable deduplicated issue sink calls GitHub CLI.\" \"The script writes deduplicated GitLab issues and a test proves a cleared watch cannot exit zero without a durable signal.\""
+      ]
+    }
+  },
+  "helpers": {
+    ".gitleaks.toml": "ea1ebcd1f540f2d101805c6191694b6701bb47c653cc8304c59d7945395c7395",
+    "ci/gitlab/audit-diff-hash.sh": "10d15e867d7049296e7cd05eee4c7e4581ace7480de7fe9f2402c5129a5ac61a",
+    "ci/gitlab/blocked-control.sh": "803979d0751016c1dd11a83513d3f4f910e70dfd7b6d5a6260c26896e750bca1",
+    "ci/gitlab/bootstrap.sh": "be6d0415cfc7a9690112677702498726129e0774cff533846af4b6f110c9d062",
+    "ci/gitlab/check-audit-notes.mjs": "6c7e5390ed3c4caefdf40cec338bd586afa1f41d099bb8077f3480df7e6a6b3e",
+    "ci/gitlab/check-pg-restore.sh": "22085151d031477eb7190d03aa9bedd61cca92378e7a997e0ff5bd1ed888a7fa",
+    "ci/gitlab/create-release-branch.sh": "bf3a3f3ffb55eea66fbcc8b63776d67e66fc4e3cb9abc8bbeb52a007681d1caa",
+    "ci/gitlab/database-isolation.sh": "cd33eb7f6d3e738c7701eb8dff97251df1bc868cea92230fcfd5ebd5d3bd7f60",
+    "ci/gitlab/deploy-production.sh": "5492eed15e91e03ff8b286076cecf322fbe8ad6483534d1c79443c39179c5aff",
+    "ci/gitlab/deploy-rag-beta.sh": "5008bf3c809d796ab4fac1929e33b7862b1d068a36e8fb25d4a67c34ec23e57b",
+    "ci/gitlab/deploy-staging.sh": "f319eb9c1803c65aef84015f32582a81476e21fb77fcbf0c6d697b1bc7f25d56",
+    "ci/gitlab/e2e-local.sh": "fdd1a38d08a343067c69e37fedfe377e4be4d39d6c7a6ce23df37674f6fcf22a",
+    "ci/gitlab/gitleaks.toml": "062cced57f8bc2e7767e2f7a5168553c207fd5601e2f5f96e5a09d86fe077581",
+    "ci/gitlab/inngest-sync.sh": "e8078b919abfc62e2d509be418f03024981467cb5e097e45451001851058d4e6",
+    "ci/gitlab/install-tools.sh": "9af7d16ae6431f5de95d185b855a5d5d62be65d7c33e5faa4b4d6cd138ce5784",
+    "ci/gitlab/post-audit-comment.sh": "45da0114301b7bf20d02fc5cf86b6afff8eb43f55644f813cc69906df1afea11",
+    "ci/gitlab/prepare-postgrest.sh": "2d7a1f78b1b47a88b501a2f635e59c90c6f6d23ccf460cbd54383d77bfc6713c",
+    "ci/gitlab/require-vars.sh": "531d157edac265db1d18562a874010bf42945737db14e3f5d9f5e5d3c4c123d8",
+    "ci/gitlab/semgrep.yml": "f1d8910f45b4116df0072de708abb1a198b6fb00c87ca1755d8c82148a78dbbf",
+    "ci/gitlab/test-audit-roundtrip.mjs": "d51b68f9f92cd411ac2d31a7774311d1e7807aae49507f89270b9387d6f6e507",
+    "ci/gitlab/test-docker-api-ready.sh": "45fbc46df4a2bc1d3e3ffec50fb23def2435f477908857c0f5b131df43dc4f36",
+    "ci/gitlab/test-gitleaks-fail-closed.sh": "9b756a980bae89a5d2980d9e6b8820fcf447fc0e58ed13fd5ddcf7ac949a0146",
+    "ci/gitlab/test-pg-restore-filter.sh": "d6292efd3db7dca69faf681eb99adbcc718c9e43a029339f8bce1bd46333d576",
+    "ci/gitlab/test-semgrep-fail-closed.sh": "0fe964ef08098c81b05312874a4a9422434074dc846b2521c9a689049e27739b",
+    "ci/gitlab/verify-audit-markers.sh": "be1b0dd6d1eef96a58c52eaaf7b4b7283fe74938fbb1efc4736a2f1d371167f9",
+    "ci/gitlab/verify-revision.sh": "486b586b951c99cd1cfb9ddb1715cfe93c8efd7d48428859ebc99f0db87f4516",
+    "ci/gitlab/wait-docker-api.sh": "11f176a9e72a7cc8667e669e32ddbf1bd6a8b1d228c10472206c2eaaf2ce02e9",
+    "renovate.json": "2317d34b5c4d8f4df0043f32c95d1f85257037ff276b47cf453802a370b4d256",
+    "scripts/post-audit-comment.sh": "85c83a92a572a75f890c5ad352a1aeea606df558bda4c9dbc118b1a6b6370f0c"
+  }
+}

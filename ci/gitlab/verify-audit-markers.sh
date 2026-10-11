@@ -11,41 +11,39 @@ mr_json=$(curl --fail --silent --show-error \
 
 author=$(printf '%s' "$mr_json" | node -e '
   let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
-    const v=JSON.parse(s); process.stdout.write(v.author?.username ?? "");
+    const v=JSON.parse(s);
+    if(v.sha !== process.env.CI_COMMIT_SHA || v.diff_refs?.base_sha !== process.env.CI_MERGE_REQUEST_DIFF_BASE_SHA) {
+      console.error("ERROR: MR revision changed; run a pipeline for its current head/base."); process.exit(1);
+    }
+    process.stdout.write(v.author?.username ?? "");
   });
 ')
 case "$author" in
   dependabot|renovate-bot|gitlab-bot) exit 0 ;;
 esac
 
-changed=$(git diff --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA...$CI_COMMIT_SHA")
-non_doc=$(printf '%s\n' "$changed" | awk '
-  /\.md$/ { next }
-  /^docs\// { next }
-  /^specs\// { next }
-  NF { print; found=1; exit }
-')
-if [[ -z "$non_doc" ]]; then
-  exit 0
-fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git diff --name-only -z "$CI_MERGE_REQUEST_DIFF_BASE_SHA...$CI_COMMIT_SHA" >"$tmp/paths"
+non_doc=$(node -e '
+  const fs=require("node:fs");
+  const paths=fs.readFileSync(process.argv[1],"utf8").split("\0").filter(Boolean);
+  console.log(paths.some(p=>!p.endsWith(".md")&&!p.startsWith("docs/")&&!p.startsWith("specs/")) ? "yes" : "no");
+' "$tmp/paths")
+if [[ "$non_doc" == "no" ]]; then exit 0; fi
 
 diff_hash=$(ci/gitlab/audit-diff-hash.sh)
-notes=$(curl --fail --silent --show-error \
-  --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-  "${mr_url}/notes?per_page=100&sort=desc&order_by=created_at")
-
-NOTES_JSON="$notes" DIFF_HASH="$diff_hash" node <<'NODE'
-const notes = JSON.parse(process.env.NOTES_JSON);
-const hash = process.env.DIFF_HASH;
-const required = ["d091-audit:v1", "prepr-audit:v1"];
-const missing = required.filter(marker =>
-  !notes.some(note => typeof note.body === "string" &&
-    note.body.includes(`<!-- ${marker}`) && note.body.includes(`diff:${hash}`)),
-);
-if (missing.length) {
-  console.error(`ERROR: missing exact-diff GitLab MR audit marker(s): ${missing.join(", ")}`);
-  console.error(`Expected diff hash: ${hash}`);
-  process.exit(1);
-}
-console.log(`Audit markers match MR diff ${hash}.`);
-NODE
+: >"$tmp/notes.ndjson"
+page=1
+while :; do
+  curl --fail --silent --show-error --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+    "${mr_url}/notes?per_page=100&page=${page}&sort=desc&order_by=created_at" >"$tmp/page.json"
+  count=$(node -e '
+    const fs=require("node:fs"), page=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+    if(!Array.isArray(page)) throw new Error("Invalid GitLab notes page");
+    fs.appendFileSync(process.argv[2],JSON.stringify(page)+"\n"); console.log(page.length);
+  ' "$tmp/page.json" "$tmp/notes.ndjson")
+  if (( count < 100 )); then break; fi
+  page=$((page + 1))
+done
+node ci/gitlab/check-audit-notes.mjs "$tmp/notes.ndjson" "$diff_hash" "$CI_COMMIT_SHA"

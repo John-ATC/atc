@@ -17,7 +17,10 @@ unexpected=$(awk '
 ' "$restore_log")
 total_err=$(awk '/^pg_restore: error:/ { count++ } END { print count + 0 }' "$restore_log")
 
-if (( unexpected > 0 )) || { (( restore_rc != 0 )) && (( total_err == 0 )); }; then
+fatal=$(awk '/^pg_restore: (fatal:|error: (could not connect|connection to|could not read|could not write|input file|unsupported version))/ { count++ } END { print count + 0 }' "$restore_log")
+if (( restore_rc > 1 || unexpected > 0 || fatal > 0 )) ||
+   { (( restore_rc == 1 )) && (( total_err == 0 )); } ||
+   { (( restore_rc == 0 )) && (( total_err != 0 )); }; then
   echo "ERROR: staging restore contained unexpected failures." >&2
   cat "$restore_log" >&2
   exit 1

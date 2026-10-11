@@ -27,14 +27,29 @@ OWNED RUNNER CONTRACT
 
 Every job is tagged atc, owned, and linux. Register the owned 4-CPU/6-GB Linux
 runner with a single-job limit and a 3-CPU/3-GB unprivileged build allocation.
-It must provide Node 24, Corepack, Git, curl, Ruby, Docker CLI, gitleaks, jq,
-sha256sum, PostgreSQL client 17, and the libraries required by Playwright.
+The job image is a pinned multi-architecture Node 24 Bookworm digest.
+ci/gitlab/install-tools.sh installs the exact reviewed packages and checksum-
+verified binaries needed by each job, then executes them to validate availability.
+This includes Ruby, Docker CLI 28.5.1, gitleaks 8.24.3, jq, PostgreSQL client
+17.11, Python venv, and QEMU. The runner host's tools are not job prerequisites.
+The GitLab secret scanner explicitly extends gitleaks' default rules. Its
+production fixture scans real clean/planted Git history before scanning the
+repository. The legacy root config contains only an allowlist, so it cannot
+serve as the active GitLab ruleset. The two public local-test encryption keys
+are exact-value exceptions; arbitrary secrets in .gitlab-ci.yml remain scanned.
+PostgreSQL packages use the official signed PGDG repository and a pinned key
+checksum. Unavailable pins fail the job; update them through a reviewed change.
+Playwright installs its lockfile-selected Chromium and Linux dependencies in
+both E2E and staging before browser tests.
 The runner must permit full, non-shallow clones; GIT_DEPTH=0 is enforced.
 
 Only e2e_local receives a privileged service: the official
 docker:28.5.1-dind-rootless image, capped by runner configuration at 1 CPU and
 1.5 GB. Do not mount the host Docker socket. The owned runner and service must
-support amd64 execution on ARM64 through QEMU; Rosetta is not a prerequisite.
+support amd64 execution on ARM64 through the installed QEMU interpreter;
+Rosetta is not a prerequisite. prepare-postgrest.sh verifies and executes the
+actual PostgREST archive. Its ARM wrapper bounds GHC's address-space reservation
+and heap so QEMU does not exhaust the 3-GB build allocation at startup.
 
 The E2E job starts its own pgvector container. ATC_PGVECTOR_IMAGE must be an
 immutable image reference containing @sha256:. POSTGREST_SHA256 must be the
@@ -78,9 +93,9 @@ Repository or runner configuration:
 - ATC_VERCEL_CLI_VERSION (audited pipeline pin: 63.1.2)
 - ATC_SEMGREP_VERSION (audited pipeline pin: 1.180.0)
 - ATC_RENOVATE_VERSION (audited pipeline pin: 44.149.3)
-- ATC_GITLEAKS_VERSION (exact x.y.z installed on the owned runner)
+- ATC_GITLEAKS_VERSION (audited pipeline and installer pin: 8.24.3)
 - ATC_PGVECTOR_IMAGE (image@sha256:digest)
-- POSTGREST_SHA256
+- POSTGREST_SHA256 (audited v14.12 archive checksum in .gitlab-ci.yml)
 - STAGING_PIPELINE_ENABLED
 - RAG_BETA_URL, RAG_BETA_HEALTH_URL
 - STAGING_URL, STAGING_HEALTH_URL
@@ -116,7 +131,7 @@ URL a wildcard variable.
   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
   SUPABASE_SERVICE_ROLE_KEY, APP_BASE_URL, STRIPE_TEST_SECRET_KEY,
   STRIPE_WEBHOOK_SECRET.
-- nightly-tests: the same eight test-only keys as isolation-tests. These are
+- nightly-tests: the same nine test-only keys as isolation-tests. These are
   distinct scoped entries even when the reviewed values are identical.
 - staging: PROD_DB_URL (read-only dump source), STAGING_DB_URL,
   TEST_E2E_OWNER_EMAIL, TEST_E2E_OWNER_PASSWORD, ANTHROPIC_API_KEY_TEST,
@@ -141,9 +156,16 @@ are safe to disclose. The test scopes must never contain PROD_DB_URL,
 SUPABASE_PROD_DB_URL, or SUPABASE_RAG_PROD_DB_URL.
 
 The source inventory also recorded GH_PAT and GITHUB_TOKEN. They are not copied
-to GitLab. The audit gate uses GitLab's ephemeral same-project CI_JOB_TOKEN;
-GITLAB_RELEASE_TOKEN and RENOVATE_TOKEN are narrowly scoped destination
-credentials. No live database, domain, project, or credential value is present.
+to GitLab. The audit gate uses GitLab's ephemeral same-project CI_JOB_TOKEN for read-only
+MR and notes access (https://docs.gitlab.com/ci/jobs/ci_job_token/). Audit agents
+post through the operator's existing authenticated glab session, never through
+a job token: scripts/post-audit-comment.sh --gitlab HTTPS_MR_URL PREFIX REPORT.
+The exact head and shared raw Git diff hash must match; all notes are paginated.
+A changed head invalidates both audits even if the diff is unchanged.
+GITLAB_RELEASE_TOKEN and RENOVATE_TOKEN remain separate narrowly scoped
+credentials. The historical GitHub producer is used only for GitHub PRs.
+
+No live database or credential value is present in this file.
 
 MANUAL WEB PIPELINE SELECTORS
 
@@ -186,12 +208,19 @@ WORKFLOW ACCOUNTING
 
 VERIFICATION AND FIRST RUN
 
-1. Run ruby ci/gitlab/verify.rb, ruby ci/gitlab/verify-falsifiers.rb, and
-   ci/gitlab/test-pg-restore-filter.sh plus ci/gitlab/test-docker-api-ready.sh.
-   CI runs all four. The semantic
-   falsifiers reject six unsafe mutations; the restore fixtures cover clean,
-   tolerated, unexpected, and unexplained nonzero outcomes; Docker fixtures
-   cover delayed readiness and a bounded never-ready failure.
+1. Run ruby ci/gitlab/verify-falsifiers.rb, ci/gitlab/test-pg-restore-filter.sh,
+   ci/gitlab/test-docker-api-ready.sh, and node ci/gitlab/test-audit-roundtrip.mjs.
+   CI runs these consumers. The verifier compares the complete pipeline against
+   pipeline-contract.json before crossing every reviewed input partition. New
+   variables, literals, inherited settings, commands, environments, cache paths,
+   stages, and needs fail closed. The falsifiers mutate every executable job and
+   shell helper. Audit roundtrip fixtures use 8,000 real Git paths and valid
+   markers beyond the first notes page. Restore fixtures reject fatal statuses
+   even when a tolerated diagnostic appears first.
+   Contract updates require review of every changed row, then explicit
+   ruby ci/gitlab/refresh-contract.rb --accept-reviewed-contract and independent
+   acceptance of the resulting exact head. Never refresh from an unreviewed
+   candidate merely to make the validator pass.
 2. Lint .gitlab-ci.yml with the destination GitLab CI Lint API before enabling
    any pipeline. Local YAML validation cannot prove instance-specific includes,
    licensed features, protected-environment rules, or runner availability.

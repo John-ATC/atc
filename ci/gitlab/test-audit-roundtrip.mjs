@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const root = path.resolve(import.meta.dirname, "../..");
+const temp = mkdtempSync(path.join(tmpdir(), "atc-audit-consumer-"));
+const repo = path.join(temp, "repo");
+const bin = path.join(temp, "bin");
+mkdirSync(repo); mkdirSync(bin); mkdirSync(path.join(repo, "ci/gitlab"), { recursive: true });
+mkdirSync(path.join(repo, "scripts"));
+for (const file of ["post-audit-comment.sh", "require-vars.sh", "audit-diff-hash.sh", "verify-audit-markers.sh", "check-audit-notes.mjs"]) {
+  cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
+}
+cpSync(path.join(root, "scripts/post-audit-comment.sh"), path.join(repo, "scripts/post-audit-comment.sh"));
+let env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FIXTURE_DIR: temp };
+function run(command, args, ok = true) {
+  const result = spawnSync(command, args, { cwd: repo, env, encoding: "utf8", maxBuffer: 2_000_000 });
+  assert.equal(result.status === 0, ok, `${command} ${args.join(" ")}: ${result.status}\n${result.stdout}\n${result.stderr}`);
+  return result.stdout.trim();
+}
+try {
+  run("git", ["init", "-b", "feature/audit"]);
+  run("git", ["config", "user.email", "audit-fixture@example.invalid"]);
+  run("git", ["config", "user.name", "Audit Fixture"]);
+  run("git", ["add", "."]); run("git", ["commit", "-qm", "Fixture base"]);
+  const base = run("git", ["rev-parse", "HEAD"]);
+  mkdirSync(path.join(repo, "source"));
+  for (let i = 0; i < 8000; i++) writeFileSync(path.join(repo, "source", `file-${String(i).padStart(5, "0")}.ts`), `export const n = ${i};\n`);
+  run("git", ["add", "."]); run("git", ["commit", "-qm", "Large audited change"]);
+  const head = run("git", ["rev-parse", "HEAD"]);
+  const mr = { iid: 7, sha: head, source_branch: "feature/audit", diff_refs: { base_sha: base, head_sha: head }, author: { username: "reviewer" } };
+  writeFileSync(path.join(temp, "mr.json"), JSON.stringify(mr));
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify(Array.from({ length: 100 }, (_, id) => ({ id, body: `Discussion ${id}` }))));
+  writeFileSync(path.join(temp, "report"), "Independent audit passed.\n");
+  const adapter = `#!${process.execPath}
+const fs=require('node:fs'),path=require('node:path');
+const args=process.argv.slice(2),dir=process.env.FIXTURE_DIR;
+const endpoint=args.find(a=>a.includes('/merge_requests/'))||'';
+const notesFile=path.join(dir,'notes.json');
+let value;
+if(args.includes('POST')){
+ if(path.basename(process.argv[1])!=='glab') process.exit(19);
+ const input=args[args.indexOf('--input')+1],body=JSON.parse(fs.readFileSync(input)).body;
+ const notes=JSON.parse(fs.readFileSync(notesFile)); value={id:notes.length+1,body}; notes.push(value); fs.writeFileSync(notesFile,JSON.stringify(notes));
+}else if(endpoint.includes('/notes?')){
+ const page=Number(endpoint.match(/[?&]page=(\\d+)/)?.[1]);
+ if(!page) process.exit(20);
+ const notes=JSON.parse(fs.readFileSync(notesFile)); value=notes.slice((page-1)*100,page*100);
+ fs.appendFileSync(path.join(dir,'pages'),String(page)+'\\n');
+}else value=JSON.parse(fs.readFileSync(path.join(dir,'mr.json')));
+process.stdout.write(JSON.stringify(value));
+`;
+  for (const tool of ["glab", "curl"]) writeFileSync(path.join(bin, tool), adapter, { mode: 0o755 });
+  env = { ...env, CI_API_V4_URL: "https://gitlab.example.invalid/api/v4", CI_PROJECT_ID: "91", CI_MERGE_REQUEST_IID: "7", CI_JOB_TOKEN: "fixture-read-token", CI_COMMIT_SHA: head, CI_MERGE_REQUEST_DIFF_BASE_SHA: base };
+  const url = "https://gitlab.example.invalid/team/atc/-/merge_requests/7";
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
+  const goodNotes = readFileSync(path.join(temp, "notes.json"), "utf8");
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  assert.match(readFileSync(path.join(temp, "pages"), "utf8"), /2\n/);
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", "--check", url]);
+  const hash = run("bash", ["ci/gitlab/audit-diff-hash.sh"]);
+  assert.match(goodNotes, new RegExp(`diff:${hash} head:${head}`));
+  for (const bad of [
+    JSON.parse(goodNotes).slice(0, 101),
+    JSON.parse(goodNotes.replaceAll(hash, "0".repeat(64))),
+    JSON.parse(goodNotes.replaceAll(`head:${head}`, `head:${base}`)),
+    JSON.parse(goodNotes).map(note => ({ ...note, body: note.body.replaceAll(` diff:${hash}`, ` -->\n diff:${hash}`) })),
+  ]) {
+    writeFileSync(path.join(temp, "notes.json"), JSON.stringify(bad));
+    run("bash", ["ci/gitlab/verify-audit-markers.sh"], false);
+  }
+  writeFileSync(path.join(temp, "notes.json"), goodNotes);
+  writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...mr, sha: base }));
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")], false);
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"], false);
+  console.log("OK: actual GitLab producer/gate agree across 8,000 paths and page 2; stale, split, missing and moved-head markers fail.");
+} finally { rmSync(temp, { recursive: true, force: true }); }

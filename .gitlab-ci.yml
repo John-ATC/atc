@@ -1,10 +1,10 @@
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-    - if: '$CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $ATC_SCHEDULE_KIND =~ /^(nightly|contracts|dependencies|prod-drift|supabase-advisor)$/'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB =~ /^(create-release|inngest-sync|contracts|prod-drift|supabase-advisor|dependency-updates|dependency-controls-gap|dependency-ignore-adapter)$/'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
     - when: never
 
 stages:
@@ -18,15 +18,18 @@ stages:
   - blocked-controls
 
 default:
+  image: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
   tags:
     - atc
     - owned
     - linux
   interruptible: true
   before_script:
+    - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
     - ci/gitlab/bootstrap.sh
   cache:
     key:
+      prefix: "atc-$CI_PROJECT_ID-$CI_COMMIT_REF_PROTECTED"
       files:
         - pnpm-lock.yaml
     paths:
@@ -38,6 +41,8 @@ variables:
   INNGEST_SERVE_URL: "https://ai-travelconcierge.com/api/inngest"
   PRODUCTION_HEALTH_URL: "https://ai-travelconcierge.com/api/health"
   RAG_PRODUCTION_HEALTH_URL: "https://rag.ai-travelconcierge.com/api/health"
+  POSTGREST_SHA256: "086e1ce85b597cd69d8e0ed0969abdecb4bc63572eaa63b162c6cfda993c0487"
+  ATC_GITLEAKS_VERSION: "8.24.3"
   ATC_VERCEL_CLI_VERSION: "63.1.2"
   ATC_SEMGREP_VERSION: "1.180.0"
   ATC_RENOVATE_VERSION: "44.149.3"
@@ -45,8 +50,8 @@ variables:
 .code_rules:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-    - if: '$CI_COMMIT_BRANCH =~ /^release\//'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
     - when: never
 
 guards_build:
@@ -141,12 +146,14 @@ unit_tests:
 secret_scan:
   extends: .code_rules
   stage: verify
-  before_script: []
+  before_script:
+    - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   script:
     - command -v gitleaks
     - ci/gitlab/require-vars.sh ATC_GITLEAKS_VERSION
     - test "$(gitleaks version)" = "$ATC_GITLEAKS_VERSION"
-    - gitleaks git --config=.gitleaks.toml --redact --no-banner .
+    - ci/gitlab/test-gitleaks-fail-closed.sh
+    - gitleaks git --config=ci/gitlab/gitleaks.toml --redact --no-banner .
 
 cve_scan:
   extends: .code_rules
@@ -182,7 +189,8 @@ contract_tests:
 
 audit_marker_gate:
   stage: verify
-  before_script: []
+  before_script:
+    - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - when: never
@@ -192,12 +200,14 @@ audit_marker_gate:
 gitlab_migration_validation:
   extends: .code_rules
   stage: verify
-  before_script: []
+  before_script:
+    - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   script:
     - ruby ci/gitlab/verify.rb
     - ruby ci/gitlab/verify-falsifiers.rb
     - ci/gitlab/test-pg-restore-filter.sh
     - ci/gitlab/test-docker-api-ready.sh
+    - node ci/gitlab/test-audit-roundtrip.mjs
 
 semgrep_source_analysis:
   extends: .code_rules
@@ -225,23 +235,17 @@ database_isolation:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       when: manual
       allow_failure: false
-    - if: '$CI_COMMIT_BRANCH =~ /^release\//'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
       when: manual
       allow_failure: false
     - when: never
   needs:
-    - job: typecheck
-      optional: true
-    - job: lint
-      optional: true
-    - job: unit_tests
-      optional: true
-    - job: secret_scan
-      optional: true
-    - job: contract_tests
-      optional: true
-    - job: semgrep_source_analysis
-      optional: true
+    - typecheck
+    - lint
+    - unit_tests
+    - secret_scan
+    - contract_tests
+    - semgrep_source_analysis
   script:
     - ci/gitlab/database-isolation.sh
   artifacts:
@@ -297,7 +301,7 @@ e2e_local:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       when: manual
       allow_failure: false
-    - if: '$CI_COMMIT_BRANCH =~ /^release\//'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
       when: manual
       allow_failure: false
     - when: never
@@ -388,7 +392,7 @@ deploy_rag_beta:
     name: beta/atc-rag
     url: $RAG_BETA_URL
   rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - apps/rag/**/*
         - packages/**/*
@@ -413,7 +417,7 @@ deploy_staging:
     name: staging
     url: $STAGING_URL
   rules:
-    - if: '$CI_COMMIT_BRANCH =~ /^release\// && $STAGING_PIPELINE_ENABLED == "true"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == "true"'
       when: manual
       allow_failure: false
     - when: never
@@ -448,7 +452,7 @@ deploy_production:
     name: production
     url: $PRODUCTION_URL
   rules:
-    - if: '$CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == "true"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == "true"'
       when: manual
       allow_failure: false
     - when: never
@@ -485,7 +489,8 @@ create_release_branch:
   stage: release
   environment:
     name: release-automation
-  before_script: []
+  before_script:
+    - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "create-release"'
     - when: never
@@ -508,7 +513,8 @@ dependency_updates:
 
 dependency_controls_gap:
   stage: blocked-controls
-  before_script: []
+  before_script:
+    - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "dependency-controls-gap"'
     - when: never
@@ -517,7 +523,8 @@ dependency_controls_gap:
 
 dependency_ignore_signal_blocked:
   stage: blocked-controls
-  before_script: []
+  before_script:
+    - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $ATC_MANUAL_JOB == "dependency-ignore-adapter"'
     - when: never
