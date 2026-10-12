@@ -1,26 +1,25 @@
-# Session state — last updated 2026-10-11
+# Session state — last updated 2026-10-12 01:42 EDT
 
 ## Just completed
-- Recovered ATC source/history and available issue evidence into private GitLab and durable local archives. Upstream GitHub metadata remains inaccessible; recovered issue states are historical and coverage is partial.
-- Migration MR !1 source `850e5e76` passed all 11 automatic jobs and two independent source reviews. Its required database job reached PostgreSQL TCP readiness, then rejected the witness filesystem observation. The pinned PostgreSQL image reports the human-readable name as UNKNOWN while its numeric kernel type is the expected cgroup2 value. None of the seven test families ran; resource and cleanup acceptance remain unproven, and the browser job remains unplayed. The earlier unbounded-service-PID failure is preserved as historical evidence.
-- Integrated the pinned-image startup repair, durable sanitized command/family diagnostics and measured resource evidence. Both database launch paths wait for final TCP readiness; browser cleanup verifies removal of owned anonymous data volumes. Invalid saved diagnostics are rejected and replaced with bounded failure evidence; mandatory helper invocation also handles filesystem aliases. Requested child limits remain explicit; actual shared-parent enforcement is measured separately.
-- The existing main TEST database was restored on its unchanged free plan. Its actual read-only RLS and grants comparisons pass. A separate SQL-only RAG catalog target now has all 38 migrations within that TEST instance; all four read-only catalog comparisons pass. It does not provide Supabase Auth/API integration.
+- Recovered the latest available ATC source and preserved its hosted issue/MR history in the local migration archive. GitHub remains unavailable; recovered statuses are historical and any field gaps stay disclosed.
+- Kept private GitLab migration MR !1 as the active ATC destination. Its last observed source `850e5e76` had 11 automatic jobs pass; the database job stopped at `RESOURCE_BOUNDS` before test families, and the isolated browser job remained manual.
+- Restarted only the dedicated `gitlab-ci` Colima profile after read-only checks found a persistent dying descendant. Fresh read-only evidence confirms the exact service parent is quiescent with zero current PIDs, descendants, denials, and active Docker containers. No database probe was run.
+- Completed a bounded PID-limit contract census. Fixed the native probe's missing Docker-null failing-direction control: 66 offline controls and 8 production-removal falsifiers now pass. The pinned source commit/tree were verified in the nested ATC object database.
+- Repaired the candidate resource-bound test contract in commit `2374fad42b9ed084e360f7d541e2d9861b509991` on local `codex/gitlab-cicd`: E2E null/absent PidsLimit receipt replay and final checks, ordinary-child invalid values, plus normalization/exact-128/launch-flag removal falsifiers. The focused suite passes 1478 controls and 31 production reversions; the integrated full `pnpm verify` gate passes. Fresh exact-hash review is still pending.
 
 ## In flight
-- Private GitLab migration MR: https://gitlab.com/harvieux-enterprises-group/atc/-/merge_requests/1
-- The installed GitLab Runner does not support a direct service PID-limit setting. A dedicated service ancestor enforces 512 tasks, with a never-started carrier exposing only a read-only ancestor view to the build/helper. The source verifies the actual service witness ancestry, immutable identities, absolute-zero denial counters and continuity. The two affected jobs select a dedicated project runner and pinned rootless service image. The actual dedicated runner configuration passed independent acceptance and is active. The required database job observed parent512 and its sole descendant with zero PID denials, but rejected the separate service filesystem check. Full resource/runtime acceptance is still required.
-- Integrated the numeric kernel filesystem-type repair at all three probe sites. Strict mount, device, ancestry, counter, baseline and cap checks remain required. A complete-path census and native full-probe compatibility checks precede fresh hosted dispatch. The supervisor owns combined local verification, independent reviews of this revision and its binding to the existing active runner, updated review notes and fresh hosted acceptance. The process-limit and maintenance failure-path censuses are preserved in the private migration kit. Existing CPU, memory, concurrency and privilege boundaries remain required.
-- Both actual database isolation and browser E2E jobs must pass with required families, resource evidence and verified cleanup before protected `dev` merge.
-- Default TEST drift needs separately verified main/RAG SQL targets and protected, narrowly scoped monitoring credentials. Both reset scripts now explicitly revoke PUBLIC CREATE while retaining PUBLIC USAGE and owner DDL. The reviewed live TEST correction and independent recheck passed: the monitor has no application-data access or application-schema CREATE privilege. Existing main-database TEMP privileges are disclosed and unchanged. Credential publication awaits specific authorization to upload the two TEST monitoring URLs into GitLab’s protected monitoring/test-drift environment. No production database changes occurred.
+- GitLab migration of Harvey, AoP, and ATC; Harvey and AoP protected migration MRs were merged and verified. ATC MR !1 still lacks passing database-resource and manual browser evidence.
+- The isolated native probe remains unexecuted. Its driver/preparation/proof must be rebound to the latest ATC candidate commit and reviewed independently on exact hashes before the one-time claim can be consumed.
+- Hosted dispatches remain paused until the source contract repair passes full local verification and independent review. Keep source and issues archived locally.
 
 ## Next step
-- Complete integrated verification and actual required source jobs. Verify the TEST catalog targets and default checks, then finalize the protected merge.
+- Commit this session checkpoint, bind the native-probe driver and preparation to the resulting exact ATC candidate, rerun `pnpm verify`, then request independent exact-hash acceptance. Do not dispatch hosted jobs or consume the single-use probe claim before those gates pass.
 
 ## Blocked on user
-- Specific approval to upload SUPABASE_TEST_DB_URL and SUPABASE_RAG_TEST_DB_URL into the private GitLab ATC project’s protected monitoring/test-drift environment. Automatic approval review required authorization naming these credentials and destination. Source verification and already-configured database/browser jobs continue independently.
-- Production deployment authentication remains a separate activation requirement.
+- Specific approval to upload `SUPABASE_TEST_DB_URL` and `SUPABASE_RAG_TEST_DB_URL` into the private GitLab ATC project’s protected `monitoring/test-drift` environment. A prior generic approval did not name these credentials and destination, and automatic approval review rejected that upload.
+- Production deployment authentication remains separate from CI migration.
 
 ## Open questions
-- Native GitLab issue #561 records the pre-existing LHCI configuration incompatibility; #562 records the historical RAG aggregation timestamp mismatch. #563 tracks the broader pre-existing script alias-handling class, with current caller protections documented. #564 tracks diagnostic error classification; #565 tracks reusable independent runner-profile preflight checks.
-- Imported issue/PR states are historical evidence; preserve local archive versions during further work.
-- Production deployments, schedules and issue sweeps remain inactive.
+- GitLab issue #561 records the existing LHCI incompatibility; #562 the historical RAG aggregation timestamp mismatch; #563 script alias handling; #564 diagnostic error classification; #565 reusable runner-profile preflight checks.
+- The PID-limit census found and the candidate test commit addresses the E2E null normalization and ordinary-child exact-128 falsifier gaps. The remaining daemon-controller capability observation stays informational under the measured shared-parent policy.
+- Production deployments, schedules, and issue sweeps remain inactive.
