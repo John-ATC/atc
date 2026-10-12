@@ -1,4 +1,4 @@
-# Session state — last updated 2026-10-12 02:05 EDT
+# Session state — last updated 2026-10-12 09:51 EDT
 
 ## Just completed
 - Recovered the latest available ATC source and preserved its hosted issue/MR history in the local migration archive. GitHub remains unavailable; recovered statuses are historical and any field gaps stay disclosed.
@@ -15,8 +15,8 @@
 ## Next step
 - Preserve the failed-before-native receipt and do not retry the one-attempt probe. Continue local migration handoff work. Before any future hosted push, resolve the specific TEST credential approval requirement and confirm a reviewed, passing ATC database-resource path; the manual browser test remains a separate acceptance gate.
 
-## Blocked on user
-- Specific approval to upload `SUPABASE_TEST_DB_URL` and `SUPABASE_RAG_TEST_DB_URL` into the private GitLab ATC project’s protected `monitoring/test-drift` environment. A prior generic approval did not name these credentials and destination, and automatic approval review rejected that upload.
+## Credential transfer status
+- The user explicitly authorized uploading `SUPABASE_TEST_DB_URL` and `SUPABASE_RAG_TEST_DB_URL` to the private GitLab ATC project’s protected `monitoring/test-drift` environment. No upload has occurred: values are absent from the local process environment and dotenv files, existing GitLab values are masked/hidden, and the Mac Passwords app is locked. Await owner unlock or owner-managed variable creation; never expose values in logs or chat.
 - Production deployment authentication remains separate from CI migration.
 
 ## Open questions
