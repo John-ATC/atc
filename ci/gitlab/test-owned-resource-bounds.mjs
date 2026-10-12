@@ -74,11 +74,12 @@ function setup(options = {}) {
   const resource = createOwnedResourceBounds(context, effect);
   return { root, resource, state, context, effect };
 }
-function rejection(options, phase = "baseline") {
+function rejection(options, phase = "baseline", expected = null) {
   const test = setup(options);
   if (phase === "final") { assert.equal(test.resource.capture("baseline").passed, true); test.state.phase = "final"; }
   const result = test.resource.capture(phase);
   assert.equal(result.passed, false, `Expected rejection: ${JSON.stringify(result.evidence.errors)}`);
+  if (expected !== null) assert.ok(result.evidence.errors.includes(expected), `Expected ${expected}: ${JSON.stringify(result.evidence.errors)}`);
   assert.equal(test.resource.evidence.passed, false);
   const saved = readFileSync(test.resource.output, "utf8");
   assert.equal(saved.includes(secret), false);
@@ -366,6 +367,16 @@ try {
     item => { item.HostConfig.Memory = 0; }, item => { item.HostConfig.MemorySwap = -1; },
     item => { item.State.OOMKilled = true; }, item => { item.State.Running = false; }, item => { delete item.State.OOMKilled; },
   ]) rejection({ inspect: items => mutation(items[0]) });
+  for (const [mutation, expected] of [
+    [item => { item.HostConfig.PidsLimit = null; }, "CHILD_REQUEST_CHANGED"],
+    [item => { delete item.HostConfig.PidsLimit; }, "CHILD_REQUEST_CHANGED"],
+    [item => { item.HostConfig.PidsLimit = 64; }, "CHILD_REQUEST_CHANGED"],
+    [item => { item.HostConfig.PidsLimit = 127; }, "CHILD_REQUEST_CHANGED"],
+    [item => { item.HostConfig.PidsLimit = 129; }, "CHILD_REQUEST_CHANGED"],
+    [item => { item.HostConfig.PidsLimit = -1; }, "CHILD_REQUEST_CHANGED"],
+    [item => { item.HostConfig.PidsLimit = 0; }, "CHILD_REQUEST_CHANGED"],
+    [item => { item.HostConfig.PidsLimit = 128.5; }, "INVALID_CHILD_REQUEST"],
+  ]) rejection({ inspect: items => mutation(items[0]) }, "baseline", expected);
   for (const [from, to] of [
     ["memory.max=3221225472", "memory.max=3221225473"], ["cpu.max=300000 100000", "cpu.max=300001 100000"],
     ["memory.events=oom 0", "memory.events=oom 1"], ["inode=100", "inode=200"],
@@ -500,16 +511,30 @@ try {
     assert.equal(restored.capture("final").passed, true, "Valid saved domain variants must remain acceptable");
   }
 
-  const untagged = setup();
   const e2eRun = "atc-e2e-1234-abcdef123456";
   const immutableImage = "pgvector/pgvector@sha256:" + "8".repeat(64);
-  untagged.state.items[0].Name = "/" + e2eRun;
-  untagged.state.items[0].Config.Image = immutableImage;
-  untagged.state.items[0].Config.Labels["atc.owned-isolation"] = e2eRun;
-  const e2e = createOwnedResourceBounds({ ...untagged.context, run: e2eRun, witnessImage: immutableImage }, untagged.effect);
-  assert.equal(e2e.capture("baseline").passed, true, "An immutable image digest does not require a tag");
-  assert.equal(e2e.capture("final").passed, true);
-  assert.equal(e2e.evidence.passed, true);
+  // Docker inspect encodes an unset *int64 PidsLimit as JSON null. Preserve that
+  // canonical receipt value for both that API shape and a defensive absent field.
+  for (const absentPids of ["null", "absent"]) {
+    const untagged = setup({ inspect: items => {
+      if (absentPids === "null") items[0].HostConfig.PidsLimit = null;
+      else delete items[0].HostConfig.PidsLimit;
+    } });
+    untagged.state.items[0].Name = "/" + e2eRun;
+    untagged.state.items[0].Config.Image = immutableImage;
+    untagged.state.items[0].Config.Labels["atc.owned-isolation"] = e2eRun;
+    const e2e = createOwnedResourceBounds({ ...untagged.context, run: e2eRun, witnessImage: immutableImage }, untagged.effect);
+    assert.equal(e2e.capture("baseline").passed, true, "An immutable image digest does not require a tag");
+    assert.equal(JSON.parse(readFileSync(e2e.output, "utf8")).baseline.containers[0].requestedChildLimits.pids, null);
+    untagged.state.phase = "final";
+    const resumedE2e = createOwnedResourceBounds({ ...untagged.context, run: e2eRun, witnessImage: immutableImage, resume: true }, untagged.effect);
+    assert.equal(resumedE2e.capture("final").passed, true);
+    const receipt = JSON.parse(readFileSync(resumedE2e.output, "utf8"));
+    assert.equal(receipt.baseline.containers[0].requestedChildLimits.pids, null);
+    assert.equal(receipt.final.containers[0].requestedChildLimits.pids, null);
+    assert.equal(resumedE2e.evidence.passed, true);
+    cases++;
+  }
 
   const resume = setup();
   assert.equal(resume.resource.capture("baseline").passed, true);
@@ -570,6 +595,9 @@ try {
     }
   }
 
+  const isolationSource = readFileSync(process.env.ATC_OWNED_ISOLATION_SOURCE ?? path.join(import.meta.dirname, "owned-isolation.mjs"), "utf8");
+  const launch = '"--cpus", "1", "--pids-limit", "128", "--security-opt", "no-new-privileges:true",';
+  assert.ok(isolationSource.includes(launch), "Every ordinary owned service must request the exact 128-PID child limit.");
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
@@ -601,6 +629,8 @@ try {
       ["remove-parent-gate", 'snapshot.result = evaluateOwnedResourceBounds(snapshot, phase === "final" ? evidence.baseline : null);', 'snapshot.result = { passed: true, status: "observed-contained", errors: [], childEnforcement: false };'],
       ["mislabel-child-enforcement", 'childEnforcement: false,\n    nameIsHostInspectedOuterId', 'childEnforcement: true,\n    nameIsHostInspectedOuterId'],
       ["reuse-baseline-at-completion", 'snapshot.service = parseCgroupObservation(docker(["exec", witness.id, "sh", "-c", cgroupProbeScript, "--", serviceChallenge]), serviceChallenge);', 'snapshot.service = phase === "final" ? evidence.baseline.service : parseCgroupObservation(docker(["exec", witness.id, "sh", "-c", cgroupProbeScript, "--", serviceChallenge]), serviceChallenge);'],
+      ["coerce-null-pids-to-zero", "pids: host.PidsLimit ?? null", "pids: host.PidsLimit ?? 0"],
+      ["remove-ordinary-exact-pids-guard", '&& requested.nanoCpus === 1e9 && requested.pids === 128, "CHILD_REQUEST_CHANGED");', '&& requested.nanoCpus === 1e9, "CHILD_REQUEST_CHANGED");'],
     ];
     for (const [name, old, replacement] of reversions) {
       assert.ok(source.includes(old), `Reversion must change production behavior: ${name}`);
@@ -616,6 +646,15 @@ try {
       assert.equal(result.error, undefined, `Reversion must fail a check, not its harness: ${name}`);
       assert.match(result.stderr, /AssertionError/);
     }
+    const launchMutant = path.join(fixture, "remove-ordinary-pids-launch.mjs");
+    writeFileSync(launchMutant, isolationSource.replace(launch, '"--cpus", "1", "--security-opt", "no-new-privileges:true",'));
+    const launchResult = spawnSync(process.execPath, [path.join(import.meta.dirname, "test-owned-resource-bounds.mjs")], {
+      encoding: "utf8", timeout: 30000, maxBuffer: 1048576,
+      env: { ...process.env, ATC_RESOURCE_PROOF_MODULE: modulePath, ATC_OWNED_ISOLATION_SOURCE: launchMutant },
+    });
+    assert.notEqual(launchResult.status, 0, "Removing the ordinary launch PID flag must fail a production-source control.");
+    assert.equal(launchResult.error, undefined, "The launch-flag control must fail an assertion, not its harness.");
+    assert.match(launchResult.stderr, /AssertionError/);
   }
-  console.log(`OK: measured shared-parent collection; ${cases} controls and 28 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} controls and 31 production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }
