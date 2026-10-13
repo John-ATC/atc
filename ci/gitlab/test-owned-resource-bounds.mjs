@@ -228,10 +228,14 @@ try {
   assert.ok(staleFinalLimit.resource.evidence.final.result.errors.includes("SERVICE_MEMORY_LIMIT_REJECTED")); cases++;
 
   assert.equal(test.resource.evidence.final.service.limits.pids.status, "unbounded", "Direct max remains an explicit raw observation.");
-  const missingMaxSnapshot = structuredClone(test.resource.evidence.final);
-  delete missingMaxSnapshot.service.memoryEvents.max;
-  assert.equal(evaluateOwnedResourceBounds(missingMaxSnapshot, test.resource.evidence.baseline).passed, false,
-    "The evaluator must reject a snapshot missing the required memory.events max counter."); cases++;
+  for (const kind of ["job", "service"]) for (const value of [undefined, -1, 1.5]) {
+    const invalidMaxSnapshot = structuredClone(test.resource.evidence.final);
+    if (value === undefined) delete invalidMaxSnapshot[kind].memoryEvents.max;
+    else invalidMaxSnapshot[kind].memoryEvents.max = value;
+    const result = evaluateOwnedResourceBounds(invalidMaxSnapshot, null);
+    assert.ok(result.errors.includes(`${kind.toUpperCase()}_MEMORY_MAX_COUNTER_UNAVAILABLE`),
+      `The baseline-null evaluator must reject ${kind} memory.events max=${String(value)}.`); cases++;
+  }
   assert.deepEqual(test.resource.evidence.final.result.servicePidContainment, { status: "proven-inherited-upper-bound", upperBound: 512,
     tightestLimitKnown: false, method: "live-service-object-is-sole-descendant-of-authenticated-read-only-parent" });
   assert.notEqual(test.resource.evidence.final.job.identity.namespace, test.resource.evidence.final.service.identity.namespace,
@@ -643,6 +647,7 @@ try {
       ["skip-mount-authentication", 'requireValue(options.length === new Set(options).size', 'requireValue(true || options.length === new Set(options).size'],
       ["ignore-parent-and-child-denials", 'parent?.events?.max === 0 && child?.events?.max === 0', 'true'],
       ["ignore-service-denials", 'check(sample?.pidsEvents?.max === 0,', 'check(kind === "service" || sample?.pidsEvents?.max === 0,'],
+      ["accept-missing-memory-max-counter", 'check(Number.isSafeInteger(sample?.memoryEvents?.max) && sample.memoryEvents.max >= 0,\n      `${kind.toUpperCase()}_MEMORY_MAX_COUNTER_UNAVAILABLE`);', 'check(true, `${kind.toUpperCase()}_MEMORY_MAX_COUNTER_UNAVAILABLE`);'],
       ["ignore-extra-descendants", 'parent?.cgroupStat?.nr_descendants === 1', 'true'],
       ["skip-ancestor-continuity", 'requireProof(["device", "inode", "filesystem", "mount"].every(key => same(parent?.[key], previous?.[key]))\n      && ["name", "device", "inode", "filesystem"].every(key => same(child?.[key], previous?.descendant?.[key])), "SERVICE_PID_ANCESTOR_CHANGED");', 'requireProof(true, "SERVICE_PID_ANCESTOR_CHANGED");'],
       ["reuse-ancestor-baseline-at-completion", 'snapshot.job = parseCgroupObservation(io.local(jobChallenge), jobChallenge, "job");', 'snapshot.job = phase === "final" ? evidence.baseline.job : parseCgroupObservation(io.local(jobChallenge), jobChallenge, "job");'],
