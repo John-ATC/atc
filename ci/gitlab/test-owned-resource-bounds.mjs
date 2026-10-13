@@ -215,6 +215,8 @@ try {
   rejection({ service: value => value.replace("memory.max=2147483648", "memory.max=1610612736") }, "baseline", "SERVICE_MEMORY_LIMIT_REJECTED");
   for (const kind of ["job", "service"]) rejection({ [kind]: (value, state) => state.phase === "final"
     ? value.replace("memory.events=max 0", "memory.events=max 1") : value }, "final", `${kind.toUpperCase()}_MEMORY_MAX_EVENTS_INCREASED`);
+  for (const kind of ["job", "service"]) rejection({ [kind]: (value, state) => state.phase === "final"
+    ? value.split("\n").filter(line => line !== "memory.events=max 0").join("\n") + "\n" : value }, "final", "COUNTERS_UNAVAILABLE");
   const headroomBoundary = setup({ service: value => value.replace("memory.current=32768", "memory.current=1879048192") });
   assert.equal(headroomBoundary.resource.capture("baseline").passed, true, "The exact 256 MiB pre-auth headroom boundary is accepted."); cases++;
   rejection({ service: value => value.replace("memory.current=32768", "memory.current=1879048193") }, "baseline", "SERVICE_BASELINE_HEADROOM_REJECTED");
@@ -226,6 +228,10 @@ try {
   assert.ok(staleFinalLimit.resource.evidence.final.result.errors.includes("SERVICE_MEMORY_LIMIT_REJECTED")); cases++;
 
   assert.equal(test.resource.evidence.final.service.limits.pids.status, "unbounded", "Direct max remains an explicit raw observation.");
+  const missingMaxSnapshot = structuredClone(test.resource.evidence.final);
+  delete missingMaxSnapshot.service.memoryEvents.max;
+  assert.equal(evaluateOwnedResourceBounds(missingMaxSnapshot, test.resource.evidence.baseline).passed, false,
+    "The evaluator must reject a snapshot missing the required memory.events max counter."); cases++;
   assert.deepEqual(test.resource.evidence.final.result.servicePidContainment, { status: "proven-inherited-upper-bound", upperBound: 512,
     tightestLimitKnown: false, method: "live-service-object-is-sole-descendant-of-authenticated-read-only-parent" });
   assert.notEqual(test.resource.evidence.final.job.identity.namespace, test.resource.evidence.final.service.identity.namespace,
@@ -331,7 +337,7 @@ try {
   const parseRejects = (value, code) => {
     assert.throws(() => parseCgroupObservation(value, challenge), error => error.code === code, "Invalid kernel counter input must fail at the production parser."); cases++;
   };
-  for (const [field, required] of [["memory.events", ["oom", "oom_kill"]], ["pids.events", ["max"]], ["cpu.stat", Object.keys(observed.cpuStat)]]) {
+  for (const [field, required] of [["memory.events", ["max", "oom", "oom_kill"]], ["pids.events", ["max"]], ["cpu.stat", Object.keys(observed.cpuStat)]]) {
     for (const key of ["future_counter2", "core_sched.force_idle_usec", "a".repeat(64)]) {
       assert.deepEqual(parseCgroupObservation(plain + `${field}=${key} 0\n`, challenge), parseCgroupObservation(plain, challenge), "Valid ignored counters must leave the retained schema unchanged."); cases++;
       parseRejects(plain + `${field}=${key} 0\n${field}=${key} 1\n`, "INVALID_COUNTER");
@@ -446,6 +452,14 @@ try {
   assert.ok(tamperedResume.evidence.final.errors.includes("UNRECOGNIZED_BASELINE_FIELD"));
   assert.equal(readFileSync(tamperedResume.output, "utf8").includes(secret), false);
   cases++;
+  const missingCounter = setup();
+  assert.equal(missingCounter.resource.capture("baseline").passed, true);
+  const missingCounterEvidence = JSON.parse(readFileSync(missingCounter.resource.output, "utf8"));
+  delete missingCounterEvidence.baseline.service.memoryEvents.max;
+  writeFileSync(missingCounter.resource.output, JSON.stringify(missingCounterEvidence), { mode: 0o600 });
+  const missingCounterResume = createOwnedResourceBounds({ ...missingCounter.context, resume: true }, missingCounter.effect);
+  assert.equal(missingCounterResume.capture("final").passed, false, "A resumed baseline without memory.events max must fail closed.");
+  assert.ok(missingCounterResume.evidence.final.errors.includes("BASELINE_UNAVAILABLE")); cases++;
   for (const preparation of ["missing", "rejected", "malformed"]) {
     const early = setup();
     if (preparation === "rejected") {

@@ -259,7 +259,7 @@ export function parseCgroupObservation(text, challenge, kind = "service") {
       pidsCurrent: numeric(one("pids.current")), pidsPeak: optionalNumeric(one("pids.peak")),
       hostSwapTotalBytes, hostSwapFreeBytes,
     },
-    memoryEvents: counters("memory.events", ["oom", "oom_kill"], memoryKeys),
+    memoryEvents: counters("memory.events", ["max", "oom", "oom_kill"], memoryKeys),
     pidsEvents: counters("pids.events", ["max"], ["max"]),
     cpuStat: counters("cpu.stat", cpuKeys, cpuKeys), servicePidParent,
   };
@@ -393,6 +393,8 @@ export function evaluateOwnedResourceBounds(snapshot, baseline = null) {
       && sample.limits.pids.value > 0 && sample.limits.pids.value <= policy.pids)), "SERVICE_PID_LIMIT_REJECTED");
     check(sample?.memoryEvents?.oom === 0 && sample?.memoryEvents?.oom_kill === 0
       && (sample?.memoryEvents?.oom_group_kill ?? 0) === 0, `${kind.toUpperCase()}_OOM_EVENTS_REJECTED`);
+    check(Number.isSafeInteger(sample?.memoryEvents?.max) && sample.memoryEvents.max >= 0,
+      `${kind.toUpperCase()}_MEMORY_MAX_COUNTER_UNAVAILABLE`);
     check(sample?.pidsEvents?.max === 0, `${kind.toUpperCase()}_PID_DENIAL_REJECTED`);
     check(["observed", "unbounded"].includes(sample?.limits?.swap?.status)
       && Number.isSafeInteger(sample?.usage?.hostSwapTotalBytes), `${kind.toUpperCase()}_SWAP_UNAVAILABLE`);
