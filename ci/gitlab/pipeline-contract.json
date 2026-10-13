@@ -1189,7 +1189,7 @@
       "path": "ci/gitlab/owned-isolation.sh"
     },
     {
-      "sha256": "0b2b1d895d2a67d5620bac3757114b410cb74230795b13624a4cc2dee71650ec",
+      "sha256": "4cefb29c877fac5bfbc17cd807b3426f4727b0974fa511e7f628f878eed97cd6",
       "path": "ci/gitlab/owned-resource-bounds.mjs"
     },
     {
@@ -1277,7 +1277,7 @@
       "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {
-      "sha256": "48a6624209cd99bd9e7904c630693cd803ea0d8b2e36f70608736d865e23e35c",
+      "sha256": "78e9e67946ef96c93b558b0da7eb8c96594b0449ad5554c5e76bc516549a3576",
       "path": "ci/gitlab/test-owned-resource-bounds.mjs"
     },
     {

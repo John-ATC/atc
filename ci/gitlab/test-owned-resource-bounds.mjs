@@ -79,7 +79,8 @@ function rejection(options, phase = "baseline", expected = null) {
   if (phase === "final") { assert.equal(test.resource.capture("baseline").passed, true); test.state.phase = "final"; }
   const result = test.resource.capture(phase);
   assert.equal(result.passed, false, `Expected rejection: ${JSON.stringify(result.evidence.errors)}`);
-  if (expected !== null) assert.ok(result.evidence.errors.includes(expected), `Expected ${expected}: ${JSON.stringify(result.evidence.errors)}`);
+  if (expected !== null) assert.ok(result.errors.includes(expected) || result.evidence.errors.includes(expected),
+    `Expected ${expected}: ${JSON.stringify({ result: result.errors, observation: result.evidence.errors })}`);
   assert.equal(test.resource.evidence.passed, false);
   const saved = readFileSync(test.resource.output, "utf8");
   assert.equal(saved.includes(secret), false);
@@ -208,7 +209,19 @@ try {
   assert.equal(readFileSync(test.resource.output, "utf8").includes(secret), false);
   assert.equal(test.resource.evidence.final.job.limits.pids.status, "unbounded");
   assert.equal(resourcePolicy.service.memoryBytes, 2147483648);
+  assert.equal(resourcePolicy.service.minimumBaselineHeadroomBytes, 268435456);
   assert.equal(resourcePolicy.job.memoryBytes, 3221225472);
+
+  rejection({ service: value => value.replace("memory.max=2147483648", "memory.max=1610612736") }, "baseline", "SERVICE_MEMORY_LIMIT_REJECTED");
+  const headroomBoundary = setup({ service: value => value.replace("memory.current=32768", "memory.current=1879048192") });
+  assert.equal(headroomBoundary.resource.capture("baseline").passed, true, "The exact 256 MiB pre-auth headroom boundary is accepted."); cases++;
+  rejection({ service: value => value.replace("memory.current=32768", "memory.current=1879048193") }, "baseline", "SERVICE_BASELINE_HEADROOM_REJECTED");
+  const staleFinalLimit = setup({ service: (value, state) => state.phase === "final"
+    ? value.replace("memory.max=2147483648", "memory.max=1610612736") : value });
+  assert.equal(staleFinalLimit.resource.capture("baseline").passed, true);
+  staleFinalLimit.state.phase = "final";
+  assert.equal(staleFinalLimit.resource.capture("final").passed, false);
+  assert.ok(staleFinalLimit.resource.evidence.final.result.errors.includes("SERVICE_MEMORY_LIMIT_REJECTED")); cases++;
 
   assert.equal(test.resource.evidence.final.service.limits.pids.status, "unbounded", "Direct max remains an explicit raw observation.");
   assert.deepEqual(test.resource.evidence.final.result.servicePidContainment, { status: "proven-inherited-upper-bound", upperBound: 512,

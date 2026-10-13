@@ -23,7 +23,7 @@ const cpuKeys = ["usage_usec", "user_usec", "system_usec", "nr_periods", "nr_thr
 export const resourcePolicy = Object.freeze({
   mode: "measured-shared-parent", childEnforcement: false,
   job: Object.freeze({ memoryBytes: 3221225472, cpuRatio: 3 }),
-  service: Object.freeze({ memoryBytes: 2147483648, cpuRatio: 1, pids: 512 }),
+  service: Object.freeze({ memoryBytes: 2147483648, minimumBaselineHeadroomBytes: 268435456, cpuRatio: 1, pids: 512 }),
   swap: "observe-existing-parent-policy", rootlessImage,
 });
 
@@ -378,7 +378,13 @@ export function evaluateOwnedResourceBounds(snapshot, baseline = null) {
   for (const [kind, policy] of [["job", resourcePolicy.job], ["service", resourcePolicy.service]]) {
     const sample = snapshot?.[kind];
     check(sample?.observationStatus === "observed", `${kind.toUpperCase()}_OBSERVATION_UNAVAILABLE`);
-    check(Number.isSafeInteger(sample?.limits?.memoryBytes) && sample.limits.memoryBytes > 0 && sample.limits.memoryBytes <= policy.memoryBytes, `${kind.toUpperCase()}_MEMORY_LIMIT_REJECTED`);
+    check(Number.isSafeInteger(sample?.limits?.memoryBytes) && sample.limits.memoryBytes > 0
+      && (kind === "service" ? sample.limits.memoryBytes === policy.memoryBytes : sample.limits.memoryBytes <= policy.memoryBytes), `${kind.toUpperCase()}_MEMORY_LIMIT_REJECTED`);
+    if (kind === "service" && baseline === null) {
+      check(Number.isSafeInteger(sample?.usage?.memoryCurrentBytes) && sample.usage.memoryCurrentBytes >= 0
+        && sample.usage.memoryCurrentBytes <= policy.memoryBytes - policy.minimumBaselineHeadroomBytes,
+      "SERVICE_BASELINE_HEADROOM_REJECTED");
+    }
     check(Number.isSafeInteger(sample?.limits?.cpu?.quota) && sample.limits.cpu.quota > 0
       && Number.isSafeInteger(sample?.limits?.cpu?.period) && sample.limits.cpu.period > 0
       && sample.limits.cpu.quota <= policy.cpuRatio * sample.limits.cpu.period, `${kind.toUpperCase()}_CPU_LIMIT_REJECTED`);

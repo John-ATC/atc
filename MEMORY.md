@@ -4,6 +4,18 @@ Newest entries on top.
 
 ---
 
+## D-389 — 2026-10-13 — Enforce the measured service-cap trial and startup headroom
+
+**Decision.** The owned-resource acceptance gate must require the observed service `memory.max` to equal the single trial's 2 GiB policy exactly. At the pre-auth baseline, require `memory.current` to leave at least 256 MiB below that limit; reject lower/stale runner caps and insufficient headroom before accepting the trial. Keep this check in production evaluation and cover the exact boundary plus one-byte failure.
+
+**Why.** Independent review found that an upper-bound-only comparison accepted the prior 1.5 GiB runner profile, so a nominal 2 GiB trial could silently run under the old setting. The documented headroom condition also had no executable gate. These checks bind the trial to the runner configuration actually observed and preserve its stated falsifier.
+
+**Rejected.**
+- *Accept any service limit at or below 2 GiB.* This cannot prove which capacity was measured and lets a stale 1.5 GiB profile pass.
+- *Leave headroom as a runbook-only expectation.* A healthy-looking receipt would then omit a required trial condition.
+
+**Related artifacts.** `ci/gitlab/owned-resource-bounds.mjs`, `ci/gitlab/test-owned-resource-bounds.mjs`, `ci/gitlab/README.txt`, D-388.
+
 ## D-388 — 2026-10-13 — Run one bounded service-capacity trial after runner recovery
 
 **Decision.** ATC's dedicated owned-isolation runner may run one explicit 2 GiB shared-service memory trial only after its service PID lineage is clean and the runner profile and source policy agree. Keep the 3 GiB/3-CPU job, 1-CPU service, 6 GiB/4-vCPU VM, fail-closed resource checks, and no-secret receipts unchanged; stop capacity increases if the clean trial falsifies the memory-pressure hypothesis.

@@ -1,20 +1,21 @@
-# Session state — last updated 2026-10-13 15:04 EDT
+# Session state — last updated 2026-10-13 15:32 EDT
 
 ## Just completed
 - Harvey and AoP source migrations are merged to protected `main`; AoP production deployment remains manual and unplayed.
 - ATC MR !1 is the remaining migration gate. Its prior candidate `24b26d12cfec41c7e694f5560d1151e6f6788d72` passed all automatic checks, but database isolation failed GoTrue readiness and a same-head retry failed the PID-lineage baseline. E2E has not been played.
 - Read-only review confirmed the dedicated runner's live owned-isolation profile uses a 1.5-GiB service cap, 1-CPU service, 3-GiB/3-CPU job, and concurrency one. The build-only runner profile remains separate.
-- A scoped 2-GiB service-capacity trial is recorded in D-388. The source policy, receipt, regression fixture, README, and generated contract now describe that one trial. Focused resource controls (1,478 checks / 31 reversions), isolation controls (13 transport, 25 cleanup, 76 negative), and CI contract falsifiers (100,800 partitions / 193 mutations) passed locally.
+- A scoped 2-GiB service-capacity trial is recorded in D-388. Independent review of candidate `75a58403` found that the runtime gate accepted a stale 1.5-GiB service limit and did not enforce the documented 256-MiB pre-auth headroom. D-389 records the correction: exact 2-GiB limit and a production headroom check, with regression controls for the old limit, exact boundary, one byte below policy, and a changed final-phase cap.
+- Focused resource controls pass 1,482 checks / 31 production reversions on the repaired working tree; isolation controls pass 13 transport, 25 cleanup, and 76 negative controls; CI contract checks pass 100,800 partitions / 193 mutations. The full `pnpm verify` gate also passed on this working tree: typecheck, lint, migration lint, 8,000 tests (124 skipped), RAG tests, slop check, and all repository guards.
 - The canonical ATC issue archive was incrementally refreshed from one complete updated-issues page and all seven changed issues' notes (18 notes). Three issue versions and four note versions were new; the owner-only SQLite archive and dated snapshot passed integrity checks.
 
 ## In flight
-- ATC branch `codex/gitlab-cicd` in `/private/tmp/atc-current-920934` has uncommitted edits to `MEMORY.md`, `MEMORY-INDEX.md`, `ci/gitlab/README.txt`, `ci/gitlab/owned-isolation.mjs`, `ci/gitlab/owned-resource-bounds.mjs`, `ci/gitlab/test-owned-resource-bounds.mjs`, and generated `ci/gitlab/pipeline-contract.json`.
-- The GitLab runner is online/idle and no project jobs are running. Its dedicated Colima VM reports `pids.current=0`, `populated=0`, `nr_descendants=0`, but two dying cgroup descendants remain. No further job may run until a verified clean lineage is restored.
+- ATC branch `codex/gitlab-cicd` in `/private/tmp/atc-current-920934` has the exact-limit/headroom evaluator, its tests, generated helper hashes, and D-389 committed locally. It has not been pushed; fresh exact-head independent review is in progress.
+- GitLab MR !1 remains on remote head `24b26d12cfec41c7e694f5560d1151e6f6788d72`; its automatic jobs passed, database isolation failed, and E2E is manual. The runner reports online with no active project jobs, but local Colima profile `gitlab-ci` currently reports `Broken` and Lima reports no running instance. The previous cgroup observation with two dying descendants is historical; no current clean-lineage evidence is available and no job may run yet.
 - Root migration DAG is in Harvey at `migration-handoff/2026-10-11-gitlab-migration/migration-completion-dag-20261013.json`.
 
 ## Next step
-- Full `pnpm verify` passed on the current ATC source tree: typecheck, lint, migration lint, 8,000 tests (124 skipped), RAG tests, slop check, and repository guards. Review and bind this evidence to one immutable head.
-- Only after the full local gate, update the dedicated owned-isolation runner's service-memory limit to 2 GiB while retaining all other limits. Recover the runner using the private provisioner and prove the clean PID/cgroup baseline before one database-isolation trial. Do not run E2E unless that gate passes.
+- The generated owner-only `ci-receipts/isolation-preparation.json` has been removed, the pipeline contract matches the committed helper hashes, and the final `pnpm verify` gate passed. Complete the fresh exact-head independent reviews before publishing.
+- After acceptance, back up the owner-only runner config and change only the dedicated runner's service memory to 2 GiB, recover the `gitlab-ci` Colima VM, and verify the new boot ID plus clean PID/cgroup lineage. Publish the branch, refresh exact-head audit markers, and check automatic CI. Run one database-isolation trial only after the runner/config gates pass; do not run E2E unless database isolation passes.
 - Re-run exact-head source audits/acceptance and current hosted automatic gates after publishing; merge MR !1 to protected `dev` only after database isolation and E2E pass.
 
 ## Blocked on user
