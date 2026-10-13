@@ -1,17 +1,25 @@
-# Session state — last updated 2026-10-13 11:20 EDT
+# Session state — last updated 2026-10-13 15:04 EDT
 
-## Current migration status
-- Harvey and AoP source migrations are merged to protected `main`. Harvey's migration pipeline passed. AoP's exact-main pipeline passed source tests/build, edge functions, dependency audit, source security, and the local Supabase migration/type comparison. AoP production deployment remains manual and unplayed.
-- ATC merge request !1 targets protected `dev`. Source review accepted commit `078ccfa4c08ec9b5827819512167f0c9a5069efb`; the migration ledger is authoritative for current local and published branch heads, which must be refreshed from GitLab before operating. The candidate uses numeric cgroup filesystem magic `63677270` while retaining mount, identity, ownership, and fail-closed checks. Its reviewed integrity contract matches the exact regression-test hash.
-- ATC's owned-resource controls passed 1,478 checks and 31 production reversions. The provenance suite passed 6/6, and full `pnpm verify` passed typecheck, lint, migration lint, 8,000 tests (124 skipped), and every repository guard. The audit-roundtrip test's child timeout is 90 seconds and enclosing timeout 95 seconds; assertions are unchanged.
-- Independent acceptance verified commit `078ccfa4c08ec9b5827819512167f0c9a5069efb` / tree `2972daeee99e8a1e240e7d5f35b653d207ef1d29`. That is historical source evidence, not a claim about the current branch tip. Any later source or handoff-document change requires a fresh exact-head review. For migration acceptance, update MR !1, verify current required jobs, run `database_isolation`, and run the manual non-production browser check only if database isolation passes. Merge only into protected `dev` after all required acceptance passes.
+## Just completed
+- Harvey and AoP source migrations are merged to protected `main`; AoP production deployment remains manual and unplayed.
+- ATC MR !1 is the remaining migration gate. Its prior candidate `24b26d12cfec41c7e694f5560d1151e6f6788d72` passed all automatic checks, but database isolation failed GoTrue readiness and a same-head retry failed the PID-lineage baseline. E2E has not been played.
+- Read-only review confirmed the dedicated runner's live owned-isolation profile uses a 1.5-GiB service cap, 1-CPU service, 3-GiB/3-CPU job, and concurrency one. The build-only runner profile remains separate.
+- A scoped 2-GiB service-capacity trial is recorded in D-388. The source policy, receipt, regression fixture, README, and generated contract now describe that one trial. Focused resource controls (1,478 checks / 31 reversions), isolation controls (13 transport, 25 cleanup, 76 negative), and CI contract falsifiers (100,800 partitions / 193 mutations) passed locally.
+- The canonical ATC issue archive was incrementally refreshed from one complete updated-issues page and all seven changed issues' notes (18 notes). Three issue versions and four note versions were new; the owner-only SQLite archive and dated snapshot passed integrity checks.
 
-## Safety and credentials
-- The one-attempt native probe stopped before source reads or container creation because inherited `GIT_PAGER` triggered its fail-closed environment guard. Do not retry it. No native parser compatibility evidence was produced.
-- CI test variables are in the private GitLab ATC protected `monitoring/test-drift` environment; variable names and protection/masking/hidden settings were verified without reading values. The user authorized the production RAG URL only for the read-only drift job. Production deployments remain unplayed.
-- Do not expose or log any secret values. Keep issue archives outside Git history and do not upload them.
+## In flight
+- ATC branch `codex/gitlab-cicd` in `/private/tmp/atc-current-920934` has uncommitted edits to `MEMORY.md`, `MEMORY-INDEX.md`, `ci/gitlab/README.txt`, `ci/gitlab/owned-isolation.mjs`, `ci/gitlab/owned-resource-bounds.mjs`, `ci/gitlab/test-owned-resource-bounds.mjs`, and generated `ci/gitlab/pipeline-contract.json`.
+- The GitLab runner is online/idle and no project jobs are running. Its dedicated Colima VM reports `pids.current=0`, `populated=0`, `nr_descendants=0`, but two dying cgroup descendants remain. No further job may run until a verified clean lineage is restored.
+- Root migration DAG is in Harvey at `migration-handoff/2026-10-11-gitlab-migration/migration-completion-dag-20261013.json`.
 
-## Remaining migration gaps
-- Workflow parity is partial: some original GitHub workflows are intentionally blocked or only partially translated, with reasons and falsifiers recorded in `ci/gitlab/migration-map.json` for each repository.
-- Recovered GitHub issue archives remain partial; missing source fields and locally held historical references are documented in the migration handoff. Do not claim a complete issue-history migration.
+## Next step
+- Full `pnpm verify` passed on the current ATC source tree: typecheck, lint, migration lint, 8,000 tests (124 skipped), RAG tests, slop check, and repository guards. Review and bind this evidence to one immutable head.
+- Only after the full local gate, update the dedicated owned-isolation runner's service-memory limit to 2 GiB while retaining all other limits. Recover the runner using the private provisioner and prove the clean PID/cgroup baseline before one database-isolation trial. Do not run E2E unless that gate passes.
+- Re-run exact-head source audits/acceptance and current hosted automatic gates after publishing; merge MR !1 to protected `dev` only after database isolation and E2E pass.
+
+## Blocked on user
+- Nothing.
+
+## Open questions
+- Whether the single clean 2-GiB service-capacity trial resolves GoTrue readiness while retaining the documented memory/PID headroom and cleanup conditions.
 - Production deploys, schedules, and issue sweeps remain inactive.

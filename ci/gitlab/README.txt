@@ -68,7 +68,8 @@ Historical GitHub/local invocation retains its origin/dev fallback.
 
 Only e2e_local and database_isolation receive a privileged service: the official
 docker:28.5.1-dind-rootless image, capped by runner configuration at 1 CPU and
-1.5 GB. Do not mount the host Docker socket. The owned runner and service must
+2 GiB for the single measured bootstrap-capacity trial. Do not mount the host
+Docker socket. The owned runner and service must
 support amd64 execution on ARM64 through the installed QEMU interpreter;
 Rosetta is not a prerequisite. prepare-postgrest.sh verifies and executes the
 actual PostgREST archive. Its ARM wrapper bounds GHC's address-space reservation
@@ -84,7 +85,7 @@ Supabase-managed PostgreSQL, GoTrue and PostgREST with pinned native ARM64
 manifests. Main and RAG have separate databases cloned from the pristine managed
 template before application migrations. No local auth stub or supplemental
 application grants are applied. Both real apps and forwarding gateways run in
-the 3-GiB job. The rootless DinD service has a direct 1.5-GiB, 1-CPU
+the 3-GiB job. The rootless DinD service has a direct 2-GiB, 1-CPU
 cgroup within a dedicated ancestor enforcing at most 512 tasks. Both the
 ancestor and the actual service descendant must have zero PID denial events. The PostgreSQL (768 MiB), GoTrue (128 MiB), two PostgREST (128 MiB
 each), and Redis (64 MiB) launch flags remain requested child limits; this
@@ -405,7 +406,12 @@ Owned-service process ceiling and runner recovery
 The database_isolation and e2e_local jobs require the project-scoped
 owned-atc-isolation runner tag and a digest-pinned rootless Docker service.
 Keep global runner concurrency at one, job limits at 3 GiB/3 CPUs, and service
-limits at 1.5 GiB/1 CPU. The build-only profile remains separate.
+limits at 2 GiB/1 CPU for one measured bootstrap-capacity trial. The separate
+build-only profile remains unchanged. Keep the 2-GiB value only if the clean
+pre-auth baseline has at least 256 MiB headroom, GoTrue becomes healthy within
+90 seconds with no new memory-max, OOM or PID-denial events, and final cleanup
+succeeds. If a clean run falsifies the memory-pressure hypothesis, stop capacity
+increases and diagnose the bounded GoTrue/DB startup path before another trial.
 
 GitLab Runner 19.4.1 has no native service PID-limit setting. The supported
 service_cgroup_parent setting places this profile's service below the dedicated

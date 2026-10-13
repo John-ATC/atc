@@ -23,7 +23,7 @@ const cpuKeys = ["usage_usec", "user_usec", "system_usec", "nr_periods", "nr_thr
 export const resourcePolicy = Object.freeze({
   mode: "measured-shared-parent", childEnforcement: false,
   job: Object.freeze({ memoryBytes: 3221225472, cpuRatio: 3 }),
-  service: Object.freeze({ memoryBytes: 1610612736, cpuRatio: 1, pids: 512 }),
+  service: Object.freeze({ memoryBytes: 2147483648, cpuRatio: 1, pids: 512 }),
   swap: "observe-existing-parent-policy", rootlessImage,
 });
 

@@ -4,6 +4,24 @@ Newest entries on top.
 
 ---
 
+## D-388 — 2026-10-13 — Run one bounded service-capacity trial after runner recovery
+
+**Decision.** ATC's dedicated owned-isolation runner may run one explicit 2 GiB shared-service memory trial only after its service PID lineage is clean and the runner profile and source policy agree. Keep the 3 GiB/3-CPU job, 1-CPU service, 6 GiB/4-vCPU VM, fail-closed resource checks, and no-secret receipts unchanged; stop capacity increases if the clean trial falsifies the memory-pressure hypothesis.
+
+**Why.**
+- The first database-isolation attempt timed out waiting for GoTrue while the shared 1.5 GiB service cgroup had only 6.66 MiB current headroom and material CPU throttling.
+- The same-head retry failed the baseline PID-lineage gate with a dying descendant, so it supplied no valid capacity measurement and must not be repeated on a dirty runner.
+- The two manual gates must run against measured, matched service limits while keeping job and VM capacity bounded.
+
+**Rejected.**
+- *Repeat the same job or raise the live cap alone.* The dirty lineage invalidates evidence, and a runner-only increase fails the source's resource policy.
+- *Increase service CPU or VM size in the same trial.* That would confound the memory hypothesis and advertise more CPU than the 4-vCPU VM can provide alongside the 3-CPU job.
+- *Treat a single healthy bootstrap as proof of a permanent capacity minimum.* The trial must retain headroom and pass cleanup; otherwise capacity remains unresolved.
+
+**Related artifacts.** `ci/gitlab/owned-resource-bounds.mjs`, `ci/gitlab/owned-isolation.mjs`, `ci/gitlab/test-owned-resource-bounds.mjs`, `ci/gitlab/README.txt`, `/private/tmp/atc-service-capacity-design-24b26d12.md`, `migration-completion-dag-20261013.json`.
+
+---
+
 ## D-387 — 2026-10-11 — Use private GitLab hosting and owned CI capacity
 
 **Decision.** GitLab is the private migration destination, with verification on a separate owned Linux runner and one concurrent job. Cutover remains gated by local verification, independent acceptance and actual hosted checks; missing deployment credentials or test databases block activation. Hosted issues and merge requests also retain private canonical SQLite, original-response and portable-export archives outside disposable worktrees.

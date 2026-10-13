@@ -25,7 +25,7 @@ let resourceBounds;
 const state = { successful: false, stopping: false };
 const receiptOutput = path.join(root, "ci-receipts/database.sha");
 const status = { schema: 1, passed: false, stages: [], cleanup: false, images,
-  declaredResourceCaps: { jobMiB: 3072, jobCpu: 3, serviceMiB: 1536, serviceCpu: 1,
+  declaredResourceCaps: { jobMiB: 3072, jobCpu: 3, serviceMiB: 2048, serviceCpu: 1,
     postgresMiB: 768, authMiB: 128, restEachMiB: 128, redisMiB: 64, appHeapEachMiB: 1024 } };
 
 function command(executable, args, options = {}) {

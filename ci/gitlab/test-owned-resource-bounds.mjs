@@ -26,7 +26,7 @@ function parentRaw() {
   return text;
 }
 function raw(challenge, kind = "service") {
-  return `challenge=${challenge}\nhostname=${kind === "service" ? id.slice(0, 12) : "dddddddddddd"}\nbootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\nnamespace=cgroup:[${kind === "service" ? 456 : 123}]\nfilesystemMagic=63677270\ndevice=30\ninode=${kind === "service" ? 200 : 100}\nselfMembership=0::/\ninitMembership=0::/\nmount=45 44 0:30 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw\nmemory.max=${kind === "service" ? 1610612736 : 3221225472}\nmemory.swap.max=0\nmemory.current=32768\nmemory.peak=65536\nmemory.events=low 0\nmemory.events=high 0\nmemory.events=max 0\nmemory.events=oom 0\nmemory.events=oom_kill 0\nmemory.events=oom_group_kill 0\npids.max=max\npids.current=20\npids.peak=25\npids.events=max 0\ncpu.max=${kind === "service" ? 100000 : 300000} 100000\ncpu.stat=usage_usec 10\ncpu.stat=user_usec 5\ncpu.stat=system_usec 5\ncpu.stat=nr_periods 1\ncpu.stat=nr_throttled 0\ncpu.stat=throttled_usec 0\nSwapTotal:=0\nSwapFree:=0\n${kind === "job" ? parentRaw() : "parentState=absent\n"}`;
+  return `challenge=${challenge}\nhostname=${kind === "service" ? id.slice(0, 12) : "dddddddddddd"}\nbootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\nnamespace=cgroup:[${kind === "service" ? 456 : 123}]\nfilesystemMagic=63677270\ndevice=30\ninode=${kind === "service" ? 200 : 100}\nselfMembership=0::/\ninitMembership=0::/\nmount=45 44 0:30 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw\nmemory.max=${kind === "service" ? 2147483648 : 3221225472}\nmemory.swap.max=0\nmemory.current=32768\nmemory.peak=65536\nmemory.events=low 0\nmemory.events=high 0\nmemory.events=max 0\nmemory.events=oom 0\nmemory.events=oom_kill 0\nmemory.events=oom_group_kill 0\npids.max=max\npids.current=20\npids.peak=25\npids.events=max 0\ncpu.max=${kind === "service" ? 100000 : 300000} 100000\ncpu.stat=usage_usec 10\ncpu.stat=user_usec 5\ncpu.stat=system_usec 5\ncpu.stat=nr_periods 1\ncpu.stat=nr_throttled 0\ncpu.stat=throttled_usec 0\nSwapTotal:=0\nSwapFree:=0\n${kind === "job" ? parentRaw() : "parentState=absent\n"}`;
 }
 function inspected(role = "db") {
   const mib = { db: 768, auth: 128, "rest-main": 128, "rest-rag": 128, redis: 64 }[role];
@@ -207,7 +207,7 @@ try {
   assert.equal(test.resource.evidence.final.containers[2].membership, "inferred-from-verified-ordinary-launch-in-current-rootless-driver-none-daemon");
   assert.equal(readFileSync(test.resource.output, "utf8").includes(secret), false);
   assert.equal(test.resource.evidence.final.job.limits.pids.status, "unbounded");
-  assert.equal(resourcePolicy.service.memoryBytes, 1610612736);
+  assert.equal(resourcePolicy.service.memoryBytes, 2147483648);
   assert.equal(resourcePolicy.job.memoryBytes, 3221225472);
 
   assert.equal(test.resource.evidence.final.service.limits.pids.status, "unbounded", "Direct max remains an explicit raw observation.");
@@ -336,9 +336,9 @@ try {
     rejection({ service: (value, state) => state.phase === "final" ? value + `${field}=extra_counter 0\n${field}=extra_counter 1\n` : value }, "final");
 
   for (const [from, to] of [
-    ["memory.max=1610612736", "memory.max=max"], ["memory.max=1610612736", "memory.max=1610612737"],
-    ["memory.max=1610612736", "memory.max=0"], ["memory.max=1610612736", "memory.max=garbage"],
-    ["memory.max=1610612736\n", ""], ["memory.max=1610612736", "memory.max=unavailable"],
+    ["memory.max=2147483648", "memory.max=max"], ["memory.max=2147483648", "memory.max=2147483649"],
+    ["memory.max=2147483648", "memory.max=0"], ["memory.max=2147483648", "memory.max=garbage"],
+    ["memory.max=2147483648\n", ""], ["memory.max=2147483648", "memory.max=unavailable"],
     ["cpu.max=100000 100000", "cpu.max=max 100000"], ["cpu.max=100000 100000", "cpu.max=100001 100000"],
     ["cpu.max=100000 100000", "cpu.max=100000 0"], ["cpu.max=100000 100000", "cpu.max=1"],
     ["pids.max=max", "pids.max=513"], ["pids.max=max", "pids.max=-1"], ["pids.max=max", "pids.max=0"],
@@ -384,7 +384,7 @@ try {
 
   for (const [from, to] of [
     ["inode=200", "inode=201"], ["device=30", "device=31"],
-    ["memory.events=oom_kill 0", "memory.events=unavailable"], ["memory.max=1610612736", "memory.max=1073741824"],
+    ["memory.events=oom_kill 0", "memory.events=unavailable"], ["memory.max=2147483648", "memory.max=1073741824"],
     ["cpu.stat=usage_usec 10", "cpu.stat=usage_usec 0"], ["memory.swap.max=0", "memory.swap.max=max"],
   ]) rejection({ service: (value, state) => state.phase === "final" ? value.replace(from, to) : value }, "final");
   rejection({ info: (value, state) => { if (state.phase === "final") value.ID = "ffffffff-ffff-ffff-ffff-ffffffffffff"; } }, "final");

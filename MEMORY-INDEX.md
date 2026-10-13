@@ -17,6 +17,7 @@ session; keep it lean.
 
 ## Entries
 
+- D-388 — 2026-10-13 — Run one bounded service-capacity trial after runner recovery; stop if the clean 2 GiB falsifier fails.
 - D-387 — 2026-10-11 — Migrate to private GitLab with one owned CI job at a time, explicit activation gates, scoped credentials, preserved local issue/MR archives and disclosed provider gaps.
 - D-386 — 2026-09-07 — Serialize signed Resend status events in a tenant-scoped row-locking RPC with provider watermarks, monotonic precedence, atomic suppressions, and transaction-derived deterministic soft-retry recovery (PR #2149; issue #2139; refs D-333/D-383)
 - D-385 — 2026-09-07 — Manual rollbacks remain operator-controlled, while staging and production verification now require the expected full SHA, service, and authoritative Vercel commit source; local Git fallback cannot attest a hosted deployment (PR #2146; issue #2122; supersedes D-025 only for revision gating)
