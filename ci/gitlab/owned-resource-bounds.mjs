@@ -403,6 +403,9 @@ export function evaluateOwnedResourceBounds(snapshot, baseline = null) {
       for (const group of ["memoryEvents", "pidsEvents", "cpuStat"]) {
         for (const [key, value] of Object.entries(previous?.[group] ?? {})) {
           check(Number.isSafeInteger(sample?.[group]?.[key]) && sample[group][key] >= value, `${kind.toUpperCase()}_COUNTERS_CHANGED`);
+          if (group === "memoryEvents" && key === "max") {
+            check(sample?.memoryEvents?.max === value, `${kind.toUpperCase()}_MEMORY_MAX_EVENTS_INCREASED`);
+          }
         }
       }
       const previousPeak = previous?.usage?.pidsPeak;

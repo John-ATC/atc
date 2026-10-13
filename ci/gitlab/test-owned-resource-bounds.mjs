@@ -213,6 +213,8 @@ try {
   assert.equal(resourcePolicy.job.memoryBytes, 3221225472);
 
   rejection({ service: value => value.replace("memory.max=2147483648", "memory.max=1610612736") }, "baseline", "SERVICE_MEMORY_LIMIT_REJECTED");
+  for (const kind of ["job", "service"]) rejection({ [kind]: (value, state) => state.phase === "final"
+    ? value.replace("memory.events=max 0", "memory.events=max 1") : value }, "final", `${kind.toUpperCase()}_MEMORY_MAX_EVENTS_INCREASED`);
   const headroomBoundary = setup({ service: value => value.replace("memory.current=32768", "memory.current=1879048192") });
   assert.equal(headroomBoundary.resource.capture("baseline").passed, true, "The exact 256 MiB pre-auth headroom boundary is accepted."); cases++;
   rejection({ service: value => value.replace("memory.current=32768", "memory.current=1879048193") }, "baseline", "SERVICE_BASELINE_HEADROOM_REJECTED");
@@ -405,7 +407,7 @@ try {
   rejection({ service: (value, state) => { if (state.phase === "final") throw new Error(secret); return value; } }, "final");
 
   const pressure = setup({ service: (value, state) => state.phase === "final"
-    ? value.replace("memory.events=high 0", "memory.events=high 7").replace("memory.events=max 0", "memory.events=max 2")
+    ? value.replace("memory.events=high 0", "memory.events=high 7")
       .replace("cpu.stat=nr_throttled 0", "cpu.stat=nr_throttled 3").replace("cpu.stat=throttled_usec 0", "cpu.stat=throttled_usec 9") : value });
   assert.equal(pressure.resource.capture("baseline").passed, true);
   pressure.state.phase = "final";
