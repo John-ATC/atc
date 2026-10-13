@@ -270,6 +270,7 @@
       "interruptible": true,
       "before_script": [
         "ci/gitlab/assert-git-metadata.sh",
+        "ci/gitlab/verify-revision.sh \"$CI_COMMIT_SHA\"",
         "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\"",
         ". ci/gitlab/comparison-base.sh",
         "ci/gitlab/bootstrap.sh"
@@ -425,6 +426,7 @@
       "stage": "verify",
       "before_script": [
         "ci/gitlab/assert-git-metadata.sh",
+        "ci/gitlab/verify-revision.sh \"$CI_COMMIT_SHA\"",
         "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
       ],
       "script": [
@@ -501,6 +503,7 @@
       "stage": "verify",
       "before_script": [
         "ci/gitlab/assert-git-metadata.sh",
+        "ci/gitlab/verify-revision.sh \"$CI_COMMIT_SHA\"",
         "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
       ],
       "script": [
@@ -977,6 +980,7 @@
       },
       "before_script": [
         "ci/gitlab/assert-git-metadata.sh",
+        "ci/gitlab/verify-revision.sh \"$CI_COMMIT_SHA\"",
         "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
       ],
       "rules": [
@@ -1101,23 +1105,23 @@
       "path": "ci/gitlab/comparison-base.sh"
     },
     {
-      "sha256": "c1b72a1d25feecd0d48dfdc1991a54b18a5434df74f2bb41b10c6966a2e0533f",
+      "sha256": "0ae02ae0872b1e0066ec4251ae944febc3d508a91e5f58d2cc84225bf5cff29a",
       "path": "ci/gitlab/create-release-branch.sh"
     },
     {
-      "sha256": "ba7a2de12c19e7856f107537a0f9ff13c9f811318247c5d8a2b174c112cb64bc",
+      "sha256": "723e4f380a5895bf5e685113f22479442e03880cbfcad85a507af389a16762b1",
       "path": "ci/gitlab/database-isolation.sh"
     },
     {
-      "sha256": "d854bb783835867ac2c3b15ec718be7a50c5875c6bb40eebb31ed62fedd19e91",
+      "sha256": "128ffe367cde15bf2ee667caf8f12b789a3864570efca4ff28ce74f7ffcb0f77",
       "path": "ci/gitlab/deploy-production.sh"
     },
     {
-      "sha256": "d40b398912993a5bc10ff0b913b0c9b5c08c8c2ef31da3e2a6cbc407c0052cf5",
+      "sha256": "40c86881096b328be849bee2282327911fa58c1d2bbfbe9875821a24ffedd54e",
       "path": "ci/gitlab/deploy-rag-beta.sh"
     },
     {
-      "sha256": "22fca04b8e09b8e8edbdeb3775ca8263b8b1029b949b5328641f5e7312097255",
+      "sha256": "209fee36e1eaab0d5692acbe406fb90f793483d777bcd5053ccce7ade3211b00",
       "path": "ci/gitlab/deploy-staging.sh"
     },
     {
@@ -1125,7 +1129,7 @@
       "path": "ci/gitlab/e2e-github-key.mjs"
     },
     {
-      "sha256": "fd2a748a79ca81066ff0e870e42cf5c72f5ded6138d1b37b30985a6ad50b2900",
+      "sha256": "3132712a19b194c84acbfd81c98b3c8aa17c60e4070830bb6615fefc1ebc3d10",
       "path": "ci/gitlab/e2e-local.sh"
     },
     {
@@ -1141,7 +1145,7 @@
       "path": "ci/gitlab/gitleaks.toml"
     },
     {
-      "sha256": "81aad2937f3a57195d424ccdca1a807be92d0191442109d48d7fe44568dd6776",
+      "sha256": "53e3c386686257794213574672a15afd8e03eb4b8cc7898c648afb62e5354c7e",
       "path": "ci/gitlab/inngest-sync.sh"
     },
     {
@@ -1157,7 +1161,7 @@
       "path": "ci/gitlab/isolation-step.mjs"
     },
     {
-      "sha256": "c1e7b330b2fa19a057c36fcbb6049a54a40e40a4d3b8f71dc1e82df30ef0da6d",
+      "sha256": "985a61209ba0cda90c8d08bdd97c251d46b88a3fe054cb6197bfb87c30a06cfe",
       "path": "ci/gitlab/nightly-tests.sh"
     },
     {
@@ -1177,7 +1181,7 @@
       "path": "ci/gitlab/owned-isolation-lifecycle.mjs"
     },
     {
-      "sha256": "c8d3ecb8d8e73d27b157f51743d58c4e0be68aa42951769ab11037d954403e4f",
+      "sha256": "46e3e4eb09918a97d89a5e69a38ce21e5c8a87bc53d75b8df0780c63d934853f",
       "path": "ci/gitlab/owned-isolation-provenance.mjs"
     },
     {
@@ -1201,11 +1205,11 @@
       "path": "ci/gitlab/prepare-postgrest.sh"
     },
     {
-      "sha256": "f91d3ad00fd046de28c107cde82157bfc3450b1c4a5a9c6505cdec08374478f2",
+      "sha256": "d969fe707052c8ef39ce19007d5fb4289b06548a2216bf140a09f7a4aac6fb28",
       "path": "ci/gitlab/prepare-test-db.sh"
     },
     {
-      "sha256": "221f5a0b966845f0e0e5dc5ba3bfa22c84a26ab38a39336d2defcd72c73f023e",
+      "sha256": "1176ff9fd29169bbc7010514cc0aa041f6a305624ad8c81a82e80d69acc703b7",
       "path": "ci/gitlab/prod-drift.sh"
     },
     {
@@ -1245,7 +1249,7 @@
       "path": "ci/gitlab/test-docker-api-ready.sh"
     },
     {
-      "sha256": "3d57466698e5297519ec77f7465c0fc5d0164dce813307de910c83c7c628dec5",
+      "sha256": "ef46863fe3a0ea88f21cc55940519fd90bd227f0eb2b88e6b554894b7773ae27",
       "path": "ci/gitlab/test-drift.sh"
     },
     {
@@ -1253,7 +1257,7 @@
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
-      "sha256": "5b104916463d326f1f6f76a7e7e78b91b4b80703843dea2e77867f99f3410df8",
+      "sha256": "801f57cbc0ba64341d16fc936d760af088b349217ed265f52e99635313560fe6",
       "path": "ci/gitlab/test-git-metadata.mjs"
     },
     {
@@ -1285,7 +1289,7 @@
       "path": "ci/gitlab/test-pg-restore-filter.sh"
     },
     {
-      "sha256": "74a8c9f9bc88d13a86031e63782a210b15dad4936a68f98cb12a274d858360ac",
+      "sha256": "3e7555289d2de6fde0118040f167e19461941da745c9dedddbdad8498c8b6677",
       "path": "ci/gitlab/test-provider-parity.mjs"
     },
     {
@@ -1313,7 +1317,7 @@
       "path": "ci/gitlab/verify-gitleaks-exceptions.mjs"
     },
     {
-      "sha256": "ddd1cf9914fd675a16bcb3f3b30d68cd6cb59c21daa32dce6108290185d39f32",
+      "sha256": "731665da4c2d6fe0e1b751a12bbd38f76a113bd232600e5a9f3de6607f52db20",
       "path": "ci/gitlab/verify-revision.sh"
     },
     {

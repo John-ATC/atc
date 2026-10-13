@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
+ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
 
 # Keep the decoded PEM out of shell traces and propagate parser failure.
 set +xv
@@ -12,6 +13,7 @@ cleanup() {
   local result=$? failed=0 owner volumes volume remaining
   trap - EXIT
   set +e
+  ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA" || failed=1
   node ci/gitlab/runtime-evidence.mjs finish "$result" "$exit_signal" "$container" || failed=1
   if [[ -n "$container" ]]; then
     node ci/gitlab/owned-resource-bounds.mjs e2e final || {
@@ -139,6 +141,5 @@ pnpm rls:coverage
 node ci/gitlab/runtime-evidence.mjs begin tenant-columns
 pnpm check:tenant-scoped-columns
 node ci/gitlab/runtime-evidence.mjs begin revision
-ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 node ci/gitlab/runtime-evidence.mjs begin playwright
 pnpm exec playwright test

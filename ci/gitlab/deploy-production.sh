@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
+ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
 
 ci/gitlab/require-vars.sh \
   CI_API_V4_URL CI_PROJECT_ID CI_COMMIT_SHA CI_COMMIT_REF_NAME \
@@ -34,6 +35,7 @@ pnpm tsx scripts/check-schema-drift.ts --target=main --db-url "$SUPABASE_PROD_DB
 pnpm tsx scripts/check-models-live.ts
 
 export VERCEL_PROJECT_ID
+ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 pnpm dlx "vercel@${ATC_VERCEL_CLI_VERSION}" deploy \
   --target=production --yes --token="$VERCEL_TOKEN" \
   --meta gitlabDeployment=1 \
@@ -42,6 +44,7 @@ pnpm dlx "vercel@${ATC_VERCEL_CLI_VERSION}" deploy \
 sleep 30
 bash scripts/check-production-version.sh "$PRODUCTION_HEALTH_URL" "$CI_COMMIT_SHA" main
 
+ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 VERCEL_PROJECT_ID="$VERCEL_RAG_PROJECT_ID" \
 pnpm dlx "vercel@${ATC_VERCEL_CLI_VERSION}" deploy \
   --prod --yes --token="$VERCEL_TOKEN" \
@@ -52,6 +55,7 @@ pnpm dlx "vercel@${ATC_VERCEL_CLI_VERSION}" deploy \
 sleep 15
 bash scripts/check-production-version.sh "$RAG_PRODUCTION_HEALTH_URL" "$CI_COMMIT_SHA" rag
 
+ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 curl --fail --silent --show-error --request POST \
   https://api.inngest.com/v2/apps/atc-main/syncs \
   --header "Authorization: Bearer ${INNGEST_API_KEY}" \
@@ -64,6 +68,7 @@ release_api="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases"
 release_status=$(curl --silent --show-error --output release.json --write-out '%{http_code}' \
   --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" "${release_api}/${tag}")
 if [[ "$release_status" == "404" ]]; then
+  ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
   curl --fail --silent --show-error --request POST \
     --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" \
     --data-urlencode "name=Release ${tag}" \
@@ -113,6 +118,7 @@ if [[ "$mr_state" == "merged" ]]; then
   exit 0
 fi
 if [[ -z "$mr_iid" ]]; then
+  ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
   mr_json=$(curl --fail --silent --show-error --request POST \
     --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" \
     --data-urlencode "source_branch=${CI_COMMIT_REF_NAME}" \
@@ -127,6 +133,7 @@ if [[ -z "$mr_iid" ]]; then
     });
   ')
 fi
+ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 curl --fail --silent --show-error --request PUT \
   --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" \
   --data 'auto_merge=true' \

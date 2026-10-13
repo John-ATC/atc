@@ -53,8 +53,12 @@ try {
   let setupForks = 0;
   for (const [name, job] of Object.entries(yaml)) if (job?.before_script) {
     assert.equal(job.before_script[0], "ci/gitlab/assert-git-metadata.sh", `${name} setup bypass`);
+    if (name !== "audit_marker_gate" && !name.startsWith("dependency_controls_") && name !== "dependency_ignore_signal_blocked") {
+      assert.equal(job.before_script[1], 'ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"', `${name} exact-source setup bypass`);
+    }
     setupForks++;
   }
+  assert.equal(yaml.default.before_script[1], 'ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"', "default setup source guard bypass");
   good("git", ["init", "-b", "trunk"]);
   good("git", ["config", "user.name", "Metadata fixture"]);
   good("git", ["config", "user.email", "metadata@example.invalid"]);
@@ -102,8 +106,65 @@ try {
   writeFileSync(notes, JSON.stringify(["d091-audit:v1", "prepr-audit:v1"].map((prefix, id) => ({ id, body: `<!-- ${prefix} diff:${hash} head:${head} -->\nFixture review.` }))));
   good("bash", gate, env);
   good("bash", ["ci/gitlab/verify-revision.sh", head], env);
+
+  // Assume-unchanged hides a dirty tracked file from ordinary status. Every
+  // source-consuming entry point must refuse it before invoking external work.
+  const source = path.join(repo, "source.ts"), committedSource = readFileSync(source);
+  good("git", ["update-index", "--assume-unchanged", "source.ts"]);
+  writeFileSync(source, "export const changed = false;\n");
+  assert.equal(good("git", ["rev-parse", "HEAD"]), head, "dirty source must leave HEAD unchanged");
+  const dirtyEnv = { ...env, GITLAB_CI: "true", CI_COMMIT_SHA: head };
+  const dirtyConsumers = [
+    "ci/gitlab/verify-revision.sh", "ci/gitlab/deploy-staging.sh", "ci/gitlab/deploy-production.sh",
+    "ci/gitlab/deploy-rag-beta.sh", "ci/gitlab/database-isolation.sh", "ci/gitlab/nightly-tests.sh",
+    "ci/gitlab/e2e-local.sh", "ci/gitlab/test-drift.sh", "ci/gitlab/prod-drift.sh",
+    "ci/gitlab/inngest-sync.sh", "ci/gitlab/create-release-branch.sh", "ci/gitlab/prepare-test-db.sh",
+  ];
+  for (const consumer of dirtyConsumers) {
+    rmSync(sentinel, { force: true });
+    const result = run("bash", [consumer], dirtyEnv);
+    assert.notEqual(result.status, 0, `${consumer} accepted dirty tracked bytes at unchanged HEAD`);
+    assert.match(result.stderr, /source mismatch: checkout bytes differ from the expected revision/);
+    assert.ok(!existsSync(sentinel), `${consumer} ran an external command before refusing dirty source`);
+    checks++;
+  }
+
+  // Nonignored untracked application/config inputs are also executable source.
+  writeFileSync(path.join(repo, "untracked-app-override.mjs"), "export default true;\n");
+  assert.equal(run("git", ["check-ignore", "untracked-app-override.mjs"]).status, 1, "fixture input must be nonignored");
+  for (const consumer of dirtyConsumers) {
+    rmSync(sentinel, { force: true });
+    const result = run("bash", [consumer], dirtyEnv);
+    assert.notEqual(result.status, 0, `${consumer} accepted a nonignored untracked source input`);
+    assert.match(result.stderr, /source mismatch: checkout bytes differ from the expected revision/);
+    assert.ok(!existsSync(sentinel), `${consumer} ran an external command before refusing untracked source`);
+    checks++;
+  }
+  rmSync(path.join(repo, "untracked-app-override.mjs"));
+
+  // Revert only the production verifier in the fixture. The same dirty source
+  // must then pass the HEAD-only guard and reach the first downstream command.
+  const revisionGuard = path.join(repo, "ci/gitlab/verify-revision.sh");
+  const protectedGuard = readFileSync(revisionGuard);
+  writeFileSync(revisionGuard, `#!/usr/bin/env bash\nset -euo pipefail\nbash "$(dirname "${"${BASH_SOURCE[0]}"}")/assert-git-metadata.sh"\nexpected=\${1:-\${CI_COMMIT_SHA:-}}\nactual=$(git rev-parse HEAD)\n[[ "\$actual" == "\$expected" ]] || exit 1\nprintf '%s\\n' "\$actual"\n`);
+  rmSync(sentinel, { force: true });
+  const reverted = run("bash", ["ci/gitlab/nightly-tests.sh"], { ...dirtyEnv, ATC_SUPABASE_CLI_VERSION: "2.65.0" });
+  assert.notEqual(reverted.status, 0, "nightly should still report the sentinel command's failure");
+  assert.match(reverted.stderr, /nightly execution contains failed or unassessed stages/);
+  assert.equal(readFileSync(sentinel, "utf8"), "reached");
+  checks++;
+  rmSync(path.join(repo, "ci-receipts"), { recursive: true, force: true });
+  writeFileSync(revisionGuard, protectedGuard);
+  writeFileSync(source, committedSource);
+  good("git", ["update-index", "--no-assume-unchanged", "source.ts"]);
+  good("bash", ["ci/gitlab/verify-revision.sh", head], env);
+
   const proof = { checks, metadata_names: names, direct_consumers: consumers.length, effective_setup_forks: setupForks,
-    real_audit_cases: { normal_missing_notes: 1, replacement_missing_notes: 1, disabled_guard_replacement: 0, native_replacement_missing_notes: 1, disabled_guard_native_replacement: 0, native_graft_rejected: 1, exact_notes: 0 },
+    dirty_source_consumers: dirtyConsumers,
+    real_audit_cases: { normal_missing_notes: 1, replacement_missing_notes: 1, disabled_guard_replacement: 0, native_replacement_missing_notes: 1, disabled_guard_native_replacement: 0, native_graft_rejected: 1, exact_notes: 0,
+    dirty_tracked_bytes_rejected_at_unchanged_head: dirtyConsumers.length,
+    nonignored_untracked_inputs_rejected: dirtyConsumers.length, external_commands_before_refusal: 0,
+    production_source_guard_reversion: 1 },
     synthetic_heads: { base, head, replacement }, network_requests: 0 };
   if (process.env.ATC_GIT_METADATA_PROOF) writeFileSync(process.env.ATC_GIT_METADATA_PROOF, JSON.stringify(proof, null, 2) + "\n");
   console.log(`OK: ${checks} metadata checks, ${consumers.length} direct consumers, ${setupForks} setup forks; real replacement-tree audit bypass fails and guard reversion reproduces it.`);

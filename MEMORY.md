@@ -4,6 +4,20 @@ Newest entries on top.
 
 ---
 
+## D-390 — 2026-10-13 — Bind GitLab CI to exact checkout bytes
+
+**Decision.** Every source-consuming GitLab job must verify the expected commit, every tracked file's Git blob and executable mode, and the absence of nonignored untracked inputs before it uses checkout source. Standalone deployment, database, monitoring, receipt, and external-state entry points must repeat that check at their mutation or publication boundaries.
+
+**Why.** A matching `HEAD` can coexist with bytes that differ from the reviewed commit: assume-unchanged hides tracked edits from ordinary status, and untracked app/config files may be loaded by builds. Such a run could publish a receipt or deployment claiming a SHA whose bytes it never executed.
+
+**Rejected.**
+- *Check only `git rev-parse HEAD`.* This proves the commit pointer, not the bytes a tool consumes.
+- *Rely on ordinary `git status` for tracked files.* Assume-unchanged entries can conceal modified source; untracked files also need explicit rejection.
+
+**Related artifacts.** `ci/gitlab/verify-revision.sh`, `ci/gitlab/owned-isolation-provenance.mjs`, `.gitlab-ci.yml`, `ci/gitlab/test-git-metadata.mjs`, `ci/gitlab/test-provider-parity.mjs`, D-387.
+
+---
+
 ## D-389 — 2026-10-13 — Enforce the measured service-cap trial and startup headroom
 
 **Decision.** The owned-resource acceptance gate must require the observed service `memory.max` to equal the single trial's 2 GiB policy exactly. At the pre-auth baseline, require `memory.current` to leave at least 256 MiB below that limit; reject lower/stale runner caps and insufficient headroom before accepting the trial. Keep this check in production evaluation and cover the exact boundary plus one-byte failure.

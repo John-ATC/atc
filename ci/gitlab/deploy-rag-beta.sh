@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
+ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
 
 ci/gitlab/require-vars.sh \
   CI_COMMIT_SHA ATC_VERCEL_CLI_VERSION VERCEL_TOKEN VERCEL_ORG_ID \
@@ -10,8 +11,8 @@ if [[ ! "$ATC_VERCEL_CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 export VERCEL_PROJECT_ID="$VERCEL_RAG_PROJECT_ID"
+ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 pnpm dlx "vercel@${ATC_VERCEL_CLI_VERSION}" deploy \
   --yes --token="$VERCEL_TOKEN" \
   --build-env ENABLE_EXPERIMENTAL_COREPACK=1 \

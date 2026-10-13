@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
+ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
 mode=${1:-focused}
 case "$mode" in
   nightly) exec ci/gitlab/nightly-tests.sh ;;
@@ -38,6 +39,7 @@ export SUPABASE_RAG_DB_URL="$SUPABASE_RAG_TEST_DB_URL"
 export STRIPE_SECRET_KEY="$STRIPE_TEST_SECRET_KEY"
 export CROSS_TENANT_FIXTURES=true
 step revision ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
+step before-receipt ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 mkdir -p ci-receipts
 rm -f ci-receipts/database.sha
 export CRITICAL_DB_OUTPUT="$PWD/ci-receipts/isolation-preflight.env"

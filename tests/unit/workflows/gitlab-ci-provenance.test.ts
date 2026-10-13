@@ -21,11 +21,11 @@ function job(name: string): string {
 describe("active GitLab mutable-state provenance", () => {
   it("retains real provider-neutral decisions and independent nightly and drift outcomes", () => {
     const result = spawnSync(process.execPath, ["ci/gitlab/test-provider-parity.mjs"], {
-      cwd: root, encoding: "utf8", timeout: 30_000,
+      cwd: root, encoding: "utf8", timeout: 60_000,
     });
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-  }, 35_000);
+  }, 65_000);
 
   it("rejects killed restore processes even after a tolerated diagnostic", () => {
     const result = spawnSync("bash", ["ci/gitlab/test-pg-restore-filter.sh"], {

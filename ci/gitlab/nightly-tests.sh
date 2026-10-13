@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
+ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
 ci/gitlab/require-vars.sh CI_COMMIT_SHA ATC_SUPABASE_CLI_VERSION
 if [[ ! "$ATC_SUPABASE_CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "ERROR: ATC_SUPABASE_CLI_VERSION must be an exact version." >&2
   exit 1
 fi
-ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 export SUPABASE_DB_URL=${SUPABASE_TEST_DB_URL:-}
 export SUPABASE_RAG_DB_URL=${SUPABASE_RAG_TEST_DB_URL:-}
 export STRIPE_SECRET_KEY=sk_test_ci-placeholder
 export STRIPE_WEBHOOK_SECRET=whsec_ci-placeholder
 export ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY_TEST:-}
 export CROSS_TENANT_FIXTURES=true
+ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 mkdir -p ci-receipts
 rm -f ci-receipts/database.sha
 export CRITICAL_DB_OUTPUT="$PWD/ci-receipts/isolation-preflight.env"
@@ -88,4 +89,5 @@ if (( overall != 0 )); then
   echo "ERROR: nightly execution contains failed or unassessed stages." >&2
   exit 1
 fi
+ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 printf '%s\n' "$CI_COMMIT_SHA" > ci-receipts/database.sha

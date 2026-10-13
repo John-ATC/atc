@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
+ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
 
 ci/gitlab/require-vars.sh CI_PIPELINE_SOURCE CI_COMMIT_BRANCH CI_DEFAULT_BRANCH CI_COMMIT_SHA \
   CI_COMMIT_REF_PROTECTED CI_ENVIRONMENT_NAME SUPABASE_TEST_DB_URL SUPABASE_RAG_TEST_DB_URL
@@ -29,6 +31,7 @@ rls_status=0
 grants_status=0
 pnpm rls:check || rls_status=$?
 pnpm grants:check || grants_status=$?
+ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
 printf '{"commit":"%s","target":"test","rls":%d,"grants":%d}\n' \
   "$CI_COMMIT_SHA" "$rls_status" "$grants_status" > ci-receipts/test-drift.json
 if (( rls_status != 0 || grants_status != 0 )); then

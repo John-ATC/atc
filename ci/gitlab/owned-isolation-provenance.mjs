@@ -16,8 +16,11 @@ export function checkedSource(root, expected) {
   if (!/^[0-9a-f]{40}$/.test(commit) || (expected !== undefined && commit !== expected)) {
     throw new Error("Owned checkout differs from the independently expected revision.");
   }
-  if (git(["status", "--porcelain", "--untracked-files=no"])) {
-    throw new Error("Owned checkout contains tracked changes.");
+  // Nonignored untracked files can also become Next/build inputs, even though
+  // every committed blob still matches. Ignored build caches and receipts are
+  // intentionally outside this source boundary.
+  if (git(["status", "--porcelain=v1", "--untracked-files=all"])) {
+    throw new Error("Owned checkout contains tracked changes or nonignored untracked files.");
   }
   // Git's stat cache/assume-unchanged bits are not proof of the bytes Next loads.
   // Read every tracked blob directly and compare its Git object identity.
