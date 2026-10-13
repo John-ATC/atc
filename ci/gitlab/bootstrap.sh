@@ -19,4 +19,8 @@ if [[ "$(pnpm --version)" != "$expected_pnpm" ]]; then
 fi
 
 pnpm config set store-dir "${CI_PROJECT_DIR:-$PWD}/.pnpm-store"
-pnpm install --frozen-lockfile
+if [[ "${CI_JOB_NAME:-}" == "e2e_local" ]]; then
+  pnpm install --frozen-lockfile --network-concurrency=4 --child-concurrency=1
+else
+  pnpm install --frozen-lockfile
+fi

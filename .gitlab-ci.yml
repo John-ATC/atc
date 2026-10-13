@@ -142,6 +142,7 @@ unit_tests:
   extends: .code_rules
   stage: verify
   script:
+    - node ci/gitlab/test-bootstrap-install-profile.mjs
     - node ci/gitlab/test-comparison-base.mjs --consumers
     - node ci/gitlab/test-owned-isolation.mjs --consumers
     - node ci/gitlab/test-nightly-arguments.mjs

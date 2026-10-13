@@ -405,6 +405,7 @@
       "extends": ".code_rules",
       "stage": "verify",
       "script": [
+        "node ci/gitlab/test-bootstrap-install-profile.mjs",
         "node ci/gitlab/test-comparison-base.mjs --consumers",
         "node ci/gitlab/test-owned-isolation.mjs --consumers",
         "node ci/gitlab/test-nightly-arguments.mjs",
@@ -1080,7 +1081,7 @@
       "path": "ci/gitlab/blocked-control.sh"
     },
     {
-      "sha256": "a27f03815d6d9dd8459a78b97d9e1cbc0eb79131fdbb31fa8ee618938178b484",
+      "sha256": "88fa09dae54ea97165c10601034254f0356afa8353c131570397112236382642",
       "path": "ci/gitlab/bootstrap.sh"
     },
     {
@@ -1230,6 +1231,10 @@
     {
       "sha256": "eb1acc546d37e2f78f24b4eb496c135fe408fd45d8da5341e93203f160163d00",
       "path": "ci/gitlab/test-audit-roundtrip.mjs"
+    },
+    {
+      "sha256": "18420fb74ddf1fe789b57bcb6d23aa7cc5326d2861506b7dea529e5989ee3fb8",
+      "path": "ci/gitlab/test-bootstrap-install-profile.mjs"
     },
     {
       "sha256": "e8476a98d9dc7dcb9538730d011c4254b42b014ae07835db50f9e772c00d731f",
