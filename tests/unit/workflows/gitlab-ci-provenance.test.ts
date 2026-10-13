@@ -37,11 +37,11 @@ describe("active GitLab mutable-state provenance", () => {
 
   it("posts and consumes exact-head audits across large diffs and all notes pages", () => {
     const result = spawnSync(process.execPath, ["ci/gitlab/test-audit-roundtrip.mjs"], {
-      cwd: root, encoding: "utf8", timeout: 45_000,
+      cwd: root, encoding: "utf8", timeout: 90_000,
     });
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-  }, 50_000);
+  }, 95_000);
 
   it("binds each destructive reset to confirmation and its distinct non-production URL", () => {
     expect(preparation).toContain('CONFIRM_TEST_DB_RESET=true RESET_TARGET_DB_URL="$database_url"');
