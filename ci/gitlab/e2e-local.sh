@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-protected-integration-ref.sh"
 bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
 

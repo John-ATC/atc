@@ -34,14 +34,18 @@ try {
   const sentinel = path.join(temp, "unexpected-consumer");
   for (const command of ["git", "curl", "glab", "pnpm", "corepack", "gitleaks", "apt-get"])
     writeFileSync(path.join(bin, command), `#!/bin/sh\nprintf reached > '${sentinel}'\nexit 91\n`, { mode: 0o755 });
-  const shell = readdirSync(path.join(root, "ci/gitlab")).filter(name => name.endsWith(".sh") && !name.startsWith("test-"));
+  const shell = readdirSync(path.join(root, "ci/gitlab")).filter(name => name.endsWith(".sh") && !name.startsWith("test-") && name !== "assert-protected-integration-ref.sh");
   const consumers = shell.map(name => ["bash", [path.join(root, "ci/gitlab", name)]]);
   consumers.push([process.execPath, [path.join(root, "ci/gitlab/verify-gitleaks-exceptions.mjs")]]);
   consumers.push([process.execPath, ["--input-type=module", "-e",
     `import {comparisonBase} from ${JSON.stringify(pathToFileURL(path.join(root, "scripts/lib/ci-comparison-base.ts")).href)}; comparisonBase("POLICY_SNAPSHOT_BASE_REF", ${JSON.stringify(root)});`]]);
   for (const name of names) for (const value of ["", "private-metadata-override-value"]) {
     for (const [command, args] of consumers) {
-      const result = run(command, args, { ...clean, GITLAB_CI: "true", PATH: `${bin}:${clean.PATH}`, [name]: value });
+      const nightly = args.some(argument => argument.endsWith("nightly-tests.sh"));
+      const result = run(command, args, { ...clean, GITLAB_CI: "true",
+        CI_PIPELINE_SOURCE: nightly ? "schedule" : "push", ...(nightly ? { ATC_SCHEDULE_KIND: "nightly" } : {}),
+        CI_COMMIT_BRANCH: "trunk", CI_DEFAULT_BRANCH: "trunk", CI_COMMIT_REF_PROTECTED: "true",
+        PATH: `${bin}:${clean.PATH}`, [name]: value });
       assert.notEqual(result.status, 0, `${args[0]} accepted ${name}`);
       assert.match(result.stderr, /inherited Git metadata override is forbidden/);
       assert.ok(!result.stderr.includes("private-metadata-override-value"), "override value leaked");
@@ -59,12 +63,15 @@ try {
     setupForks++;
   }
   assert.equal(yaml.default.before_script[1], 'ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"', "default setup source guard bypass");
+  assert.ok(yaml.default.before_script.includes("ci/gitlab/bootstrap.sh"), "default setup bootstrap bypass");
   good("git", ["init", "-b", "trunk"]);
   good("git", ["config", "user.name", "Metadata fixture"]);
   good("git", ["config", "user.email", "metadata@example.invalid"]);
   good("git", ["add", "."]); good("git", ["commit", "-qm", "Base"]);
   const base = good("git", ["rev-parse", "HEAD"]);
   writeFileSync(path.join(repo, "source.ts"), "export const changed = true;\n");
+  mkdirSync(path.join(repo, "nested"));
+  writeFileSync(path.join(repo, "nested/guarded.ts"), "export const nested = true;\n");
   good("git", ["add", "."]); good("git", ["commit", "-qm", "Source change"]);
   const head = good("git", ["rev-parse", "HEAD"]);
   const replacement = good("git", ["commit-tree", `${base}^{tree}`, "-p", base, "-m", "Concealed source change"]);
@@ -113,28 +120,54 @@ try {
   good("git", ["update-index", "--assume-unchanged", "source.ts"]);
   writeFileSync(source, "export const changed = false;\n");
   assert.equal(good("git", ["rev-parse", "HEAD"]), head, "dirty source must leave HEAD unchanged");
-  const dirtyEnv = { ...env, GITLAB_CI: "true", CI_COMMIT_SHA: head };
+  const dirtyEnv = { ...env, GITLAB_CI: "true", CI_PIPELINE_SOURCE: "push", CI_COMMIT_BRANCH: "trunk",
+    CI_DEFAULT_BRANCH: "trunk", CI_COMMIT_REF_PROTECTED: "true", CI_COMMIT_SHA: head };
   const dirtyConsumers = [
     "ci/gitlab/verify-revision.sh", "ci/gitlab/deploy-staging.sh", "ci/gitlab/deploy-production.sh",
     "ci/gitlab/deploy-rag-beta.sh", "ci/gitlab/database-isolation.sh", "ci/gitlab/nightly-tests.sh",
     "ci/gitlab/e2e-local.sh", "ci/gitlab/test-drift.sh", "ci/gitlab/prod-drift.sh",
     "ci/gitlab/inngest-sync.sh", "ci/gitlab/create-release-branch.sh", "ci/gitlab/prepare-test-db.sh",
   ];
+  for (const consumer of ["ci/gitlab/database-isolation.sh", "ci/gitlab/e2e-local.sh", "ci/gitlab/nightly-tests.sh"]) {
+    rmSync(sentinel, { force: true });
+    const untrusted = run("bash", [consumer], { ...dirtyEnv, CI_PIPELINE_SOURCE: consumer.endsWith("nightly-tests.sh") ? "schedule" : "merge_request_event",
+      CI_COMMIT_REF_PROTECTED: "false", ATC_SCHEDULE_KIND: "nightly" });
+    assert.notEqual(untrusted.status, 0, `${consumer} accepted secret-bearing unprotected source`);
+    assert.match(untrusted.stderr, /protected ref/);
+    assert.ok(!existsSync(sentinel), `${consumer} started a consumer before rejecting an unprotected ref`);
+    checks++;
+  }
   for (const consumer of dirtyConsumers) {
     rmSync(sentinel, { force: true });
-    const result = run("bash", [consumer], dirtyEnv);
+    const consumerEnv = consumer.endsWith("nightly-tests.sh") ? { ...dirtyEnv, CI_PIPELINE_SOURCE: "schedule", ATC_SCHEDULE_KIND: "nightly" } : dirtyEnv;
+    const result = run("bash", [consumer], consumerEnv);
     assert.notEqual(result.status, 0, `${consumer} accepted dirty tracked bytes at unchanged HEAD`);
     assert.match(result.stderr, /source mismatch: checkout bytes differ from the expected revision/);
     assert.ok(!existsSync(sentinel), `${consumer} ran an external command before refusing dirty source`);
     checks++;
   }
+  const nestedSource = path.join(repo, "nested/guarded.ts"), committedNestedSource = readFileSync(nestedSource);
+  good("git", ["update-index", "--assume-unchanged", "nested/guarded.ts"]);
+  writeFileSync(nestedSource, "export const nested = false;\n");
+  for (const consumer of dirtyConsumers) {
+    rmSync(sentinel, { force: true });
+    const consumerEnv = consumer.endsWith("nightly-tests.sh") ? { ...dirtyEnv, CI_PIPELINE_SOURCE: "schedule", ATC_SCHEDULE_KIND: "nightly" } : dirtyEnv;
+    const result = run("bash", [consumer], consumerEnv);
+    assert.notEqual(result.status, 0, `${consumer} accepted nested dirty tracked bytes at unchanged HEAD`);
+    assert.match(result.stderr, /source mismatch: checkout bytes differ from the expected revision/);
+    assert.ok(!existsSync(sentinel), `${consumer} ran an external command before refusing nested dirty source`);
+    checks++;
+  }
+  writeFileSync(nestedSource, committedNestedSource);
+  good("git", ["update-index", "--no-assume-unchanged", "nested/guarded.ts"]);
 
   // Nonignored untracked application/config inputs are also executable source.
   writeFileSync(path.join(repo, "untracked-app-override.mjs"), "export default true;\n");
   assert.equal(run("git", ["check-ignore", "untracked-app-override.mjs"]).status, 1, "fixture input must be nonignored");
   for (const consumer of dirtyConsumers) {
     rmSync(sentinel, { force: true });
-    const result = run("bash", [consumer], dirtyEnv);
+    const consumerEnv = consumer.endsWith("nightly-tests.sh") ? { ...dirtyEnv, CI_PIPELINE_SOURCE: "schedule", ATC_SCHEDULE_KIND: "nightly" } : dirtyEnv;
+    const result = run("bash", [consumer], consumerEnv);
     assert.notEqual(result.status, 0, `${consumer} accepted a nonignored untracked source input`);
     assert.match(result.stderr, /source mismatch: checkout bytes differ from the expected revision/);
     assert.ok(!existsSync(sentinel), `${consumer} ran an external command before refusing untracked source`);
@@ -148,7 +181,8 @@ try {
   const protectedGuard = readFileSync(revisionGuard);
   writeFileSync(revisionGuard, `#!/usr/bin/env bash\nset -euo pipefail\nbash "$(dirname "${"${BASH_SOURCE[0]}"}")/assert-git-metadata.sh"\nexpected=\${1:-\${CI_COMMIT_SHA:-}}\nactual=$(git rev-parse HEAD)\n[[ "\$actual" == "\$expected" ]] || exit 1\nprintf '%s\\n' "\$actual"\n`);
   rmSync(sentinel, { force: true });
-  const reverted = run("bash", ["ci/gitlab/nightly-tests.sh"], { ...dirtyEnv, ATC_SUPABASE_CLI_VERSION: "2.65.0" });
+  const reverted = run("bash", ["ci/gitlab/nightly-tests.sh"], { ...dirtyEnv, CI_PIPELINE_SOURCE: "schedule",
+    ATC_SCHEDULE_KIND: "nightly", ATC_SUPABASE_CLI_VERSION: "2.65.0" });
   assert.notEqual(reverted.status, 0, "nightly should still report the sentinel command's failure");
   assert.match(reverted.stderr, /nightly execution contains failed or unassessed stages/);
   assert.equal(readFileSync(sentinel, "utf8"), "reached");
@@ -159,12 +193,42 @@ try {
   good("git", ["update-index", "--no-assume-unchanged", "source.ts"]);
   good("bash", ["ci/gitlab/verify-revision.sh", head], env);
 
+  // Install hooks run before the ordinary job command. A nested tracked-byte
+  // mutation hidden from Git's stat cache must be caught by bootstrap's second
+  // exact-source check, before a representative standard consumer can run.
+  const bootstrap = path.join(repo, "ci/gitlab/bootstrap.sh"), bootstrapSource = readFileSync(bootstrap, "utf8");
+  const expectedNode = JSON.stringify(process.execPath);
+  writeFileSync(path.join(bin, "node"), `#!/bin/sh\nif [ "$1" = "-p" ]; then printf '24\\n'; else exec ${expectedNode} "$@"; fi\n`, { mode: 0o755 });
+  writeFileSync(path.join(bin, "corepack"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  writeFileSync(path.join(bin, "pnpm"), `#!/bin/sh\nif [ "$1" = "--version" ]; then printf '11.1.3\\n'; elif [ "$1" = "install" ]; then printf 'export const nested = false;\\n' > nested/guarded.ts; git update-index --assume-unchanged nested/guarded.ts; elif [ "$1" = "run" ] && [ "$2" = "typecheck" ]; then printf reached > '${sentinel}'; fi\n`, { mode: 0o755 });
+  const bootstrapEnv = { ...clean, CI: "true", CI_COMMIT_SHA: head, CI_JOB_NAME: "typecheck", CI_PROJECT_DIR: repo,
+    PATH: `${bin}:${clean.PATH}` };
+  rmSync(sentinel, { force: true });
+  const mutatedInstall = run("bash", ["ci/gitlab/bootstrap.sh"], bootstrapEnv);
+  assert.notEqual(mutatedInstall.status, 0, "bootstrap must reject an install hook that changes nested tracked source");
+  assert.match(mutatedInstall.stderr, /source mismatch: checkout bytes differ from the expected revision/);
+  assert.ok(!existsSync(sentinel), "standard consumer must not run after install mutated tracked source");
+  checks++;
+  const postInstallGuard = `\n# Install hooks execute repository-controlled code and can change tracked bytes.\n# Rebind every standard job to its expected source again before its check runs.\nif [[ "\${CI:-}" == "true" || -n "\${CI_COMMIT_SHA:-}" ]]; then\n  ci/gitlab/verify-revision.sh "\${CI_COMMIT_SHA:-}"\nfi\n`;
+  assert.ok(bootstrapSource.includes(postInstallGuard), "bootstrap post-install guard fixture must match production");
+  writeFileSync(bootstrap, bootstrapSource.replace(postInstallGuard, "\n"));
+  writeFileSync(nestedSource, committedNestedSource);
+  good("git", ["update-index", "--no-assume-unchanged", "nested/guarded.ts"]);
+  rmSync(sentinel, { force: true });
+  const revertedBootstrap = run("bash", ["ci/gitlab/bootstrap.sh"], bootstrapEnv);
+  assert.equal(revertedBootstrap.status, 0, "removing the post-install source guard must reproduce acceptance of altered source");
+  run("pnpm", ["run", "typecheck"], bootstrapEnv);
+  assert.equal(readFileSync(sentinel, "utf8"), "reached", "without the guard the normal consumer can run on changed source");
+  checks++;
+
   const proof = { checks, metadata_names: names, direct_consumers: consumers.length, effective_setup_forks: setupForks,
     dirty_source_consumers: dirtyConsumers,
     real_audit_cases: { normal_missing_notes: 1, replacement_missing_notes: 1, disabled_guard_replacement: 0, native_replacement_missing_notes: 1, disabled_guard_native_replacement: 0, native_graft_rejected: 1, exact_notes: 0,
     dirty_tracked_bytes_rejected_at_unchanged_head: dirtyConsumers.length,
+    nested_dirty_tracked_bytes_rejected_at_unchanged_head: dirtyConsumers.length,
     nonignored_untracked_inputs_rejected: dirtyConsumers.length, external_commands_before_refusal: 0,
-    production_source_guard_reversion: 1 },
+    production_source_guard_reversion: 1, bootstrap_install_mutation_rejected: 1,
+    bootstrap_post_install_guard_reversion_reaches_consumer: 1 },
     synthetic_heads: { base, head, replacement }, network_requests: 0 };
   if (process.env.ATC_GIT_METADATA_PROOF) writeFileSync(process.env.ATC_GIT_METADATA_PROOF, JSON.stringify(proof, null, 2) + "\n");
   console.log(`OK: ${checks} metadata checks, ${consumers.length} direct consumers, ${setupForks} setup forks; real replacement-tree audit bypass fails and guard reversion reproduces it.`);

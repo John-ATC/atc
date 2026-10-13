@@ -17,13 +17,14 @@ module ATCContract
       when '$ATC_MANUAL_JOB =~ /^(create-release|inngest-sync|contracts|prod-drift|supabase-advisor|dependency-updates|dependency-controls-gap|dependency-ignore-adapter)$/'
         WEB.key?(context[:web])
       else
-        match = atom.match(/\A\$(CI_PIPELINE_SOURCE|ATC_SCHEDULE_KIND|ATC_MANUAL_JOB|STAGING_PIPELINE_ENABLED) == "([a-z_-]+)"\z/)
+        match = atom.match(/\A\$(CI_PIPELINE_SOURCE|ATC_SCHEDULE_KIND|ATC_MANUAL_JOB|STAGING_PIPELINE_ENABLED|CI_COMMIT_REF_PROTECTED) == "([a-z_-]+)"\z/)
         raise "unreviewed rule expression #{atom}" unless match
         key, allowed = case match[1]
         when "CI_PIPELINE_SOURCE" then [:source, %w[merge_request_event push web schedule]]
         when "ATC_SCHEDULE_KIND" then [:schedule, SCHEDULE.keys]
         when "ATC_MANUAL_JOB" then [:web, WEB.keys]
         when "STAGING_PIPELINE_ENABLED" then [:staging, ["true"]]
+        when "CI_COMMIT_REF_PROTECTED" then [:protected_ref, ["true"]]
         end
         raise "unreviewed rule literal #{match[2]}" unless allowed.include?(match[2])
         context[key] == match[2]
@@ -56,8 +57,8 @@ module ATCContract
     sources = %w[merge_request_event push web schedule api trigger pipeline parent_pipeline chat external external_pull_request_event ondemand_dast_scan ondemand_dast_validation security_orchestration_policy OTHER]
     branches = ["dev", "main", "feature/work", "release/1.2.3", "release/987.654.321", "release/no", "release/1.2.3-extra", ""]
     count = 0
-    sources.product(branches, WEB.keys + ["", "OTHER"], SCHEDULE.keys + ["", "OTHER"], ["true", "false", ""], [false, true], [false, true]).each do |source, branch, web, schedule, staging, rag, dependencies|
-      c = { source: source, branch: branch, default: "dev", web: web, schedule: schedule, staging: staging, rag_changes: rag, dependency_changes: dependencies }
+    sources.product(branches, WEB.keys + ["", "OTHER"], SCHEDULE.keys + ["", "OTHER"], ["true", "false", ""], ["true", "false", ""], [false, true], [false, true]).each do |source, branch, web, schedule, staging, protected_ref, rag, dependencies|
+      c = { source: source, branch: branch, default: "dev", web: web, schedule: schedule, staging: staging, protected_ref: protected_ref, rag_changes: rag, dependency_changes: dependencies }
       release = branch.match?(%r{\Arelease/[0-9]+\.[0-9]+\.[0-9]+\z})
       code = source == "merge_request_event" || (source == "push" && (branch == "dev" || release))
       expected = {}
@@ -65,17 +66,17 @@ module ATCContract
         CORE.each { |name| expected[name] = "on_success" }
         expected["audit_marker_gate"] = "on_success" if source == "merge_request_event"
         expected["dependency_review"] = "on_success" if source == "merge_request_event" && dependencies
-        if source == "merge_request_event" || release
+        if source == "push" && protected_ref == "true" && (branch == "dev" || release)
           %w[database_isolation e2e_local].each { |name| expected[name] = "manual" }
         end
-        expected["test_database_drift"] = "on_success" if source == "push" && branch == "dev"
-        expected["deploy_rag_beta"] = "manual" if source == "push" && branch == "dev" && rag
-        if source == "push" && release && staging == "true"
+        expected["test_database_drift"] = "on_success" if source == "push" && branch == "dev" && protected_ref == "true"
+        expected["deploy_rag_beta"] = "manual" if source == "push" && branch == "dev" && protected_ref == "true" && rag
+        if source == "push" && release && staging == "true" && protected_ref == "true"
           %w[deploy_staging deploy_production].each { |name| expected[name] = "manual" }
         end
-      elsif source == "web" && WEB.key?(web)
+      elsif source == "web" && WEB.key?(web) && branch == "dev" && protected_ref == "true"
         expected[WEB.fetch(web)] = "on_success"
-      elsif source == "schedule" && SCHEDULE.key?(schedule)
+      elsif source == "schedule" && SCHEDULE.key?(schedule) && branch == "dev" && protected_ref == "true"
         expected[SCHEDULE.fetch(schedule)] = "on_success"
       end
       workflow = select(ci.fetch("workflow").fetch("rules"), c, "workflow") != "never"

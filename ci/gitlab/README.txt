@@ -188,6 +188,9 @@ VARIABLE ENVIRONMENT SCOPES
 Configure each value only at the listed GitLab environment scope. Duplicate a
 test public URL or anon key only where two test scopes need it. Never make a DB
 URL a wildcard variable.
+Scheduled and web-selected CI workflows run only from the protected default
+branch. Secret-bearing isolation and E2E gates run manually only on protected
+default/release push pipelines, never on merge-request source code.
 
 - isolation-tests: STRIPE_TEST_SECRET_KEY, NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY,
   STRIPE_WEBHOOK_SECRET, STRIPE_CONNECT_WEBHOOK_SECRET, INNGEST_SIGNING_KEY,
@@ -200,6 +203,8 @@ URL a wildcard variable.
   The database gates use genuine GoTrue password login and assess tenant
   isolation, not Microsoft OAuth provider integration. OAuth remains untested
   when that existing feature configuration disables it.
+  database_isolation is manual only on protected default/release push pipelines
+  after merge. Merge-request source code never receives these credentials.
   All must identify authorized test accounts/resources. Stripe must use test
   mode. The owned job generates its local DB/auth/app bindings; no recovered
   DB URL or service-role token is used for this path. Presence and key shape do
@@ -218,7 +223,9 @@ URL a wildcard variable.
   Canonical base64 must decode to one genuine bounded PEM before services start.
   Direct, file and isolation-job aliases are rejected. Keep this credential at
   this exact environment scope; no isolation-only or live-onboarding inputs
-  belong here. Existing local E2E fixtures and app boot checks remain unchanged.
+  belong here. e2e_local is manual only on protected default/release push
+  pipelines after merge, never on merge-request source code. Existing local E2E
+  fixtures and app boot checks remain unchanged.
 - nightly-tests: SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL,
   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
   SUPABASE_SERVICE_ROLE_KEY, ANTHROPIC_API_KEY_TEST. These are distinct scoped

@@ -20,6 +20,7 @@ const rejects = (operation, pattern) => { assert.throws(operation, pattern); con
 try {
   mkdirSync(path.join(fixture, "ci/gitlab"), { recursive: true });
   mkdirSync(path.join(fixture, "apps/main"), { recursive: true });
+  writeFileSync(path.join(fixture, ".gitignore"), "receipt.json\n");
   copyFileSync(path.join(root, "ci/gitlab/assert-git-metadata.sh"), path.join(fixture, "ci/gitlab/assert-git-metadata.sh"));
   writeFileSync(path.join(fixture, "source.txt"), "first\n");
   git("init", "-q");
@@ -164,7 +165,9 @@ try {
   writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\ntouch \"$CALLED\"\nexit 0\n", { mode: 0o755 });
   const called = path.join(fixture, "consumer-called");
   const stopped = spawnSync("bash", ["ci/gitlab/database-isolation.sh"], { cwd: root,
-    env: { ...process.env, ...env, PATH: `${bin}:${process.env.PATH}`, ATC_OWNED_RUNTIME_RECEIPT: path.join(fixture, "missing"), CALLED: called }, encoding: "utf8" });
+    env: { ...process.env, ...env, CI_PIPELINE_SOURCE: "push", CI_COMMIT_REF_PROTECTED: "true",
+      CI_COMMIT_BRANCH: "dev", CI_DEFAULT_BRANCH: "dev", PATH: `${bin}:${process.env.PATH}`,
+      ATC_OWNED_RUNTIME_RECEIPT: path.join(fixture, "missing"), CALLED: called }, encoding: "utf8" });
   assert.notEqual(stopped.status, 0);
   assert.throws(() => readFileSync(called), /ENOENT/);
   controls++;

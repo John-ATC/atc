@@ -24,3 +24,9 @@ if [[ "${CI_JOB_NAME:-}" == "e2e_local" ]]; then
 else
   pnpm install --frozen-lockfile
 fi
+
+# Install hooks execute repository-controlled code and can change tracked bytes.
+# Rebind every standard job to its expected source again before its check runs.
+if [[ "${CI:-}" == "true" || -n "${CI_COMMIT_SHA:-}" ]]; then
+  ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
+fi

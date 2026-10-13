@@ -234,10 +234,10 @@
           "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\""
         },
         {
-          "if": "$CI_PIPELINE_SOURCE == \"schedule\" && $ATC_SCHEDULE_KIND =~ /^(nightly|contracts|dependencies|prod-drift|supabase-advisor)$/"
+          "if": "$CI_PIPELINE_SOURCE == \"schedule\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == \"true\" && $ATC_SCHEDULE_KIND =~ /^(nightly|contracts|dependencies|prod-drift|supabase-advisor)$/"
         },
         {
-          "if": "$CI_PIPELINE_SOURCE == \"web\" && $ATC_MANUAL_JOB =~ /^(create-release|inngest-sync|contracts|prod-drift|supabase-advisor|dependency-updates|dependency-controls-gap|dependency-ignore-adapter)$/"
+          "if": "$CI_PIPELINE_SOURCE == \"web\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == \"true\" && $ATC_MANUAL_JOB =~ /^(create-release|inngest-sync|contracts|prod-drift|supabase-advisor|dependency-updates|dependency-controls-gap|dependency-ignore-adapter)$/"
         },
         {
           "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
@@ -564,12 +564,12 @@
       "interruptible": false,
       "rules": [
         {
-          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == \"true\"",
           "when": "manual",
           "allow_failure": false
         },
         {
-          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/",
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\"",
           "when": "manual",
           "allow_failure": false
         },
@@ -614,7 +614,7 @@
       "interruptible": false,
       "rules": [
         {
-          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == \"true\""
         },
         {
           "when": "never"
@@ -688,12 +688,12 @@
       },
       "rules": [
         {
-          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == \"true\"",
           "when": "manual",
           "allow_failure": false
         },
         {
-          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/",
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\"",
           "when": "manual",
           "allow_failure": false
         },
@@ -842,7 +842,7 @@
       },
       "rules": [
         {
-          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == \"true\"",
           "changes": [
             "apps/rag/**/*",
             "packages/**/*",
@@ -876,7 +876,7 @@
       },
       "rules": [
         {
-          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\"",
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\" && $CI_COMMIT_REF_PROTECTED == \"true\"",
           "when": "manual",
           "allow_failure": false
         },
@@ -923,7 +923,7 @@
       },
       "rules": [
         {
-          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\"",
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\" && $CI_COMMIT_REF_PROTECTED == \"true\"",
           "when": "manual",
           "allow_failure": false
         },
@@ -1077,6 +1077,10 @@
       "path": "ci/gitlab/assert-git-metadata.sh"
     },
     {
+      "sha256": "f6585c6afaaa8df33201f8191f4fdca40b17b31fac291d54466d2d646887154f",
+      "path": "ci/gitlab/assert-protected-integration-ref.sh"
+    },
+    {
       "sha256": "8ce07893c55cb7a1f8bab87f72e253277cac31deb9d8020e6b70ca1ebeee104c",
       "path": "ci/gitlab/audit-diff-hash.sh"
     },
@@ -1085,7 +1089,7 @@
       "path": "ci/gitlab/blocked-control.sh"
     },
     {
-      "sha256": "88fa09dae54ea97165c10601034254f0356afa8353c131570397112236382642",
+      "sha256": "28023adb18d5970ee37a69e327e0452f41bb27a7ef04ad909f579ffd1e62918a",
       "path": "ci/gitlab/bootstrap.sh"
     },
     {
@@ -1109,7 +1113,7 @@
       "path": "ci/gitlab/create-release-branch.sh"
     },
     {
-      "sha256": "723e4f380a5895bf5e685113f22479442e03880cbfcad85a507af389a16762b1",
+      "sha256": "6b18fe967a527db95011f919414860791b44d2f28c5f01a9cc419c1bf20bef47",
       "path": "ci/gitlab/database-isolation.sh"
     },
     {
@@ -1125,11 +1129,11 @@
       "path": "ci/gitlab/deploy-staging.sh"
     },
     {
-      "sha256": "c7cf84c2fc7839f41f87c65fbb81a9c30a76a308a275070e1e2fe69a2e39280a",
+      "sha256": "0b30f78e8f4aebbc2cb7a1eaa7e3c4d7dde419fa567672a95be64d00ad78bdc0",
       "path": "ci/gitlab/e2e-github-key.mjs"
     },
     {
-      "sha256": "3132712a19b194c84acbfd81c98b3c8aa17c60e4070830bb6615fefc1ebc3d10",
+      "sha256": "de2c10f60d1e6f2be9a5729bf5f14b030b7808bb7707b2d6c153614752311197",
       "path": "ci/gitlab/e2e-local.sh"
     },
     {
@@ -1161,7 +1165,7 @@
       "path": "ci/gitlab/isolation-step.mjs"
     },
     {
-      "sha256": "985a61209ba0cda90c8d08bdd97c251d46b88a3fe054cb6197bfb87c30a06cfe",
+      "sha256": "d846a6420c7536773e006313223e658af6c194e3ac4628878c5379f1151df9f6",
       "path": "ci/gitlab/nightly-tests.sh"
     },
     {
@@ -1253,11 +1257,11 @@
       "path": "ci/gitlab/test-drift.sh"
     },
     {
-      "sha256": "9aace3a0b27fba60a90eaa2b00f8c7e9c0f8da4fa8d1b43b0fac801ac798ed6b",
+      "sha256": "fedeb98da7a93e333627a6a6106eed20b6e277f42de39ae294225bee2c896cae",
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
-      "sha256": "801f57cbc0ba64341d16fc936d760af088b349217ed265f52e99635313560fe6",
+      "sha256": "5ce9209ffb3509778778f62c13d961dbc10b868896277ad52df508b84856eb57",
       "path": "ci/gitlab/test-git-metadata.mjs"
     },
     {
@@ -1277,7 +1281,7 @@
       "path": "ci/gitlab/test-owned-isolation-startup.mjs"
     },
     {
-      "sha256": "3acc2bb78cb81891db2a59f6fbf51cf75ab8a3c6c413614e361d366c39c6bfc8",
+      "sha256": "fc75d4e688a03a5efd3ee64a7fed4919e4eb2bddd0a32528b2ba0ac245d0555d",
       "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {
@@ -1289,7 +1293,7 @@
       "path": "ci/gitlab/test-pg-restore-filter.sh"
     },
     {
-      "sha256": "3e7555289d2de6fde0118040f167e19461941da745c9dedddbdad8498c8b6677",
+      "sha256": "4b9f875ddafd4af68502b71d586a8c9c24a6e303a19f9c07569e528c593b790e",
       "path": "ci/gitlab/test-provider-parity.mjs"
     },
     {
@@ -1301,7 +1305,7 @@
       "path": "ci/gitlab/test-semgrep-fail-closed.sh"
     },
     {
-      "sha256": "848873905c052338ded4446ea85b1b77b55ed298bcd559542b63d2987065cb4a",
+      "sha256": "7fa0afa7310389cf856ed67388100ead7a44c51c9a8ba835a692c141965003bd",
       "path": "ci/gitlab/test-test-drift.mjs"
     },
     {

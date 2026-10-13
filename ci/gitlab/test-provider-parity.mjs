@@ -13,14 +13,15 @@ const repo = path.join(temp, "repo");
 const bin = path.join(temp, "bin");
 for (const dir of ["ci/gitlab", "scripts", "apps/main", "apps/rag"]) mkdirSync(path.join(repo, dir), { recursive: true });
 mkdirSync(bin);
-for (const file of ["assert-git-metadata.sh", "database-isolation.sh", "nightly-tests.sh", "owned-isolation-provenance.mjs", "prepare-test-db.sh", "prod-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
+for (const file of ["assert-git-metadata.sh", "assert-protected-integration-ref.sh", "database-isolation.sh", "nightly-tests.sh", "owned-isolation-provenance.mjs", "prepare-test-db.sh", "prod-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
 cpSync(path.join(root, "scripts/check-critical-rag-db.ts"), path.join(repo, "scripts/check-critical-rag-db.ts"));
 cpSync(path.join(root, ".gitignore"), path.join(repo, ".gitignore"));
 writeFileSync(path.join(repo, "package.json"), '{"type":"module"}\n');
 const env = {
   PATH: `${bin}:${process.env.PATH}`, HOME: path.join(temp, "home"),
   REAL_TSX_LOADER: tsx, TRACE_FILE: path.join(temp, "trace.jsonl"),
-  ATC_SUPABASE_CLI_VERSION: "2.50.5", CI_PIPELINE_SOURCE: "schedule",
+  ATC_SUPABASE_CLI_VERSION: "2.50.5", CI_PIPELINE_SOURCE: "schedule", ATC_SCHEDULE_KIND: "nightly",
+  CI_COMMIT_REF_PROTECTED: "true", CI_COMMIT_BRANCH: "trunk", CI_DEFAULT_BRANCH: "trunk",
   SUPABASE_TEST_DB_URL: "postgresql://test.invalid/main", SUPABASE_RAG_TEST_DB_URL: "postgresql://test.invalid/rag",
   NEXT_PUBLIC_SUPABASE_URL: "https://test.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture-anon",
   SUPABASE_SERVICE_ROLE_KEY: "fixture-service", APP_BASE_URL: "https://app.invalid",
@@ -65,7 +66,7 @@ if(process.env.FAIL_MATCH && args.join(' ').includes(process.env.FAIL_MATCH))pro
 
   for (const mode of ["focused", "nightly"]) {
     writeFileSync(env.TRACE_FILE, "");
-    run("bash", ["ci/gitlab/database-isolation.sh", mode]);
+    run("bash", ["ci/gitlab/database-isolation.sh", mode], mode === "focused" ? { CI_PIPELINE_SOURCE: "push" } : {});
     const calls = trace().map(row => row.args.join(" "));
     assert.equal(calls[0], "tsx scripts/check-critical-rag-db.ts");
     assert.equal(readFileSync(path.join(repo, "ci-receipts/isolation-preflight.env"), "utf8"), "run_main_rls=true\nrun_rag_scope=true\n");
@@ -85,12 +86,12 @@ if(process.env.FAIL_MATCH && args.join(' ').includes(process.env.FAIL_MATCH))pro
   }
   for (const mutation of ["empty", "false", "duplicate"]) {
     writeFileSync(env.TRACE_FILE, "");
-    run("bash", ["ci/gitlab/database-isolation.sh", "focused"], { PREFLIGHT_MUTATION: mutation }, 1);
+    run("bash", ["ci/gitlab/database-isolation.sh", "focused"], { CI_PIPELINE_SOURCE: "push", PREFLIGHT_MUTATION: mutation }, 1);
     assert.equal(trace().length, 1, "Unsafe preflight must block every ledger/reset/suite call");
     assert.ok(!existsSync(path.join(repo, "ci-receipts/database.sha")), "A stale success receipt must not survive");
   }
   writeFileSync(env.TRACE_FILE, "");
-  run("bash", ["ci/gitlab/database-isolation.sh", "focused"], { SUPABASE_RAG_TEST_DB_URL: " " }, 1);
+  run("bash", ["ci/gitlab/database-isolation.sh", "focused"], { CI_PIPELINE_SOURCE: "push", SUPABASE_RAG_TEST_DB_URL: " " }, 1);
   assert.equal(trace().length, 1, "Real missing-credential decision must block reset");
   for (const overrides of [
     { SEED_FAILURE: "true" },

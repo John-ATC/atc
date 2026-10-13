@@ -15,7 +15,8 @@ const encoded = Buffer.from(pem).toString("base64");
 const digest = value => createHash("sha256").update(value).digest("hex");
 const environment = { PATH: `${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`,
   CI: "true", GITLAB_CI: "true", CI_JOB_ID: "1234", CI_COMMIT_SHA: "a".repeat(40),
-  CI_JOB_NAME: "e2e_local", CI_ENVIRONMENT_NAME: "local-e2e",
+  CI_JOB_NAME: "e2e_local", CI_ENVIRONMENT_NAME: "local-e2e", CI_PIPELINE_SOURCE: "push",
+  CI_COMMIT_REF_PROTECTED: "true", CI_COMMIT_BRANCH: "trunk", CI_DEFAULT_BRANCH: "trunk",
   ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64: encoded,
   ATC_PGVECTOR_IMAGE: `pgvector/pgvector@sha256:${"b".repeat(64)}`, POSTGREST_SHA256: "c".repeat(64) };
 const invalid = [
@@ -34,6 +35,9 @@ const invalid = [
   ["missing-scope", { CI_ENVIRONMENT_NAME: undefined }],
   ["foreign-scope", { CI_ENVIRONMENT_NAME: "isolation-tests" }],
   ["foreign-job", { CI_JOB_NAME: "database_isolation" }],
+  ["merge-request", { CI_PIPELINE_SOURCE: "merge_request_event" }],
+  ["unprotected-ref", { CI_COMMIT_REF_PROTECTED: "false" }],
+  ["untrusted-branch", { CI_COMMIT_BRANCH: "feature/untrusted" }],
 ];
 for (const name of ["GITHUB_APP_PRIVATE_KEY", "ATC_E2E_GITHUB_APP_PRIVATE_KEY",
   "ATC_E2E_GITHUB_APP_PRIVATE_KEY_FILE", "ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE",
@@ -54,13 +58,17 @@ function rejectedBeforeServices(changes) {
   rmSync(calls, { force: true });
   const result = run("bash", ["-x", shell], changes);
   assert.equal(result.status, 1, "unsafe credential must fail the production entry point");
-  assert.match(result.stderr, /one valid bounded PEM private key/);
-  assert.deepEqual(observations(), [], "credential rejection must precede every external consumer");
+  assert.match(result.stderr, /protected ref|protected default or release push|protected default\/release push|one valid bounded PEM private key/);
+  const preflight = observations();
+  const untrustedRef = changes.CI_PIPELINE_SOURCE === "merge_request_event"
+    || changes.CI_COMMIT_REF_PROTECTED === "false" || changes.CI_COMMIT_BRANCH === "feature/untrusted";
+  assert.deepEqual(preflight.map(step => step.command), untrustedRef ? [] : ["verify-revision.sh", "verify-revision.sh"],
+    "untrusted refs must fail before source/credential consumers; invalid PEM may run only local source checks");
   noLeak(result);
 }
 try {
   mkdirSync(path.join(fixture, "ci/gitlab"), { recursive: true }); mkdirSync(bin);
-  for (const file of ["e2e-local.sh", "e2e-github-key.mjs", "owned-isolation-config.mjs", "runtime-evidence.mjs", "assert-git-metadata.sh", "require-vars.sh", "wait-docker-api.sh"])
+  for (const file of ["e2e-local.sh", "e2e-github-key.mjs", "owned-isolation-config.mjs", "runtime-evidence.mjs", "assert-protected-integration-ref.sh", "assert-git-metadata.sh", "require-vars.sh", "wait-docker-api.sh"])
     copyFileSync(path.join(root, "ci/gitlab", file), path.join(fixture, "ci/gitlab", file));
   // Collection policy has its own production tests; this fixture checks that both shell gates are mandatory.
   writeFileSync(path.join(fixture, "ci/gitlab/owned-resource-bounds.mjs"), `process.exit(process.env.FIXTURE_RESOURCE_FAILURE === process.argv[3] ? 41 : 0);`);
@@ -117,6 +125,16 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
     assert.ok(result.stdout === valid, "private PEM changed during decoding");
     assert.equal(result.stderr, "");
   }
+  for (const changes of [
+    { CI_PIPELINE_SOURCE: "merge_request_event" },
+    { CI_COMMIT_REF_PROTECTED: "false" },
+    { CI_COMMIT_BRANCH: "feature/untrusted" },
+  ]) {
+    const untrusted = run(process.execPath, [helper], changes);
+    assert.equal(untrusted.status, 1, "private key decoder must reject an untrusted ref even when called directly");
+    assert.match(untrusted.stderr, /protected default\/release push/);
+    noLeak(untrusted);
+  }
   for (const [, changes] of invalid) rejectedBeforeServices(changes);
   const extraArgument = run(process.execPath, [helper, "--file", "/private/unsafe-input"]);
   assert.equal(extraArgument.status, 1); noLeak(extraArgument);
@@ -124,13 +142,17 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
   const accepted = run("bash", ["-xv", shell]);
   assert.equal(accepted.status, 0, "valid bounded key must reach the complete local E2E command sequence"); noLeak(accepted);
   const steps = observations().filter(step => !(step.command === "docker" && ["inspect", "volume"].includes(step.args[0])));
-  const container = steps[1].args[3];
+  const container = steps[2].args[3];
   assert.match(container, /^atc-e2e-1234-[0-9a-f]{12}$/);
-  for (const step of steps) {
+  assert.equal(steps[0].command, "verify-revision.sh");
+  assert.equal(steps[0].keyHash, digest(""), "the initial source check must run before decoding the key");
+  assert.equal(steps[0].encodedRemoved, false, "the encoded key is not removed until after validation");
+  for (const step of steps.slice(1)) {
     assert.equal(step.keyHash, digest(pem.trimEnd()), "consumer received a different private key");
     assert.equal(step.encodedRemoved, true, "encoded alias must not reach children");
   }
   assert.deepEqual(steps.map(({ command, args }) => `${command} ${args.join(" ")}`), [
+    `verify-revision.sh ${environment.CI_COMMIT_SHA}`,
     "docker info", `docker run --detach --name ${container} --label atc.e2e=${container} --label atc.owned-isolation=${container} -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER=postgres -e POSTGRES_DB=postgres -p 5432:5432 ${environment.ATC_PGVECTOR_IMAGE}`,
     `docker exec ${container} pg_isready -h 127.0.0.1 -p 5432 -U postgres`, `docker exec ${container} pg_isready -h 127.0.0.1 -p 5432 -U postgres`,
     "prepare-postgrest.sh ", "pnpm tsx scripts/print-test-jwts.ts", "pnpm exec playwright install chromium --with-deps",
@@ -140,7 +162,8 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
     "psql -v ON_ERROR_STOP=1 -d atc_rag_test -f apps/rag/supabase/migrations/fixture.sql",
     "psql -v ON_ERROR_STOP=1 -d atc_main_test -f scripts/local-pg-grants.sql",
     "pnpm tsx scripts/seed-tier2-test.ts", "pnpm rls:coverage", "pnpm check:tenant-scoped-columns",
-    `verify-revision.sh ${environment.CI_COMMIT_SHA}`, "pnpm exec playwright test", `docker rm -f --volumes ${container}`,
+    "pnpm exec playwright test",
+    `verify-revision.sh ${environment.CI_COMMIT_SHA}`, `docker rm -f --volumes ${container}`,
   ]);
   assert.deepEqual(JSON.parse(readFileSync(dockerState, "utf8")), {container:false,volume:false,foreignVolume:true,ready:2});
   const failedTests = run("bash", [shell], { FIXTURE_PLAYWRIGHT_EXIT: "37" });
@@ -181,7 +204,9 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
   for (const alias of ["DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "DOCKER_AUTH_CONFIG", "DOCKER_API_VERSION"]) {
     rmSync(calls, { force: true });
     assert.equal(run("bash", [shell], { [alias]: "" }).status, 1);
-    assert.deepEqual(observations(), [], "Ambient Docker aliases must fail before any service access.");
+    const steps = observations();
+    assert.ok(steps.length >= 1 && steps.every(step => step.command === "verify-revision.sh"),
+      "Ambient Docker aliases must fail before any service access.");
   }
   assert.equal(run("bash", [shell], { DOCKER_HOST: "tcp://foreign:2375" }).status, 1);
 
@@ -221,6 +246,13 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
   assert.deepEqual(ci.e2e_local.environment, { name: "local-e2e" });
   assert.ok(!Object.hasOwn(ci.e2e_local.variables, "GITHUB_APP_PRIVATE_KEY"));
   assert.deepEqual(ci.e2e_local.script, [shell]);
+  for (const name of ["database_isolation", "e2e_local"]) {
+    const rules = ci[name].rules;
+    assert.ok(rules.every(rule => !rule.if?.includes('"merge_request_event"')), `${name} must never admit source-controlled MR code with protected credentials`);
+    assert.ok(rules.filter(rule => rule.if).length > 0, `${name} must retain protected push execution`);
+    assert.ok(rules.filter(rule => rule.if).every(rule => rule.if.includes('$CI_COMMIT_REF_PROTECTED == "true"')),
+      `${name} must require a GitLab-protected ref for every secret-bearing rule`);
+  }
   assert.ok(ci.gitlab_migration_validation.script.includes("node ci/gitlab/test-e2e-github-key.mjs"));
   console.log(`OK: 3 private-PEM formats; ${invalid.length} unsafe inputs rejected before services; ${steps.length} retained E2E steps; TCP-only readiness and anonymous-volume cleanup; no credential traces; early-exit/test-failure/cleanup and resource evidence; 9 production guard-removal falsifiers.`);
 } finally {

@@ -9,7 +9,8 @@ const root = path.resolve(import.meta.dirname, "../..");
 const temp = mkdtempSync(path.join(tmpdir(), "atc-test-drift-"));
 mkdirSync(path.join(temp, "ci/gitlab"), { recursive: true });
 mkdirSync(path.join(temp, "bin"));
-for (const file of ["assert-git-metadata.sh", "test-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(temp, "ci/gitlab", file));
+writeFileSync(path.join(temp, ".gitignore"), "bin/\ncommands\nci-receipts/\n");
+for (const file of ["assert-git-metadata.sh", "owned-isolation-provenance.mjs", "test-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(temp, "ci/gitlab", file));
 const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CI_|SUPABASE_|PROD_DB_URL|RLS_|GRANTS_)/.test(key)));
 const run = (cmd, args) => {
   const result = spawnSync(cmd, args, { cwd: temp, env: clean, encoding: "utf8" });
@@ -34,7 +35,8 @@ fs.appendFileSync("commands",command+"\\n"); process.exit(Number(e[command==="rl
   for (const [rls, grants] of [[0, 0], [7, 0], [0, 9], [7, 9]]) {
     writeFileSync(path.join(temp, "commands"), "");
     const result = spawnSync("bash", ["ci/gitlab/test-drift.sh"], { cwd: temp, env: { ...env, RLS_STATUS: String(rls), GRANTS_STATUS: String(grants) }, encoding: "utf8" });
-    assert.equal(result.status === 0, rls === 0 && grants === 0, result.stderr);
+    assert.equal(result.status === 0, rls === 0 && grants === 0,
+      `${result.stderr}\nfixture status: ${spawnSync("git", ["status", "--porcelain=v1", "--untracked-files=all"], { cwd: temp, env: clean, encoding: "utf8" }).stdout}`);
     assert.deepEqual(readFileSync(path.join(temp, "commands"), "utf8").trim().split("\n"), ["rls:check", "grants:check"]);
     assert.deepEqual(JSON.parse(readFileSync(path.join(temp, "ci-receipts/test-drift.json"), "utf8")), { commit: sha, target: "test", rls, grants });
     count++;

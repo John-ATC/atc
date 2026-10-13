@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+mode=${1:-focused}
+trust_mode=push
+[[ "$mode" != "nightly" ]] || trust_mode=nightly
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-protected-integration-ref.sh" "$trust_mode"
 bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
-mode=${1:-focused}
 case "$mode" in
   nightly) exec ci/gitlab/nightly-tests.sh ;;
   focused) ;;
