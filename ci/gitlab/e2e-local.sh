@@ -142,5 +142,6 @@ pnpm rls:coverage
 node ci/gitlab/runtime-evidence.mjs begin tenant-columns
 pnpm check:tenant-scoped-columns
 node ci/gitlab/runtime-evidence.mjs begin revision
+ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
 node ci/gitlab/runtime-evidence.mjs begin playwright
 pnpm exec playwright test

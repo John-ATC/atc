@@ -1133,7 +1133,7 @@
       "path": "ci/gitlab/e2e-github-key.mjs"
     },
     {
-      "sha256": "de2c10f60d1e6f2be9a5729bf5f14b030b7808bb7707b2d6c153614752311197",
+      "sha256": "46377fe9a52cd65c8d524a70f5efb505872d21a6cd36be4f2a317575128a9f18",
       "path": "ci/gitlab/e2e-local.sh"
     },
     {
@@ -1257,7 +1257,7 @@
       "path": "ci/gitlab/test-drift.sh"
     },
     {
-      "sha256": "fedeb98da7a93e333627a6a6106eed20b6e277f42de39ae294225bee2c896cae",
+      "sha256": "4a508e240ef9370cec6a33590ad0b121a4046388e8df170d322f6eb58c1f32da",
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
