@@ -1,5 +1,7 @@
 # GitHub features audit — adopt / reject decisions pending (#1896 Part 2)
 
+> **HISTORICAL — GitHub era, pre-suspension.** This audit describes the GitHub-hosted repo `jharvieux/ATC`, dead since the account suspension (~2026-09-30). The repo now lives at `gitlab.com/harvieux-enterprises-group/atc` with GitLab CI (`.gitlab-ci.yml` + `ci/gitlab/`), so none of the adopt/reject decisions below are actionable as written. Kept unmodified below this banner as the record of what the GitHub setup was. GitLab-era equivalents: dependency updates → Renovate (`dependency_updates` job); security scanning → in-pipeline `secret_scan`/`cve_scan`/`semgrep_source_analysis`; merge gating → `audit_marker_gate` + protected branches.
+
 **Status: proposal only. No feature listed here has been enabled by this doc's author. Every section ends with an explicit operator-decision marker — nothing here is a done deal until the operator picks an option.**
 
 Facts below were pulled live from the repo on 2026-07-13 via `gh api repos/jharvieux/ATC` and `.github/workflows/`. Repo is `jharvieux/ATC`, public, owned by a user account (not an org), default branch `dev`.

@@ -2,7 +2,9 @@
 
 Working instructions for Claude Code sessions in this repo. Read this first, every session, before doing anything else.
 
-> **Branch protection — read before you commit.** `dev` and `main` are protected. Never commit directly to either. **Every change lands via a PR into `dev`** — that includes edits to this file, MEMORY/SESSION, docs, and workflow YAML, not just application code. Branch off `dev` (`feature/*` or `docs/*`), push, open the PR, let required CI pass, then squash-merge. Full rules in "Git, commits, pushes, and PRs" below.
+> **Branch protection — read before you commit.** `dev` and `main` are protected. Never commit directly to either. **Every change lands via a merge request (MR) into `dev`** — that includes edits to this file, MEMORY/SESSION, docs, and CI YAML, not just application code. Branch off `dev` (`feature/*` or `docs/*`), push, open the MR, let the pipeline pass, then squash-merge. Full rules in "Git, commits, pushes, and MRs" below.
+
+> **Hosting — GitLab, not GitHub (since 2026-10).** This repo lives at `gitlab.com/harvieux-enterprises-group/atc`; the GitHub account was suspended ~2026-09-30. Use `glab`, never `gh` (dead token). Remote `origin` = GitLab; a remote named `github-archive` is cached history only — never fetch/push it. **Issue autoclose is disabled** — `Closes #N` does nothing; close issues manually with an evidence comment. GitLab issue numbers DIFFER from the original GitHub numbers: a `#N` in old commits, docs, or MEMORY entries is the GITHUB number — map it via `~/.codex/issue-backups/gitlab.com/harvieux-enterprises-group/atc/exports/github-issue-map.csv` before trusting it.
 
 -----
 
@@ -155,15 +157,15 @@ This doesn't shrink option-presentation, uncertainty disclosures, or other requi
 
 — Never ignore a bug you find
 If you encounter a bug while doing other work, you must act on it — never leave it noted and unfixed.
-- **Trivial** (one-liner fix, obvious cause, no scope risk): fix it inline in your current PR. Note it in the commit message.
-- **Non-trivial** (requires investigation, touches multiple files, or has unclear blast radius): open a GitHub issue before the end of the session. Include: what the bug is, where it lives, what the symptom is, and what the likely fix looks like. Reference the issue in SESSION.md under "Open questions" or "Blocked on user" as appropriate.
+- **Trivial** (one-liner fix, obvious cause, no scope risk): fix it inline in your current MR. Note it in the commit message.
+- **Non-trivial** (requires investigation, touches multiple files, or has unclear blast radius): open a GitLab issue before the end of the session. Include: what the bug is, where it lives, what the symptom is, and what the likely fix looks like. Reference the issue in SESSION.md under "Open questions" or "Blocked on user" as appropriate.
 
-"I'll track it as a follow-up" is only acceptable if the GitHub issue exists by the end of the session. Leaving a known bug untracked is not acceptable.
+"I'll track it as a follow-up" is only acceptable if the GitLab issue exists by the end of the session. Leaving a known bug untracked is not acceptable.
 
-— Every follow-up or deferral gets a GitHub issue
-The same "issue or it didn't happen" rule applies to anything you deliberately defer — not just bugs. If during a PR you decide to ship X without Y (image optimization left as a follow-up, DB schema cleanup deferred, a test gap noted by the reviewer, a known incomplete UX variant, a known performance opportunity), open a GitHub issue **before the PR merges**. Reference the issue from the PR body's "Follow-ups" or "Not in scope" section, and from MEMORY if the decision is significant.
+— Every follow-up or deferral gets a GitLab issue
+The same "issue or it didn't happen" rule applies to anything you deliberately defer — not just bugs. If during an MR you decide to ship X without Y (image optimization left as a follow-up, DB schema cleanup deferred, a test gap noted by the reviewer, a known incomplete UX variant, a known performance opportunity), open a GitLab issue **before the MR merges**. Reference the issue from the MR description's "Follow-ups" or "Not in scope" section, and from MEMORY if the decision is significant.
 
-Why: the PR's "deferred items" bullets get forgotten the moment the PR closes. A MEMORY note is queryable by another agent but not by the user from the GitHub UI. The issue is the durable handle the user needs to ask "what's outstanding here?" without re-reading every PR description.
+Why: the MR's "deferred items" bullets get forgotten the moment the MR closes. A MEMORY note is queryable by another agent but not by the user from the GitLab UI. The issue is the durable handle the user needs to ask "what's outstanding here?" without re-reading every MR description.
 
 Applies to:
 - Things you explicitly chose to defer ("X is a follow-up")
@@ -175,10 +177,10 @@ Applies to:
 The acceptance bar is *not* "issue exists" — it's "issue is specific enough that someone returning cold could pick it up." Include: what the problem is, where it lives (file paths), what the acceptance criteria are, and why it was deferred.
 
 — Closing an issue means its acceptance criteria are verified
-Never close an issue on "the PR looks right." Check every acceptance criterion in the issue against the merged diff, and cite a file:line or a test name — an impression is not evidence. If the issue lists no criteria, the criterion is "the defect as described is gone."
-- **All met** → close, recording that evidence in the PR body or a closing comment.
+Never close an issue on "the MR looks right." Check every acceptance criterion in the issue against the merged diff, and cite a file:line or a test name — an impression is not evidence. If the issue lists no criteria, the criterion is "the defect as described is gone."
+- **All met** → close, recording that evidence in the MR description or a closing comment.
 - **Partially met** → close and split, never leave it half-open: file the remainder issue (what shipped and in which PR, what remains with file paths, acceptance criteria; inherit the original's labels and priority), cross-link both ways, and do it BEFORE the PR merges.
-- **Not met** → don't close it. If a `Closes` link already fired, reopen it with a comment naming the criterion that failed and what you checked.
+- **Not met** → don't close it. If a close fired anyway (autoclose is disabled, so this should not happen), reopen it with a comment naming the criterion that failed and what you checked.
 
 Why: a wrongly-closed issue is worse than an open one — nothing looks at it again, and the next agent to touch the area re-diagnoses work that was already half-done under a stale description.
 
@@ -205,7 +207,7 @@ Conformance > taste inside the codebase. If you genuinely think a convention is 
 
 ## D-091 anti-patterns (authoring checklist)
 
-Scan these 28 titles before writing app code. **Full catalog — symptom, example, codebase instances, the `pnpm check:*` gate, and the why — lives in `docs/runbooks/anti-patterns.md`.** Open that runbook the moment a title is relevant to what you're writing. The `d091-reviewer` agent enforces all of these at PR time.
+Scan these 28 titles before writing app code. **Full catalog — symptom, example, codebase instances, the `pnpm check:*` gate, and the why — lives in `docs/runbooks/anti-patterns.md`.** Open that runbook the moment a title is relevant to what you're writing. The `d091-reviewer` agent enforces all of these at MR time.
 
 1. **No stub-shaped code** — every param affects output; every variant reachable; no dead branches.
 2. **Fail-closed** — when an enforcement layer can't run (Redis/DB/secret/signature absent), deny, don't permit.
@@ -219,8 +221,8 @@ Scan these 28 titles before writing app code. **Full catalog — symptom, exampl
 10. **Idempotency rows written AFTER dispatch** — the dedup row must mean "fully processed," not "received."
 11. **State-machine transitions validate at the function boundary** — `progressTo`/`revertTo`/`transitionTo` assert enum-valid + permitted; don't trust callers.
 12. **Webhook signatures: capture the encoding at integration time** — hex vs base64 vs base64url; add a recorded-signature fixture test.
-13. **Destructive migrations ship AFTER the read-switchover, in their own PR** (#137) — expand → switch reads → contract as THREE merges.
-14. **Permission grants belong with the route PR** (#1173) — same PR adds the `key(...)` entry + the matrix test tuple.
+13. **Destructive migrations ship AFTER the read-switchover, in their own MR** (#137) — expand → switch reads → contract as THREE merges.
+14. **Permission grants belong with the route MR** (#1173) — same MR adds the `key(...)` entry + the matrix test tuple.
 15. **Every admin route asserts platform-admin in the handler** (#1393/G5) — `proxy.ts` is only a cookie-shape check.
 16. **Never echo a raw error `.message`/`.details` into an API response** (#1393/G1) — route through `dbErrorResponse(error)`.
 17. **Stored/rendered URL fields use `safeUrl`, not `z.string().url()`** (#1393/G2) — and fetch outbound via `fetchGuarded`.
@@ -247,7 +249,7 @@ Do not fill gaps with plausible-sounding information. If you don't know, say you
 Applies especially to:
 
 - Library/API behavior you haven't verified in this session
-- Version-specific syntax (Next.js, Supabase, Vercel CLI, GitHub Actions)
+- Version-specific syntax (Next.js, Supabase, Vercel CLI, GitLab CI)
 - What's in spec files you haven't read or only skimmed in this session — read them, don't guess
 - Anything where being wrong would cost the user real time or money
 
@@ -272,7 +274,7 @@ When in doubt, ask. The user prefers an extra question over an unwanted change.
 
 -----
 
-## Git, commits, pushes, and PRs
+## Git, commits, pushes, and MRs
 
 **You have full autonomy for commits and pushes.** Commit and push whenever it makes sense — at logical work boundaries, before risky operations, at end of session, after each completed file or task chunk.
 
@@ -285,48 +287,51 @@ When in doubt, ask. The user prefers an extra question over an unwanted change.
 ### Branches
 
 - Feature work goes on `feature/<short-name>` branches off `dev`.
-- Never commit directly to `dev` — always via PR.
+- Never commit directly to `dev` — always via MR.
 - Never commit directly to `main` ever. `main` is updated only by the production pipeline's auto-merge step.
 - Never auto-merge `release/*` branches anywhere. Release branches go through the manual approval gate in the CI/CD pipeline. You may push to `release/*` if executing a release task, but the pipeline owns promotion.
 
 ### Before every push
 
-Run `pnpm verify` (full: typecheck + lint + tests + slop-check) before `git push`. The Stop hook covers turn-end pushes; mid-session pushes bypass it. CI catches everything `pnpm verify` would catch, but each CI run costs minutes and creates noise on failing PRs. Running locally first surfaces breaks while you still have the context to fix them cleanly.
+Run `pnpm verify` (full: typecheck + lint + tests + slop-check) before `git push`. The Stop hook covers turn-end pushes; mid-session pushes bypass it. CI catches everything `pnpm verify` would catch, but each CI run costs minutes and creates noise on failing MRs. Running locally first surfaces breaks while you still have the context to fix them cleanly.
 
-The rule is mandatory for application-code PRs. For PRs touching only docs, workflow YAML, or other non-code files, `pnpm verify` is fast (most steps are no-ops on those files) — still run it.
+The rule is mandatory for application-code MRs. For MRs touching only docs, CI YAML, or other non-code files, `pnpm verify` is fast (most steps are no-ops on those files) — still run it.
 
 If `pnpm verify` fails, fix and re-verify before pushing. If a failure is pre-existing on dev (not caused by your branch), call it out to the user and don't block.
 
-### Migration PRs — stop-rule
+### Migration MRs — stop-rule
 
-**If your diff touches `**/supabase/migrations/` or `db/*snapshot*.sql`, follow `docs/runbooks/migrations.md` before opening the PR.** The `migration-runbook-reminder.mjs` Stop hook will surface the checklist automatically the moment such a diff exists (working tree or unpushed commits) — treat it like the other Stop hook feedback (non-blocking, but act on it, don't dismiss it). Snapshot regen, the test-DB ledger hazard, the no-CONCURRENTLY rule, and expand→switch→contract sequencing all live there, and two CI guards (`check:policy-snapshot`, `rls-snapshot-diff`) will block you if you skip them.
+**If your diff touches `**/supabase/migrations/` or `db/*snapshot*.sql`, follow `docs/runbooks/migrations.md` before opening the MR.** The `migration-runbook-reminder.mjs` Stop hook will surface the checklist automatically the moment such a diff exists (working tree or unpushed commits) — treat it like the other Stop hook feedback (non-blocking, but act on it, don't dismiss it). Snapshot regen, the test-DB ledger hazard, the no-CONCURRENTLY rule, and expand→switch→contract sequencing all live there, and two CI guards (`check:policy-snapshot`, `rls-snapshot-diff`) will block you if you skip them.
 
-### Pull requests
+### Merge requests
 
-**You can open and merge PRs into `dev`** when (1) all required CI status checks pass, (2) the work is complete (not a WIP), and (3) the merge isn't into a protected release branch.
+**You can open and merge MRs into `dev`** when (1) the MR pipeline is fully green, (2) the work is complete (not a WIP), and (3) the merge isn't into a protected release branch.
 
-Every PR needs **hash-bound audit marker comments** posted by the audit agents (`d091-reviewer` + `pre-pr-reviewer`) — the `pr-audit-section-check` gate is required and you cannot bypass it. **The full mechanics (how the diff-hash works, what stales an audit, exemptions, hard rules) live in `docs/runbooks/pr-workflow.md`.** The essential ordering:
+Every MR needs **hash-bound audit marker notes** posted by the audit agents (`d091-reviewer` + `pre-pr-reviewer`) — the `audit_marker_gate` pipeline job enforces them and you cannot bypass it. **The full mechanics (how the diff-hash works, what stales an audit, exemptions, hard rules) live in `docs/runbooks/pr-workflow.md`.** The essential ordering:
 
 1. `pnpm verify` passes — clean typecheck, lint, tests, slop-check.
 2. Push the branch.
-3. **Open the PR** (`gh pr create`). No `## Audit` body block exists anymore — the agents' summary comments are the record.
-4. **Immediately launch BOTH audit agents in parallel** (single message, two Agent calls) — they run concurrently with each other AND with CI. Each self-posts its hash-bound marker comment via `scripts/post-audit-comment.sh` and returns its full findings to you — never post markers manually.
-5. If either agent reports findings, or CI fails: fix, push, let CI go green, then **re-run both agents in parallel** — any diff-changing commit stales both markers.
-6. After both agents post, **re-run the audit gate once** (comments don't trigger it — `gh run rerun`; command in `pr-workflow.md`). Once required CI is green and the gate passes, squash-merge and delete the branch.
+3. **Open the MR** (`glab mr create` into `dev`). No `## Audit` body block exists — the agents' summary notes are the record.
+4. **Immediately launch BOTH audit agents in parallel** (single message, two Agent calls) — they run concurrently with each other AND with the pipeline. Each self-posts its hash-bound marker note via `scripts/post-audit-comment.sh --gitlab <MR-URL> <marker> <report-file>` (run from a clean checkout of the MR branch at exact head) and returns its full findings to you — never post markers manually.
+5. If either agent reports findings, or the pipeline fails: fix, push, let the new pipeline go green, then **re-run both agents in parallel** — any diff-changing commit stales both markers (they bind to head SHA + diff hash).
+6. If `audit_marker_gate` ran before the markers existed, **retry that one job** (`glab api -X POST projects/:id/jobs/<job-id>/retry`) — notes don't trigger pipelines. Once the pipeline is green, squash-merge (`glab mr merge <iid> --squash --remove-source-branch --yes`) and the source branch is deleted.
+7. **Close the MR's issues manually with evidence** — autoclose is disabled, `Closes #N` does nothing.
+
+**Reviewed-contract rule:** `.gitlab-ci.yml`, every `ci/gitlab/*` helper, and a set of guard scripts are byte-pinned in `ci/gitlab/pipeline-contract.json` (enforced by `gitlab_migration_validation`). If your diff touches any pinned file, run `ruby ci/gitlab/refresh-contract.rb --accept-reviewed-contract`, confirm the contract diff is exactly your files' hash rows, check `ruby ci/gitlab/verify.rb` prints OK, and commit the contract change with the edit.
 
 **Model selection for audit runs (D-317):** default Sonnet; risk triggers and large diffs escalate to Opus — full criteria in `pr-workflow.md`.
 
-**Exemptions** (no audit agents): Dependabot PRs, and doc-only PRs (every changed file matches `*.md`/`docs/**`/`specs/**` — a single non-doc file disqualifies it).
+**Exemptions** (no audit agents): Renovate dependency MRs (`dependency_updates` job output), and doc-only MRs (every changed file matches `*.md`/`docs/**`/`specs/**` — a single non-doc file disqualifies it; the gate short-circuits to success on these).
 
 **You may NOT:**
 
-- Run the audit agents in PR mode before the PR exists (posting aborts when `gh pr view` is empty — correct). Local mode (report-only, no comment) is allowed pre-PR but never satisfies the gate.
-- Manually post the `<!-- d091-audit:v1 -->` / `<!-- prepr-audit:v1 -->` marker comments.
-- Merge a PR with failing or pending checks.
-- Bypass branch protection rules.
+- Run the audit agents in MR mode before the MR exists (the posting script requires the explicit MR URL and a clean checkout at its head — correct). Local mode (report-only, no note) is allowed pre-MR but never satisfies the gate.
+- Manually post the `<!-- d091-audit:v1 -->` / `<!-- prepr-audit:v1 -->` marker notes.
+- Merge an MR with a failing or pending pipeline.
+- Bypass protected-branch rules.
 - Force-push to `dev`, `main`, or `release/*`.
-- Merge PRs into `main` (only the production pipeline does this).
-- Open or merge `release/*` PRs — that's the user's call and the pipeline's job.
+- Merge MRs into `main` (only the production pipeline does this).
+- Open or merge `release/*` MRs — that's the user's call and the pipeline's job (`create_release_branch` is a web-triggered manual job).
 
 -----
 
@@ -344,7 +349,7 @@ The CI/CD implementation prompts are in `ATC_CICD_Implementation___Build_Prompts
 - **Session state:** `/SESSION.md` (repo root, uppercase).
 - **Project docs you create:** `/docs/` (repo root). Organize by concern — `/docs/evals/`, `/docs/testing/`, `/docs/cicd/`, `/docs/runbooks/`. Markdown, lowercase, hyphenated filenames.
 - **Help docs (customer-facing):** `apps/main/content/help/` — see Help Docs build prompts for authoring standards.
-- **Workflow files:** `.github/workflows/`.
+- **CI files:** `.gitlab-ci.yml` (pipeline) + `ci/gitlab/` (helper scripts; byte-pinned — see the reviewed-contract rule in "Merge requests").
 - **Database / SQL:** `scripts/` for one-shot scripts (`staging-fixups.sql`), `db/` for migrations and snapshots (`db/rls-snapshot.sql`).
 
 When creating a doc the user will refer to later (design proposals, runbooks, postmortems), default to `/docs/<area>/<topic>.md` unless the user specifies otherwise.
@@ -364,7 +369,7 @@ The v6 spec and the CI/CD pipeline spec together are the source of truth.
 
 ## Things to never do without explicit permission
 
-- Delete files or branches (except your own feature branches after merging the PR they were for)
+- Delete files or branches (except your own feature branches after merging the MR they were for)
 - Rename files
 - Restructure directories
 - Modify spec `.html` files
@@ -382,12 +387,12 @@ The v6 spec and the CI/CD pipeline spec together are the source of truth.
 
 - Read any file in the repo
 - Run typecheck, lint, tests, build locally
-- Create new files in `/docs/`, `scripts/`, `tests/`, `.github/workflows/` (per build prompts)
+- Create new files in `/docs/`, `scripts/`, `tests/`, `ci/gitlab/` (per build prompts)
 - Add new entries to `MEMORY.md`
 - Overwrite `SESSION.md` (it's transient state, not history)
 - Commit and push to feature branches
-- Open PRs into `dev`
-- Merge PRs into `dev` when CI passes
+- Open MRs into `dev`
+- Merge MRs into `dev` when the pipeline passes
 - Delete your own feature branches after merge
 - Prune your own agent worktrees under `.claude/worktrees/` (leave any holding unpushed work — that's the user's call)
 - Switch models with `/model`
