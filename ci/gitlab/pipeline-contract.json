@@ -1245,7 +1245,7 @@
       "path": "ci/gitlab/test-bootstrap-install-profile.mjs"
     },
     {
-      "sha256": "e8476a98d9dc7dcb9538730d011c4254b42b014ae07835db50f9e772c00d731f",
+      "sha256": "f2eb0abf46f01dd4e9fbaa280cd41fa0fed0241dc109d3d62ccbf375a281619c",
       "path": "ci/gitlab/test-comparison-base.mjs"
     },
     {
