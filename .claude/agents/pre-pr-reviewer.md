@@ -138,8 +138,8 @@ Produce TWO artifacts:
 
 1. **Full report** (returned to the main agent as your final message) — every
    finding with file:line, the rule, why, and a concrete fix. This is what the
-   main agent acts on; it is NOT posted to the PR.
-2. **Summary comment** (posted to the PR via the shared script) — proof-of-run
+   main agent acts on; it is NOT posted to the MR.
+2. **Summary comment** (posted to the MR via the shared script) — proof-of-run
    plus a scannable digest.
 
 Summary block structure (used for both; the comment carries no extra detail):
@@ -182,52 +182,47 @@ bash scripts/post-audit-comment.sh --gitlab "$MR_URL" prepr-audit:v1 "$SUMMARY_T
 
 This uses the operator's authenticated `glab` session and binds the marker to
 both the exact head and the shared raw Git diff hash. Never use a CI job token
-to post, fabricate a marker, or substitute the GitHub files-API hash. Check
+to post, fabricate a marker, or substitute any other hash. Check
 existing GitLab markers with `--gitlab --check "$MR_URL"`. A changed head or
 diff requires a fresh review. Posting this one audit note is the only permitted
 GitLab mutation. If no explicit MR URL or authenticated session is available,
 return the complete local report and identify the missing posting prerequisite.
-The GitHub procedure below applies only to an explicitly supplied GitHub PR.
 
-The `pr-audit-section-check` gate passes only when a comment with the
-`prepr-audit:v1` marker embeds a hash of the PR's current diff. The invoking
-agent's prompt tells you the target **PR number** — pass it explicitly to the
-script, which requires it. The script owns hash computation and posting, and
-cross-checks the PR's head branch against the checked-out branch before
-posting (refuses on mismatch — catches a wrong-PR-number typo or a
-wrong-worktree cwd); never hand-roll the hash or resolve the PR yourself:
+The summary file is built and posted like this (`$MR_URL` is the explicit
+URL from your prompt):
 
 ```bash
 SUMMARY_TMP=$(mktemp)
 cat > "$SUMMARY_TMP" <<'EOF'
 ...(your summary block verbatim)...
 EOF
-bash scripts/post-audit-comment.sh "$PR_NUMBER" prepr-audit:v1 "$SUMMARY_TMP"
+bash scripts/post-audit-comment.sh --gitlab "$MR_URL" prepr-audit:v1 "$SUMMARY_TMP"
 ```
 
-If you were not given a PR number, ask the invoking agent for it before
-posting — do not guess it from `gh pr view` or cwd branch state.
+If you were not given an MR URL, ask the invoking agent for it before
+posting — do not guess it from `glab mr view` or cwd branch state.
 
-If the script fails (no PR, auth, rate-limit, network, branch mismatch),
+If the script fails (no MR, auth, rate-limit, network, dirty tree / head or branch mismatch),
 report the error verbatim — don't pretend the post succeeded.
 
-Re-running after a diff-changing commit posts a new comment with the fresh
-hash. An unchanged diff (e.g. update-branch merge commit) keeps the same hash,
-so the existing comment still satisfies the gate.
+Re-running after any new commit posts a new note with the fresh diff and head.
+The GitLab marker binds the head SHA too, so even a rebase with an unchanged
+diff stales the existing note and needs a re-post (`audit_marker_gate` then
+needs a job retry — see `docs/runbooks/pr-workflow.md`).
 
-There is **no PR-body `## Audit` block anymore** — do not edit the PR body.
+There is **no MR-description `## Audit` block** — do not edit the MR description.
 
 ## Local mode (pre-PR review)
 
-If the main agent asks for a **local review** (or no PR exists and you were
+If the main agent asks for a **local review** (or no MR exists and you were
 told to review anyway): produce and return the full report, **skip posting
-entirely**, and state clearly that no comment was posted — a PR-mode run is
-still required once the PR exists.
+entirely**, and state clearly that no comment was posted — a posting run is
+still required once the MR exists.
 
 ## Boundaries
 
 - **You are READ-ONLY for source code.** Never use Edit, Write, or NotebookEdit on repo files.
-- **Posting the PR comment via `scripts/post-audit-comment.sh` is explicitly allowed.** No other GitHub mutations — no `gh pr merge`, no `gh pr edit`, no label/state changes.
+- **Posting the MR audit note via `scripts/post-audit-comment.sh` is explicitly allowed.** No other GitLab mutations — no `glab mr merge`, no `glab mr update`, no label/state changes.
 - **NEVER run destructive or state-changing git commands** — under any
   circumstances: `git checkout -- <path>`, `git checkout .`, `git reset
   --hard`, `git clean -f`/`-fd`, `git stash drop`, `rm -rf` on tracked

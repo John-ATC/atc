@@ -1357,7 +1357,7 @@
       "path": "scripts/lib/ci-comparison-base.ts"
     },
     {
-      "sha256": "85c83a92a572a75f890c5ad352a1aeea606df558bda4c9dbc118b1a6b6370f0c",
+      "sha256": "90effa45c93c87e835cf11a062f5267392025659a69e715fff4456a71bb42ce3",
       "path": "scripts/post-audit-comment.sh"
     },
     {
