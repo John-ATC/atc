@@ -17,6 +17,7 @@ session; keep it lean.
 
 ## Entries
 
+- D-391 — 2026-10-14 — GitLab CI migration live: MR !1 merged under merge-then-trial; instruction files/runbooks ported (MR !3); standing CI invariants: contract byte-pinning + serial pinned-file MRs, before_script fixture whitelist, e2e command-sequence pin (MRs !1/!2/!3; #566/#567/#569/#573; refs D-390/D-385)
 - D-390 — 2026-10-13 — Bind source-consuming GitLab jobs and their mutation/receipt boundaries to the exact committed checkout bytes (refs D-387)
 - D-389 — 2026-10-13 — Require the observed service limit to equal 2 GiB and enforce at least 256 MiB of pre-auth baseline headroom; reject stale lower caps and insufficient headroom in the production gate (refs D-388)
 - D-388 — 2026-10-13 — Run one bounded service-capacity trial after runner recovery; stop if the clean 2 GiB falsifier fails.

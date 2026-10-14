@@ -4,6 +4,24 @@ Newest entries on top.
 
 ---
 
+## D-391 — 2026-10-14 — GitLab CI migration live: MR !1 merged, instruction files ported, CI invariants documented
+
+**Decision.** ATC MR !1 (GitLab CI/CD migration, branch codex/gitlab-cicd) is squash-merged into dev (035e4383) under the operator's merge-then-trial ruling: 8c29e287 moved `database_isolation`/`e2e_local` to post-merge dev push pipelines (manual, allow_failure:false), so merging first and trialing on dev's push pipeline is the operable sequence. CLAUDE.md, AGENTS.md, and the triage/pr-workflow runbooks are ported to the merged GitLab reality (docs MR !3, squash 3472dccf; closes #566/#567/#569), with the GitHub era kept only as clearly-marked historical material.
+
+**Why.**
+- dev had no working CI until MR !1 merged — every follow-up (including doc MRs) needed its pipeline to land.
+- Two en-route failures established standing invariants any future CI edit must respect: (1) `ci/gitlab/pipeline-contract.json` byte-pins `.gitlab-ci.yml` + every `ci/gitlab/*` helper + listed guard scripts — a pinned-file edit must ship `ruby ci/gitlab/refresh-contract.rb --accept-reviewed-contract` in the same commit, and concurrent MRs touching pinned files conflict on the contract, so they run serially; (2) `test-comparison-base.mjs` replays the default before_script against a stub whitelist — new before_script entries must be stubbed there; (3) `test-e2e-github-key.mjs` pins e2e-local.sh's exact command sequence — script-step changes must update the recorded expectation (both caught on #573's MR !2).
+- Instruction files had to describe the MERGED pipeline, not a guess — the ports were deliberately sequenced after !1 (#566/#569 "why deferred").
+
+**Rejected.**
+- *Trial database_isolation/e2e_local on the MR before merging.* The jobs no longer exist on MR pipelines after 8c29e287; holding the merge for them would have blocked every follow-up indefinitely.
+- *Porting instruction files before !1 merged.* Speculative docs describing an unmerged pipeline; explicitly deferred by the issues.
+- *Hand-editing pipeline-contract.json on hash mismatch.* The refresh script is the sanctioned path; hand edits defeat the reviewed-contract review gate.
+
+**Related artifacts.** ATC MRs !1/!2/!3; issues #566 #567 #569 #571 (open: operator RENOVATE_TOKEN + schedule) #573; `docs/runbooks/pr-workflow.md` (GitLab-first rewrite), `docs/runbooks/triage.md`; [[D-390]] [[D-385]]; operational residue (CI host sleep root-cause, runner capacity plan) tracked in AoP #281, not here.
+
+---
+
 ## D-390 — 2026-10-13 — Bind GitLab CI to exact checkout bytes
 
 **Decision.** Every source-consuming GitLab job must verify the expected commit, every tracked file's Git blob and executable mode, and the absence of nonignored untracked inputs before it uses checkout source. Standalone deployment, database, monitoring, receipt, and external-state entry points must repeat that check at their mutation or publication boundaries.
