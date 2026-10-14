@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
+
+expected_node_major=24
+expected_pnpm=11.1.3
+
+actual_node_major=$(node -p 'process.versions.node.split(".")[0]')
+if [[ "$actual_node_major" != "$expected_node_major" ]]; then
+  echo "ERROR: ATC CI requires Node ${expected_node_major}.x; runner has $(node --version)." >&2
+  exit 1
+fi
+
+corepack enable
+corepack prepare "pnpm@${expected_pnpm}" --activate
+if [[ "$(pnpm --version)" != "$expected_pnpm" ]]; then
+  echo "ERROR: ATC CI requires pnpm ${expected_pnpm}; runner resolved $(pnpm --version)." >&2
+  exit 1
+fi
+
+pnpm config set store-dir "${CI_PROJECT_DIR:-$PWD}/.pnpm-store"
+if [[ "${CI_JOB_NAME:-}" == "e2e_local" ]]; then
+  pnpm install --frozen-lockfile --network-concurrency=4 --child-concurrency=1
+else
+  pnpm install --frozen-lockfile
+fi
+
+# Install hooks execute repository-controlled code and can change tracked bytes.
+# Rebind every standard job to its expected source again before its check runs.
+if [[ "${CI:-}" == "true" || -n "${CI_COMMIT_SHA:-}" ]]; then
+  ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
+fi

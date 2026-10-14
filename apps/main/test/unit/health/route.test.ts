@@ -16,6 +16,7 @@ beforeEach(() => {
   process.env = { ...originalEnv };
   delete process.env["VERCEL_GIT_COMMIT_SHA"];
   delete process.env["GIT_COMMIT_SHA"];
+  delete process.env["ATC_OWNED_RUNTIME_RECEIPT"];
 });
 
 afterEach(() => {
@@ -52,5 +53,15 @@ describe("/api/health commit reporting (#542)", () => {
     const body = (await GET().json()) as Record<string, unknown>;
     expect(body.status).toBe("ok");
     expect(body.service).toBe("main");
+  });
+
+  it("fails closed for an invalid owned receipt instead of claiming the provider SHA", async () => {
+    process.env["ATC_OWNED_RUNTIME_RECEIPT"] = "/nonexistent/owned-receipt.json";
+    process.env["VERCEL_GIT_COMMIT_SHA"] = "a".repeat(40);
+    const response = GET(new Request("http://localhost/api/health", {
+      headers: { "x-atc-isolation-challenge": "b".repeat(64) },
+    }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: "unverified", service: "main", commitSource: "owned-ci" });
   });
 });

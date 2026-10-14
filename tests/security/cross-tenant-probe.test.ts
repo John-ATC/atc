@@ -14,6 +14,7 @@
  */
 
 import { globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "path";
 import { describe, it, expect, beforeAll } from "vitest";
@@ -28,6 +29,7 @@ import {
   type TenantResourceIds,
 } from "./fixtures/cross-tenant-setup";
 import allowlist from "./cross-tenant-allowlist.json";
+import { healthSignature, verifyOwnedHealth } from "../../ci/gitlab/owned-isolation-provenance.mjs";
 
 const API_ROOT = join(process.cwd(), "apps", "main", "src", "app", "api");
 
@@ -45,7 +47,7 @@ const LIVE_PROBE_AVAILABLE =
   process.env.CROSS_TENANT_FIXTURES === "true";
 
 type AllowlistEntry = { route: string; method: string; reason: string };
-type HostedCommit = { commit: string; source: "vercel" };
+type HostedCommit = { commit: string; source: "vercel" | "owned-ci" };
 const exemptRoutes = new Set(
   (allowlist as (AllowlistEntry | Record<string, unknown>)[])
     .filter((e): e is AllowlistEntry => "route" in e && "method" in e)
@@ -95,10 +97,14 @@ function makeRequest(
 async function requireLiveAppHealth(
   appBaseUrl: string,
   fetchHealth: typeof fetch = fetch,
+  owned = false,
 ): Promise<HostedCommit> {
+  const challenge = owned ? randomBytes(32).toString("hex") : "";
   let response: Response;
   try {
-    response = await fetchHealth(new URL("/api/health", appBaseUrl));
+    response = await fetchHealth(new URL("/api/health", appBaseUrl), owned
+      ? { headers: { "x-atc-isolation-challenge": challenge } }
+      : undefined);
   } catch (error) {
     throw new Error(`Live app health sentinel request failed: ${(error as Error).message}`);
   }
@@ -111,6 +117,14 @@ async function requireLiveAppHealth(
     body = await response.json();
   } catch {
     throw new Error("Live app health sentinel did not return JSON");
+  }
+  if (owned) {
+    return verifyOwnedHealth(body, {
+      commit: process.env.CI_COMMIT_SHA ?? "",
+      tree: process.env.ATC_OWNED_SOURCE_TREE ?? "",
+      jobId: process.env.CI_JOB_ID ?? "",
+      key: process.env.ATC_OWNED_PROBE_KEY ?? "",
+    }, challenge);
   }
   const health = body as {
     status?: unknown;
@@ -131,6 +145,9 @@ async function requireLiveAppHealth(
 }
 
 function sharedHostObservation(hosted: HostedCommit): string {
+  if (hosted.source === "owned-ci") {
+    return `Owned-runtime observation: hosted_commit=${hosted.commit} source=owned-ci; authenticated launch equals the independently expected event SHA.`;
+  }
   return `Shared-host observation: hosted_commit=${hosted.commit} source=${hosted.source}; no event-SHA equality is claimed.`;
 }
 
@@ -459,6 +476,24 @@ describe("Route enumerator", () => {
     expect(observation).not.toContain(eventCommit);
   });
 
+  it("binds the owned live consumer to an authenticated independently expected commit", async () => {
+    const original = process.env;
+    const commit = "a".repeat(40), tree = "b".repeat(40), key = "c".repeat(64), jobId = "4567";
+    process.env = { ...original, CI_COMMIT_SHA: commit, CI_JOB_ID: jobId,
+      ATC_OWNED_SOURCE_TREE: tree, ATC_OWNED_PROBE_KEY: key };
+    let returnedCommit = commit;
+    const health: typeof fetch = async (_url, init) => {
+      const challenge = new Headers(init?.headers).get("x-atc-isolation-challenge")!;
+      return Response.json({ status: "ok", service: "main", commit: returnedCommit, commitSource: "owned-ci",
+        attestation: { challenge, tree, jobId, signature: healthSignature(key, challenge, returnedCommit, tree, jobId) } });
+    };
+    try {
+      await expect(requireLiveAppHealth("http://127.0.0.1:3000", health, true)).resolves.toEqual({ commit, source: "owned-ci" });
+      returnedCommit = "d".repeat(40);
+      await expect(requireLiveAppHealth("http://127.0.0.1:3000", health, true)).rejects.toThrow(/expected launch/);
+    } finally { process.env = original; }
+  });
+
   it("reads tenant B's own booking before probing tenant A resources", async () => {
     const tenant = (prefix: string): TenantFixture => ({
       tenantId: `${prefix}-tenant`,
@@ -682,6 +717,12 @@ describe("Cross-tenant probe", () => {
   });
 
   if (!LIVE_PROBE_AVAILABLE) {
+    if (process.env.ATC_OWNED_ISOLATION === "true") {
+      it("requires all credentials for the owned live probe", () => {
+        throw new Error("Owned cross-tenant coverage cannot skip missing live credentials.");
+      });
+      return;
+    }
     it.skip("live cross-tenant requests skipped — APP_BASE_URL or fixture credentials unavailable; route enumeration completed", () => {});
     return;
   }
@@ -690,7 +731,7 @@ describe("Cross-tenant probe", () => {
   // The fixture setup is imported lazily so the skip above short-circuits
   // cleanly when credentials are absent.
   it("tenant B cannot access tenant A resources on any route", async () => {
-    const hosted = await requireLiveAppHealth(APP_BASE_URL);
+    const hosted = await requireLiveAppHealth(APP_BASE_URL, fetch, process.env.ATC_OWNED_ISOLATION === "true");
     console.info(sharedHostObservation(hosted));
 
     const { setupCrossTenantFixtures } =

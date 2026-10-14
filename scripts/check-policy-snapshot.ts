@@ -16,6 +16,8 @@
 //   tsx scripts/check-policy-snapshot.ts              # diff origin/dev...HEAD
 //   POLICY_SNAPSHOT_BASE_REF=origin/release/x tsx scripts/check-policy-snapshot.ts
 //
+// GitLab requires the fetched target SHA and fails closed on comparison errors.
+// The fallback behavior below is retained for local/GitHub callers.
 // Exit 0 if consistent (or nothing to check). Exit 1 on a violation. A git-diff
 // failure (e.g. base ref not fetched) is a warning + exit 0 — never block a PR on
 // CI plumbing; the DB-based check still gates.
@@ -28,9 +30,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE_REF = process.env.POLICY_SNAPSHOT_BASE_REF ?? "origin/dev";
+const BASE_REF = comparisonBase("POLICY_SNAPSHOT_BASE_REF", REPO_ROOT);
 
 const MIGRATION_RE = /^apps\/(main|rag)\/supabase\/migrations\/.+\.sql$/;
 const POLICY_DDL_RE = /\b(?:CREATE|ALTER|DROP)\s+POLICY\b/i;
@@ -99,6 +102,7 @@ function changedFiles(): { files: string[]; ok: boolean } {
 function main(): void {
   const { files, ok } = changedFiles();
   if (!ok) {
+    requireGitLabComparison(false, "policy-snapshot comparison failed");
     console.warn(
       `policy-snapshot guard: could not compute 'git diff ${BASE_REF}...HEAD' — ` +
         "skipping (the DB-based rls-snapshot-diff check still gates).",

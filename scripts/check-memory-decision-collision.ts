@@ -32,6 +32,8 @@
 //   tsx scripts/check-memory-decision-collision.ts
 //   MEMORY_COLLISION_BASE_REF=origin/release/x tsx scripts/check-memory-decision-collision.ts
 //
+// GitLab requires the fetched target SHA and fails closed on comparison errors.
+// The fallback behavior below is retained for local/GitHub callers.
 // Exit 0 if consistent (or nothing to check). Exit 1 on any violation. A
 // git-show failure (e.g. base ref not fetched, or MEMORY.md doesn't exist on
 // the base yet) is a warning + skip that check — never block a PR on CI
@@ -41,9 +43,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE_REF = process.env.MEMORY_COLLISION_BASE_REF ?? "origin/dev";
+const BASE_REF = comparisonBase("MEMORY_COLLISION_BASE_REF", REPO_ROOT);
 
 const MEMORY_HEADER_RE = /^## (D-\d+)\b/gm;
 const INDEX_ENTRY_RE = /^- (D-\d+)\b/gm;
@@ -142,6 +145,7 @@ function main(): void {
   const { headers: added, ok: diffOk } = addedMemoryHeaders();
 
   if (baseMemory === null || !diffOk) {
+    requireGitLabComparison(false, "memory-decision comparison failed");
     console.warn(
       `memory-decision-collision guard: could not read MEMORY.md at ${BASE_REF} or diff against it — ` +
         "skipping the duplicate-D-number check.",

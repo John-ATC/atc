@@ -1,0 +1,21 @@
+{
+  "name": "@atc/guarded-braces",
+  "version": "3.0.3-atc.1",
+  "private": true,
+  "description": "Private, resource-bounded fork of braces 3.0.3 for ATC dependency consumers",
+  "license": "MIT",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "lib",
+    "LICENSE",
+    "UPSTREAM.json",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=8"
+  },
+  "dependencies": {
+    "fill-range": "^7.1.1"
+  }
+}

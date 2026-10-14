@@ -2281,11 +2281,46 @@ class LocalFlowEngine {
   private lexicalThis: FlowValue | undefined;
   private mayThrowSnapshots: FlowState[] | undefined;
   private executeSuites = false;
+  private suiteEntry: { engine: LocalFlowEngine; states: readonly FlowState[] } | undefined;
 
   constructor(readonly sourceFile: ts.SourceFile) {
     const checker = CHECKERS.get(sourceFile);
     if (!checker) throw new Error("mocked-tenant-tests guard missing TypeChecker analysis context");
     this.checker = checker;
+  }
+
+  private fork(): LocalFlowEngine {
+    const fork = new LocalFlowEngine(this.sourceFile);
+    const copyMap = <K, V>(from: ReadonlyMap<K, V>, to: Map<K, V>, clone: (value: V) => V = (value) => value) => {
+      for (const [key, value] of from) to.set(key, clone(value));
+    };
+    const copySet = <T>(from: ReadonlySet<T>, to: Set<T>) => {
+      for (const value of from) to.add(value);
+    };
+    copyMap(this.functions, fork.functions);
+    copyMap(this.classes, fork.classes);
+    copyMap(this.classBases, fork.classBases, (value) => new Set(value));
+    copyMap(this.instanceClasses, fork.instanceClasses);
+    copyMap(this.generatorTargets, fork.generatorTargets);
+    copyMap(this.generatorInstances, fork.generatorInstances);
+    copyMap(this.boundTargets, fork.boundTargets, (value) => new Set(value));
+    copyMap(this.controlTargets, fork.controlTargets, (value) => new Set(value));
+    copyMap(this.memberTargets, fork.memberTargets, (value) => ({ ...value, receiver: new Set(value.receiver) }));
+    copyMap(this.controlOwners, fork.controlOwners, (value) => new Set(value));
+    copyMap(this.controlMethods, fork.controlMethods);
+    copyMap(this.literalValues, fork.literalValues);
+    copySet(this.stringLiteralAtoms, fork.stringLiteralAtoms);
+    copySet(this.ambiguousLiteralAtoms, fork.ambiguousLiteralAtoms);
+    copySet(this.overwrittenObjectAtoms, fork.overwrittenObjectAtoms);
+    copySet(this.unsafeOptionAtoms, fork.unsafeOptionAtoms);
+    copyMap(this.queryResourcesByAtom, fork.queryResourcesByAtom, (value) => new Set(value));
+    copySet(this.invalidPostgresOperations, fork.invalidPostgresOperations);
+    copyMap(this.mutationResourcesByAtom, fork.mutationResourcesByAtom, (value) => new Set(value));
+    copyMap(this.mutationErrorTargets, fork.mutationErrorTargets);
+    copySet(this.executedWitnessCalls, fork.executedWitnessCalls);
+    // Function-local symbols and identity classification depend only on the AST;
+    // each fork can populate those memo tables without sharing mutable flow facts.
+    return fork;
   }
 
   private symbol(node: ts.Node): ts.Symbol | undefined {
@@ -5646,7 +5681,19 @@ class LocalFlowEngine {
         mutationEvidenceInvalid: false,
       };
     }
-    const bases = this.globalStates(true);
+    if (!this.suiteEntry) {
+      const engine = new LocalFlowEngine(this.sourceFile);
+      this.suiteEntry = { engine, states: engine.globalStates(true) };
+    }
+    // The prepared engine and nested states remain private and are never executed
+    // again. Each proof starts from the same suite effects, including unsafe ones.
+    return this.suiteEntry.engine.fork().callbackFlowProof(callback, this.suiteEntry.states);
+  }
+
+  private callbackFlowProof(
+    callback: ts.ArrowFunction | ts.FunctionExpression,
+    bases: readonly FlowState[],
+  ): TestFlowProof {
     const finished = bases.flatMap((base) => this.executeFunction(callback, [], base, new Set([callback])));
     const normal = finished.filter(
       (result) => result.state.outcome === "normal" || result.state.outcome === "return",
@@ -6782,6 +6829,17 @@ interface CoveragePointer {
   parseError?: string;
 }
 
+interface PreparedCoverageTarget {
+  source: string;
+  sourceFile: ts.SourceFile;
+  engine: LocalFlowEngine;
+  mocks: ReturnType<typeof collectModuleMocks>;
+  tests: Map<string, RunnableTest[]>;
+  proofs: Map<ts.CallExpression, TestFlowProof>;
+}
+
+const coverageTargets = new WeakMap<ReadonlyMap<string, string>, Map<string, PreparedCoverageTarget>>();
+
 function coveragePointer(node: ts.CallExpression, sf: ts.SourceFile): CoveragePointer | undefined {
   const trivia = sf.text.slice(node.getFullStart(), node.getStart(sf));
   const matches = [...trivia.matchAll(COVERAGE_POINTER)];
@@ -6814,10 +6872,33 @@ function coveragePointerError(pointer: CoveragePointer, byPath: ReadonlyMap<stri
   if (!/from\s+["'](?:@supabase\/supabase-js|postgres)["']/.test(target) || !/SUPABASE_[A-Z_]*(?:DB_)?URL/.test(target)) {
     return `coverage target is not a real-DB integration test: ${pointer.file}`;
   }
-  const targetSf = parse(pointer.file, target);
-  const targetEngine = new LocalFlowEngine(targetSf);
-  const targetMocks = collectModuleMocks(targetSf);
-  const mockedDb = targetMocks
+  let targets = coverageTargets.get(byPath);
+  if (!targets) {
+    targets = new Map();
+    coverageTargets.set(byPath, targets);
+  }
+  let prepared = targets.get(pointer.file);
+  if (!prepared || prepared.source !== target) {
+    const sourceFile = parse(pointer.file, target);
+    const tests = new Map<string, RunnableTest[]>();
+    for (const test of runnableTests(sourceFile)) {
+      const matches = tests.get(test.fullName) ?? [];
+      matches.push(test);
+      tests.set(test.fullName, matches);
+    }
+    prepared = {
+      source: target,
+      sourceFile,
+      engine: new LocalFlowEngine(sourceFile),
+      mocks: collectModuleMocks(sourceFile),
+      tests,
+      proofs: new Map(),
+    };
+    targets.set(pointer.file, prepared);
+  }
+  // Wrapper resolution depends on other entries in byPath, which callers can
+  // replace independently of the target's exact source bytes.
+  const mockedDb = prepared.mocks
     .filter(
       (mock) =>
         !mock.partial ||
@@ -6827,7 +6908,7 @@ function coveragePointerError(pointer: CoveragePointer, byPath: ReadonlyMap<stri
     .map((mock) => dbClientMockDescription(mock, pointer.file, byPath))
     .find((description): description is string => description !== undefined);
   if (mockedDb) return `coverage target mocks ${mockedDb}: ${pointer.file}`;
-  const mockedWitness = targetMocks.find((mock) => {
+  const mockedWitness = prepared.mocks.find((mock) => {
     if (mock.partial && !mock.replacesWitness) return false;
     if (!mock.specifier.startsWith(".")) return false;
     const resolved = path.posix
@@ -6836,7 +6917,7 @@ function coveragePointerError(pointer: CoveragePointer, byPath: ReadonlyMap<stri
     return resolved === ISOLATION_WITNESS_PATH;
   });
   if (mockedWitness) return `coverage target mocks the canonical isolation witness: ${pointer.file}`;
-  const targetTests = runnableTests(targetSf).filter((test) => test.fullName === pointer.testName);
+  const targetTests = prepared.tests.get(pointer.testName) ?? [];
   if (targetTests.length === 0) {
     return `coverage test not found in ${pointer.file}: "${pointer.testName}"`;
   }
@@ -6846,7 +6927,12 @@ function coveragePointerError(pointer: CoveragePointer, byPath: ReadonlyMap<stri
   if (targetTests[0]!.state !== "enabled") {
     return `coverage test registration is not definitely enabled in ${pointer.file}: "${pointer.testName}"`;
   }
-  const proof = targetEngine.testFlowProof(targetTests[0]!.call);
+  const targetCall = targetTests[0]!.call;
+  let proof = prepared.proofs.get(targetCall);
+  if (!proof) {
+    proof = prepared.engine.testFlowProof(targetCall);
+    prepared.proofs.set(targetCall, proof);
+  }
   if (proof.mockedReceiver) {
     return `coverage target mocks the ${proof.mockedReceiver} client receiver at instance level: ${pointer.file}`;
   }
@@ -6854,8 +6940,8 @@ function coveragePointerError(pointer: CoveragePointer, byPath: ReadonlyMap<stri
     return `coverage target mocks the canonical isolation witness: ${pointer.file}`;
   }
   const witnessError = isolationWitnessError(
-    targetTests[0]!.call,
-    targetSf,
+    targetCall,
+    prepared.sourceFile,
     pointer.file,
     pointer.resources,
     proof,

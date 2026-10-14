@@ -2,7 +2,50 @@
 
 CLAUDE.md ("Git, commits, pushes, and PRs") carries the ordered workflow and the model-selection rule. This runbook is the detail on *how the audit gate works* — read it when a PR is blocked on the audit check or you're unsure whether a change stales an existing audit.
 
-## The gate
+## GitLab merge requests
+
+For the migrated GitLab project, `audit_marker_gate` is the active audit gate.
+Pass the explicit full HTTPS merge-request URL to each independent audit agent.
+The producer verifies a clean checkout of the MR source branch and exact head,
+then uses the same `ci/gitlab/audit-diff-hash.sh` recipe as the gate: a raw binary,
+full-index Git diff from the MR diff base to its source head. It never uses the
+GitHub files-API recipe. Bot-authored application and workflow changes require both audits; author names
+confer no exemption. The existing documentation-only path exception still applies.
+Both marker lines include the full head SHA:
+
+- `<!-- d091-audit:v1 diff:<hash> head:<head-sha> -->`
+- `<!-- prepr-audit:v1 diff:<hash> head:<head-sha> -->`
+
+Each auditor writes its report to a file and posts only its own completed audit:
+
+```bash
+scripts/post-audit-comment.sh --gitlab "$MR_URL" d091-audit:v1 "$REPORT_FILE"
+scripts/post-audit-comment.sh --gitlab "$MR_URL" prepr-audit:v1 "$REPORT_FILE"
+```
+
+The script uses the operator's existing authenticated `glab` session, targeting
+only the URL's host and project. It checks the returned note body and ID and
+fails if the MR moved while preparing the note. `CI_JOB_TOKEN` is used only by
+the read-only CI gate. Both consumers paginate all notes. Never post a marker
+manually or manufacture one from imported GitHub PR history.
+
+Check without posting using
+`scripts/post-audit-comment.sh --gitlab --check "$MR_URL"`. Any changed source
+head or diff invalidates both GitLab audits, including a merge or rebase with
+an unchanged effective diff. After both audits are present, retry the failed
+`audit_marker_gate` job for that exact head using GitLab's job retry action.
+A new comment alone does not rerun a failed pipeline job. Preserve required
+CI and protected-environment approvals; no skipped or allowed-failure gate is
+acceptance. Core gates and database/E2E jobs retain their documented triggers;
+web and schedule selectors run only their selected consumer and cannot acquire
+an unrelated blocking beta deployment.
+
+The historical GitHub provider instructions below apply only to an explicitly
+identified GitHub PR. GitHub PR numbers and history are not GitLab MR IIDs or
+native MR review history. Workload routing continues to follow the user-level
+agent routing policy; this provider procedure adds no model override.
+
+## GitHub compatibility: the gate
 
 The `pr-audit-section-check` gate passes only when each agent has posted a marker comment whose `diff:<sha256>` matches the PR's current effective diff (sorted filename+patch pairs). Markers:
 

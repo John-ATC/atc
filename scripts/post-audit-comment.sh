@@ -33,6 +33,11 @@
 # same compute_diff_hash() below so the recipe is single-sourced in this file.
 set -euo pipefail
 
+if [[ ${1:-} == --gitlab ]]; then
+  shift
+  exec ci/gitlab/post-audit-comment.sh "$@"
+fi
+
 # sha256 of a PR's effective diff: sorted (filename + patch) pairs; binaries
 # (no patch field) substitute (filename + sha + status). `--paginate --slurp`
 # collects pages into an array of arrays; `[.[][]]` flattens before sort.

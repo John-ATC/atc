@@ -68,9 +68,9 @@ function main(): void {
     eventName,
     pullRequestAuthor,
   });
-  const output = process.env.GITHUB_OUTPUT;
+  const output = process.env.CRITICAL_DB_OUTPUT || process.env.GITHUB_OUTPUT;
   if (!output) {
-    console.error("GITHUB_OUTPUT is required to retain the critical isolation preflight decision.");
+    console.error("CRITICAL_DB_OUTPUT or GITHUB_OUTPUT is required to retain the critical isolation preflight decision.");
     process.exit(1);
   }
   fs.appendFileSync(output, `run_main_rls=${mainDecision === "run"}\n`);

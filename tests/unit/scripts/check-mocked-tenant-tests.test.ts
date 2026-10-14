@@ -3,12 +3,13 @@
 // client can never observe an RLS regression — the guard must catch that
 // combination and ONLY that combination (mock without claim, claim without
 // mock, and partial mocks must all stay silent).
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import ts from "typescript";
 import {
   derivePostgresMigrationProvenance,
   findMockedTenantTests,
@@ -16,6 +17,11 @@ import {
   postgresResourcesMatchReviewedProvenance,
   walk,
 } from "../../../scripts/check-mocked-tenant-tests";
+
+vi.mock("typescript", async (importOriginal) => {
+  const actual = await importOriginal<{ default: typeof ts }>();
+  return { ...actual, default: { ...actual.default } };
+});
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const SCRIPT = path.join(ROOT, "scripts/check-mocked-tenant-tests.ts");
@@ -138,6 +144,158 @@ describe("RLS integration", () => {
   });
 });
 `, resources);
+
+describe("coverage analysis cache", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const claim = (title: string, resources = RLS_RESOURCE) => claimTest('vi.mock("@supabase/supabase-js");')
+    .replace('  it("enforces tenant isolation', `  ${pointer(`cached ${title}`, resources)}\n  it("enforces tenant isolation`);
+  const witness = `await attest({
+    query: () => shared.db.from("bookings").select("id"), allowedIds: [], deniedIds: ["booking-a"],
+  });`;
+  const target = (firstBody = witness, setup = "", secondBody = witness, suiteSetup = "") => `
+import { beforeAll, describe, it, vi } from "vitest";
+import { createClient } from "@supabase/supabase-js";
+import { assertIsolationQuery } from "../../../../tests/helpers/isolation-witness";
+const DB_URL = process.env.SUPABASE_DB_URL;
+const shared = { db: createClient("https://db.example.test", "anon-key") };
+const attest = assertIsolationQuery;
+${setup}
+describe("cached", () => {
+  ${suiteSetup}
+  it("first", async () => { ${firstBody} });
+  it("second", async () => { ${secondBody} });
+});`;
+
+  it("parses a target once, prepares its suite once, and reuses a complete proof", () => {
+    const byPath = new Map([[RLS_FILE, target()]]);
+    const createProgram = vi.spyOn(ts, "createProgram");
+    expect(findMockedTenantTests(F, claim("first"), byPath)).toEqual([]);
+    const programIndex = createProgram.mock.calls.findIndex(([files]) =>
+      Array.isArray(files) && files[0] === path.join(ROOT, RLS_FILE),
+    );
+    expect(programIndex).toBeGreaterThanOrEqual(0);
+    const program = createProgram.mock.results[programIndex]!.value as ts.Program;
+    const symbols = vi.spyOn(program.getTypeChecker(), "getSymbolAtLocation");
+    expect(findMockedTenantTests(F, claim("second"), byPath)).toEqual([]);
+    expect(symbols.mock.calls.some(([node]) =>
+      ts.isIdentifier(node) && node.text === "createClient",
+    )).toBe(false);
+    symbols.mockClear();
+    expect(findMockedTenantTests(F, claim("second"), byPath)).toEqual([]);
+    expect(symbols).not.toHaveBeenCalled();
+    expect(createProgram.mock.calls.filter(([files]) =>
+      Array.isArray(files) && files[0] === path.join(ROOT, RLS_FILE),
+    )).toHaveLength(1);
+  });
+
+  it.each([
+    ["two canonical alias witnesses", witness, undefined],
+    ["nested client mutation", `shared.db.from = vi.fn(); ${witness}`, /mocks the Supabase client receiver/],
+    ["canonical witness mutation", `vi.mocked(attest).mockResolvedValue(undefined); ${witness}`, /mocks the canonical isolation witness/],
+    ["normal path without a witness", `if (process.env.OMIT) return; ${witness}`, /unreachable/],
+    ["unawaited witness", witness.replace("await attest", "attest"), /does not await/],
+  ] as const)("keeps %s independent in both proof orders", (_shape, firstBody, error) => {
+    const source = target(firstBody);
+    const isolated = ["first", "second"].map((title) =>
+      findMockedTenantTests(F, claim(title), new Map([[RLS_FILE, source]])),
+    );
+    if (error) expect(isolated[0]![0]?.annotationError).toMatch(error);
+    else expect(isolated[0]).toEqual([]);
+    expect(isolated[1]).toEqual([]);
+    for (const order of [[0, 1], [1, 0]]) {
+      const byPath = new Map([[RLS_FILE, source]]);
+      for (const index of order) {
+        expect(findMockedTenantTests(F, claim(index === 0 ? "first" : "second"), byPath)).toEqual(isolated[index]);
+      }
+    }
+  });
+
+  it.each([
+    {
+      shape: "inherited constructor effects",
+      setup: 'class Base { constructor() { vi.mocked(assertIsolationQuery).mockResolvedValue(undefined); } } class Child extends Base {}',
+      body: `new Child(); ${witness}`,
+      error: /mocks the canonical isolation witness/,
+    },
+    {
+      shape: "suspended generator arguments and locals",
+      setup: 'function* run(action) { const execute = action; yield 1; execute(); } const iterator = run(() => { vi.mocked(assertIsolationQuery).mockResolvedValue(undefined); }); iterator.next();',
+      body: `iterator.next(); ${witness}`,
+      error: /mocks the canonical isolation witness/,
+    },
+    {
+      shape: "bound functions",
+      setup: 'const mutate = (() => { vi.mocked(assertIsolationQuery).mockResolvedValue(undefined); }).bind(null);',
+      body: `mutate(); ${witness}`,
+      error: /mocks the canonical isolation witness/,
+    },
+    {
+      shape: "bound query provenance",
+      setup: 'const read = (() => shared.db.from("bookings").select("id")).bind(null);',
+      body: witness.replace('shared.db.from("bookings").select("id")', "read()"),
+      error: undefined,
+    },
+    {
+      shape: "invalid Postgres operations",
+      setup: 'import postgres from "postgres"; const sql = postgres(DB_URL);',
+      body: witness.replace('shared.db.from("bookings").select("id")', '{ sql.unsafe("SELECT id FROM public.bookings"); return shared.db.from("bookings").select("id"); }'),
+      error: /mutation witness/,
+    },
+  ])("preserves prepared $shape for isolated proofs", ({ setup, body, error }) => {
+    const source = target(body, setup, body);
+    const isolated = ["first", "second"].map((title) =>
+      findMockedTenantTests(F, claim(title), new Map([[RLS_FILE, source]])),
+    );
+    for (const result of isolated) {
+      if (error) expect(result[0]?.annotationError).toMatch(error);
+      else expect(result).toEqual([]);
+    }
+    for (const order of [[0, 1], [1, 0]]) {
+      const byPath = new Map([[RLS_FILE, source]]);
+      for (const index of order) {
+        expect(findMockedTenantTests(F, claim(index === 0 ? "first" : "second"), byPath)).toEqual(isolated[index]);
+      }
+    }
+  });
+
+  it.each([
+    ["global", 'vi.mocked(assertIsolationQuery).mockResolvedValue(undefined);', ""],
+    ["suite", "", 'beforeAll(() => { vi.mocked(assertIsolationQuery).mockResolvedValue(undefined); });'],
+  ])("retains unsafe %s setup in every proof", (_shape, setup, suiteSetup) => {
+    const byPath = new Map([[RLS_FILE, target(witness, setup, witness, suiteSetup)]]);
+    for (const title of ["first", "second", "first"]) {
+      expect(findMockedTenantTests(F, claim(title), byPath)[0]?.annotationError)
+        .toMatch(/mocks the canonical isolation witness/);
+    }
+  });
+
+  it("rechecks declared resources after a proof was cached", () => {
+    const byPath = new Map([[RLS_FILE, target()]]);
+    expect(findMockedTenantTests(F, claim("first"), byPath)).toEqual([]);
+    expect(findMockedTenantTests(F, claim("first", "table:public.notes"), byPath)[0]?.annotationError)
+      .toMatch(/declared table:public.notes; queried table:public.bookings/);
+    expect(findMockedTenantTests(F, claim("first"), byPath)).toEqual([]);
+  });
+
+  it("invalidates prepared state and proofs when exact target bytes change", () => {
+    const byPath = new Map([[RLS_FILE, target()]]);
+    expect(findMockedTenantTests(F, claim("first"), byPath)).toEqual([]);
+    byPath.set(RLS_FILE, target(witness.replace("await attest", "attest")));
+    expect(findMockedTenantTests(F, claim("first"), byPath)[0]?.annotationError).toMatch(/does not await/);
+    byPath.set(RLS_FILE, target());
+    expect(findMockedTenantTests(F, claim("first"), byPath)).toEqual([]);
+  });
+
+  it("rechecks a changed wrapper without changing the cached target", () => {
+    const byPath = new Map([
+      [RLS_FILE, target(witness, 'vi.mock("../../src/wrapper");')],
+      ["apps/main/src/wrapper.ts", "export const helper = () => 1;"],
+    ]);
+    expect(findMockedTenantTests(F, claim("first"), byPath)).toEqual([]);
+    byPath.set("apps/main/src/wrapper.ts", 'export { createClient } from "@supabase/supabase-js";');
+    expect(findMockedTenantTests(F, claim("first"), byPath)[0]?.annotationError).toMatch(/wraps the Supabase client/);
+  });
+});
 
 describe("raw Postgres migration provenance", () => {
   const derive = (...sql: string[]) => derivePostgresMigrationProvenance(
