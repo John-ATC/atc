@@ -56,7 +56,8 @@ try {
   run("git", ["show-ref", "--verify", "refs/remotes/origin/dev"], {}, false);
   mkdirSync(path.join(repo, "ci/gitlab"), { recursive: true });
   for (const file of ["assert-git-metadata.sh", "comparison-base.sh", "require-vars.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
-  for (const file of ["install-tools.sh", "bootstrap.sh"]) {
+  // verify-revision.sh checks checkout bytes against origin — meaningless in this fixture repo; covered by test-git-metadata.mjs
+  for (const file of ["install-tools.sh", "bootstrap.sh", "verify-revision.sh"]) {
     writeFileSync(path.join(repo, "ci/gitlab", file), "#!/usr/bin/env bash\nset -euo pipefail\n", { mode: 0o755 });
   }
   const pipeline = spawnSync("ruby", ["-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))", path.join(root, ".gitlab-ci.yml")], { encoding: "utf8" });
