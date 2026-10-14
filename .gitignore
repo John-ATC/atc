@@ -30,6 +30,7 @@ contract-drift.txt
 # GitLab CI receipts and temporary database/E2E artifacts
 ci-receipts/
 .ci-bin/
+.pnpm-store/
 prod_dump.pgdump
 restore_err.log
 realtime-publication-restore.sql
