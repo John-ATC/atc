@@ -22,6 +22,22 @@ tests/e2e/.auth/
 .lighthouseci/
 .stryker-tmp/
 reports/mutation/
+semgrep.json
+pnpm-audit-high.json
+advisor-output.txt
+contract-drift.txt
+
+# GitLab CI receipts and temporary database/E2E artifacts
+ci-receipts/
+.ci-bin/
+.pnpm-store/
+prod_dump.pgdump
+restore_err.log
+realtime-publication-restore.sql
+realtime_err.log
+release.json
+vitest-report.json
+rag-vitest-report.json
 
 # misc
 .DS_Store

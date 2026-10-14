@@ -173,6 +173,22 @@ Output rules:
 
 ## Posting the marker comment
 
+For a GitLab merge request, the invoking supervisor must supply its full HTTPS
+MR URL. Review its exact source head and diff base in a clean checkout, then use:
+
+```bash
+bash scripts/post-audit-comment.sh --gitlab "$MR_URL" prepr-audit:v1 "$SUMMARY_TMP"
+```
+
+This uses the operator's authenticated `glab` session and binds the marker to
+both the exact head and the shared raw Git diff hash. Never use a CI job token
+to post, fabricate a marker, or substitute the GitHub files-API hash. Check
+existing GitLab markers with `--gitlab --check "$MR_URL"`. A changed head or
+diff requires a fresh review. Posting this one audit note is the only permitted
+GitLab mutation. If no explicit MR URL or authenticated session is available,
+return the complete local report and identify the missing posting prerequisite.
+The GitHub procedure below applies only to an explicitly supplied GitHub PR.
+
 The `pr-audit-section-check` gate passes only when a comment with the
 `prepr-audit:v1` marker embeds a hash of the PR's current diff. The invoking
 agent's prompt tells you the target **PR number** — pass it explicitly to the

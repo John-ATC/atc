@@ -15,8 +15,8 @@ overrides:
   #   undici  GHSA-vxpw-j846-p89q / -hm92-r4w5-c3mj / -vmh5-mc38-953g (high)
   #   js-yaml GHSA-h67p-54hq-rp68 (moderate) · esbuild GHSA-g7r4-m6w7-qqqr (low)
   #   @babel/core GHSA-4x5r-pxfx-6jf8 (low)
-  undici: ">=7.29.0 <8"
-  js-yaml: ">=4.3.1 <5"
+  undici: "7.29.1"
+  js-yaml: "4.3.2"
   esbuild: ">=0.28.1 <0.29"
   "@babel/core": ">=7.29.6 <8"
   # #2128 — browserslist <=4.28.6 mishandles inherited keys in custom stats.
@@ -27,16 +27,36 @@ overrides:
   # older PostCSS and glob consumers.
   "nanoid@3": "3.3.18"
   "nanoid@5": "5.1.16"
-  "brace-expansion@1": "1.1.18"
-  "brace-expansion@2": "2.1.4"
-  "brace-expansion@5": "5.0.9"
+  "brace-expansion@1": "1.1.20"
+  "brace-expansion@2": "2.1.6"
+  "brace-expansion@5": "5.0.11"
   "@opentelemetry/propagator-jaeger@2": "2.10.0"
   body-parser: ">=1.20.6 <2"
-  fast-uri: ">=3.1.5 <4"
+  # GHSA-jqcg-44mw-7w3h: retain Express's supported 2.x proxy trust API.
+  "proxy-addr@2": "2.0.8"
+  # These immutable trace-engine releases declare mutable "latest" edges.
+  # Preserve their reviewed resolutions when unrelated security fixes regenerate the lock.
+  "@paulirish/trace_engine@0.0.53>legacy-javascript": "0.0.1"
+  "@paulirish/trace_engine@0.0.53>third-party-web": "0.29.2"
+  "@paulirish/trace_engine@0.0.65>legacy-javascript": "0.0.1"
+  "@paulirish/trace_engine@0.0.65>third-party-web": "0.29.2"
+  fast-uri: "3.1.7"
   ip-address: "10.3.1"
   pdfjs-dist: "6.2.108"
   protobufjs: ">=7.6.5 <8"
-  sharp: ">=0.35.0 <0.36"
+  sharp: "0.35.5"
+  # Keep XML consumers on their existing 0.x API lines (GHSA-93r5-fhx6-vmg9).
+  "@xmldom/xmldom@0.8": "0.8.15"
+  "@xmldom/xmldom@0.9": "0.9.12"
+  "smol-toml@1": "1.7.1"
+  "@grpc/grpc-js@1.14": "1.14.5"
+  "source-map-js@1": "1.2.2"
+  "compression@1": "1.8.2"
+  # No upstream release fixes GHSA-vfj7-8cjw-p6xm. See vendored provenance.
+  "braces@3": "file:vendor/guarded-braces"
+  # GHSA-c475-qrg2-pj4r has no 5.x patch. get-uri's Client API remains
+  # compatible; v6 makes separate transfer hosts opt-in for FTP bounce safety.
+  "get-uri@6.0.5>basic-ftp": "6.2.1"
   # #2109 — extract-zip has no patched release for GHSA-jmr9-qjv8-65gv.
   # Puppeteer 25 removes @puppeteer/browsers' vulnerable extract-zip path.
   "lighthouse@12.6.1>puppeteer-core": "25.1.0"

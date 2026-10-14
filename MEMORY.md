@@ -4,6 +4,68 @@ Newest entries on top.
 
 ---
 
+## D-390 — 2026-10-13 — Bind GitLab CI to exact checkout bytes
+
+**Decision.** Every source-consuming GitLab job must verify the expected commit, every tracked file's Git blob and executable mode, and the absence of nonignored untracked inputs before it uses checkout source. Standalone deployment, database, monitoring, receipt, and external-state entry points must repeat that check at their mutation or publication boundaries.
+
+**Why.** A matching `HEAD` can coexist with bytes that differ from the reviewed commit: assume-unchanged hides tracked edits from ordinary status, and untracked app/config files may be loaded by builds. Such a run could publish a receipt or deployment claiming a SHA whose bytes it never executed.
+
+**Rejected.**
+- *Check only `git rev-parse HEAD`.* This proves the commit pointer, not the bytes a tool consumes.
+- *Rely on ordinary `git status` for tracked files.* Assume-unchanged entries can conceal modified source; untracked files also need explicit rejection.
+
+**Related artifacts.** `ci/gitlab/verify-revision.sh`, `ci/gitlab/owned-isolation-provenance.mjs`, `.gitlab-ci.yml`, `ci/gitlab/test-git-metadata.mjs`, `ci/gitlab/test-provider-parity.mjs`, D-387.
+
+---
+
+## D-389 — 2026-10-13 — Enforce the measured service-cap trial and startup headroom
+
+**Decision.** The owned-resource acceptance gate must require the observed service `memory.max` to equal the single trial's 2 GiB policy exactly. At the pre-auth baseline, require `memory.current` to leave at least 256 MiB below that limit; reject lower/stale runner caps and insufficient headroom before accepting the trial. Keep this check in production evaluation and cover the exact boundary plus one-byte failure.
+
+**Why.** Independent review found that an upper-bound-only comparison accepted the prior 1.5 GiB runner profile, so a nominal 2 GiB trial could silently run under the old setting. The documented headroom condition also had no executable gate. These checks bind the trial to the runner configuration actually observed and preserve its stated falsifier.
+
+**Rejected.**
+- *Accept any service limit at or below 2 GiB.* This cannot prove which capacity was measured and lets a stale 1.5 GiB profile pass.
+- *Leave headroom as a runbook-only expectation.* A healthy-looking receipt would then omit a required trial condition.
+
+**Related artifacts.** `ci/gitlab/owned-resource-bounds.mjs`, `ci/gitlab/test-owned-resource-bounds.mjs`, `ci/gitlab/README.txt`, D-388.
+
+## D-388 — 2026-10-13 — Run one bounded service-capacity trial after runner recovery
+
+**Decision.** ATC's dedicated owned-isolation runner may run one explicit 2 GiB shared-service memory trial only after its service PID lineage is clean and the runner profile and source policy agree. Keep the 3 GiB/3-CPU job, 1-CPU service, 6 GiB/4-vCPU VM, fail-closed resource checks, and no-secret receipts unchanged; stop capacity increases if the clean trial falsifies the memory-pressure hypothesis.
+
+**Why.**
+- The first database-isolation attempt timed out waiting for GoTrue while the shared 1.5 GiB service cgroup had only 6.66 MiB current headroom and material CPU throttling.
+- The same-head retry failed the baseline PID-lineage gate with a dying descendant, so it supplied no valid capacity measurement and must not be repeated on a dirty runner.
+- The two manual gates must run against measured, matched service limits while keeping job and VM capacity bounded.
+
+**Rejected.**
+- *Repeat the same job or raise the live cap alone.* The dirty lineage invalidates evidence, and a runner-only increase fails the source's resource policy.
+- *Increase service CPU or VM size in the same trial.* That would confound the memory hypothesis and advertise more CPU than the 4-vCPU VM can provide alongside the 3-CPU job.
+- *Treat a single healthy bootstrap as proof of a permanent capacity minimum.* The trial must retain headroom and pass cleanup; otherwise capacity remains unresolved.
+
+**Related artifacts.** `ci/gitlab/owned-resource-bounds.mjs`, `ci/gitlab/owned-isolation.mjs`, `ci/gitlab/test-owned-resource-bounds.mjs`, `ci/gitlab/README.txt`, `/private/tmp/atc-service-capacity-design-24b26d12.md`, `migration-completion-dag-20261013.json`.
+
+---
+
+## D-387 — 2026-10-11 — Use private GitLab hosting and owned CI capacity
+
+**Decision.** GitLab is the private migration destination, with verification on a separate owned Linux runner and one concurrent job. Cutover remains gated by local verification, independent acceptance and actual hosted checks; missing deployment credentials or test databases block activation. Hosted issues and merge requests also retain private canonical SQLite, original-response and portable-export archives outside disposable worktrees.
+
+**Why.**
+- GitHub account restrictions interrupted access to code hosting and issue state. Local records preserve recoverable evidence while explicitly disclosing unavailable source text and unknown current status.
+- Owned capacity bounds resource use and keeps repository verification separate from general application computing. Explicit job selectors, protected environments and scoped credentials preserve release boundaries.
+- Provider-specific workflow behavior must be translated and verified at its producer and consumer; a passing configuration parser does not establish CI/CD parity.
+
+**Rejected.**
+- *Treat another shared CI service as unrestricted computing capacity.* A provider change does not resolve workload policy or resource ownership.
+- *Assume historical issue closure is current acceptance.* Recovered history does not establish the suspended host's current state.
+- *Waive secret scanning for historical paths or generated files.* Only individually verified historic fingerprints are retained; new credentials must still fail the real scanner.
+
+**Related artifacts.** `.gitlab-ci.yml`, `ci/gitlab/migration-map.json`, `ci/gitlab/pipeline-contract.json`, `ci/gitlab/gitleaks-history-exceptions.json`, `ci/gitlab/README.txt`, `docs/runbooks/pr-workflow.md`; private canonical archives at `~/.codex/issue-backups/`.
+
+---
+
 ## D-386 — 2026-09-07 — Order Resend status events atomically
 
 **Decision.** Signed Resend delivery-status events are serialized through a tenant-scoped, row-locking `SECURITY INVOKER` database function. The function persists the last accepted provider `created_at` and Svix event ID, and a transition applies only when it does not regress the fixed status precedence `complained > hard_bounced > delivered > soft_bounced` or the provider timestamp; equal timestamps require higher precedence. Hard-bounce and complaint suppressions are inserted idempotently in the same transaction even when the status transition is stale. Soft-retry eligibility is returned by that transaction only for an original send whose soft-bounce state is current, including exact redelivery recovery, and the route uses a deterministic Inngest event ID.

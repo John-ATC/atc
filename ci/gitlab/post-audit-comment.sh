@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
+
+mode=post
+if [[ ${1:-} == --check ]]; then mode=check; shift; fi
+mr_url=${1:?usage: post-audit-comment.sh [--check] HTTPS_MR_URL [MARKER REPORT_FILE]}
+marker=${2:-}
+report=${3:-}
+if [[ "$mode" == post ]]; then
+  case "$marker" in d091-audit:v1|prepr-audit:v1) ;; *) echo 'ERROR: unsupported audit marker.' >&2; exit 1 ;; esac
+  test -f "$report"
+fi
+
+identity=$(node -e '
+  const u=new URL(process.argv[1]);
+  const m=u.pathname.match(/^\/(.+)\/-\/merge_requests\/([1-9][0-9]*)$/);
+  if(u.protocol!=="https:" || u.username || u.password || u.search || u.hash || !m) throw new Error("Expected explicit HTTPS GitLab MR URL");
+  console.log([u.host,encodeURIComponent(m[1]),m[2]].join("\t"));
+' "$mr_url")
+IFS=$'\t' read -r host project iid <<<"$identity"
+endpoint="projects/${project}/merge_requests/${iid}"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# glab uses the operator's existing authentication. CI_JOB_TOKEN cannot post notes.
+glab api --hostname "$host" "$endpoint" >"$tmp/mr.json"
+refs=$(node -e '
+  const m=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));
+  if(String(m.iid)!==process.argv[2] || !/^[a-f0-9]{40}$/.test(m.sha??"") || m.diff_refs?.head_sha!==m.sha || !/^[a-f0-9]{40}$/.test(m.diff_refs?.base_sha??"")) throw new Error("MR does not have a complete current diff");
+  console.log([m.diff_refs.base_sha,m.sha,m.source_branch].join("\t"));
+' "$tmp/mr.json" "$iid")
+IFS=$'\t' read -r base head branch <<<"$refs"
+if [[ "$mode" == post ]] && { [[ $(git rev-parse HEAD) != "$head" ]] || [[ $(git branch --show-current) != "$branch" ]] || [[ -n $(git status --porcelain --untracked-files=normal) ]]; }; then
+  echo 'ERROR: audit posting requires a clean checkout of the MR source branch and exact head.' >&2
+  exit 1
+fi
+hash=$(CI_MERGE_REQUEST_DIFF_BASE_SHA="$base" CI_COMMIT_SHA="$head" ci/gitlab/audit-diff-hash.sh)
+if [[ "$mode" == check ]]; then
+  : >"$tmp/notes.ndjson"
+  page=1
+  while :; do
+    glab api --hostname "$host" "${endpoint}/notes?per_page=100&page=${page}&sort=desc&order_by=created_at" >"$tmp/page.json"
+    count=$(node -e '
+      const fs=require("node:fs"), p=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+      if(!Array.isArray(p)) throw new Error("Invalid notes page");
+      fs.appendFileSync(process.argv[2],JSON.stringify(p)+"\n"); console.log(p.length);
+    ' "$tmp/page.json" "$tmp/notes.ndjson")
+    if (( count < 100 )); then break; fi
+    page=$((page + 1))
+  done
+  node ci/gitlab/check-audit-notes.mjs "$tmp/notes.ndjson" "$hash" "$head"
+  exit
+fi
+printf '<!-- %s diff:%s head:%s -->\n' "$marker" "$hash" "$head" >"$tmp/body"
+cat "$report" >>"$tmp/body"
+# GitLab removes terminal line feeds from notes; submit that form so readback stays exact.
+node -e '
+  const fs=require("node:fs"), body=fs.readFileSync(process.argv[1],"utf8").replace(/\n+$/, "");
+  fs.writeFileSync(process.argv[1],body); console.log(JSON.stringify({body}));
+' "$tmp/body" >"$tmp/payload.json"
+# A push during an audit must not receive an attestation for another revision.
+glab api --hostname "$host" "$endpoint" >"$tmp/current.json"
+node -e '
+  const m=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));
+  if(m.sha!==process.argv[2] || m.diff_refs?.base_sha!==process.argv[3]) throw new Error("MR changed while preparing the audit note");
+' "$tmp/current.json" "$head" "$base"
+glab api --hostname "$host" --method POST "${endpoint}/notes" --header 'Content-Type: application/json' --input "$tmp/payload.json" >"$tmp/posted.json"
+node -e '
+  const fs=require("node:fs"), note=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+  if(!Number.isInteger(note.id) || note.body!==fs.readFileSync(process.argv[2],"utf8")) throw new Error("GitLab did not return the exact posted audit note");
+  console.log(`Posted audit note ${note.id}.`);
+' "$tmp/posted.json" "$tmp/body"

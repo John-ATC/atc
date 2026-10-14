@@ -1,0 +1,13 @@
+title = "ATC GitLab secret detection"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Preserve the legacy workflow exclusion and two public local-test fixture keys"
+paths = ['''^\.github/workflows/''']
+regexTarget = "secret"
+regexes = [
+  '''^YoOSb0MA3sHr9bR5Li7pLTkMNLfF01LbENEGOrYN99Y=$''',
+  '''^p4zfG\+1D1S1KXF33Z9wqwfybOnOVGWe4L1dmRDmVk7s=$''',
+]

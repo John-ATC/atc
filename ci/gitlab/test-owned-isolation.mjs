@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHmac, generateKeyPairSync, randomBytes } from "node:crypto";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { assertBindings, bindingKeys, checkInputs, childBase, images, makeEnvironment, providerInputs, resolveProviderInputs } from "./owned-isolation-config.mjs";
+import { checkedSource, ownedHealth, readPrivateReceipt, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
+import { removeOwnedDockerResources, retainOwnedReceipt } from "./owned-isolation-lifecycle.mjs";
+import "./test-owned-isolation-cleanup.mjs";
+import "./test-owned-isolation-startup.mjs";
+
+const root = path.resolve(import.meta.dirname, "../..");
+assert.ok(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === "--consumers"), "Unsupported owned-isolation test arguments.");
+const fixture = mkdtempSync(path.join(tmpdir(), "atc-owned-proof-"));
+const git = (...args) => execFileSync("git", args, { cwd: fixture, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+let controls = 0;
+const rejects = (operation, pattern) => { assert.throws(operation, pattern); controls++; };
+try {
+  mkdirSync(path.join(fixture, "ci/gitlab"), { recursive: true });
+  mkdirSync(path.join(fixture, "apps/main"), { recursive: true });
+  writeFileSync(path.join(fixture, ".gitignore"), "receipt.json\n");
+  copyFileSync(path.join(root, "ci/gitlab/assert-git-metadata.sh"), path.join(fixture, "ci/gitlab/assert-git-metadata.sh"));
+  writeFileSync(path.join(fixture, "source.txt"), "first\n");
+  git("init", "-q");
+  git("add", ".");
+  git("-c", "user.name=Owned fixture", "-c", "user.email=owned@example.invalid", "commit", "-qm", "Initial source");
+  const source = checkedSource(fixture);
+  const key = randomBytes(32).toString("hex");
+  const challenge = randomBytes(32).toString("hex");
+  const receipt = { schema: 1, root: fixture, ...source, key, jobId: "1234" };
+  const receiptFile = path.join(fixture, "receipt.json");
+  writeFileSync(receiptFile, JSON.stringify(receipt), { mode: 0o600 });
+  const body = ownedHealth(receiptFile, challenge, path.join(fixture, "apps/main"));
+  assert.equal(body.commit, source.commit);
+  assert.deepEqual(verifyOwnedHealth(body, { ...source, jobId: "1234", key }, challenge), { commit: source.commit, source: "owned-ci" });
+  for (const field of ["commit", "tree", "jobId", "key"]) {
+    rejects(() => verifyOwnedHealth(body, { ...source, jobId: "1234", key, [field]: field === "jobId" ? "4321" : "f".repeat(field === "key" ? 64 : 40) }, challenge));
+  }
+  rejects(() => verifyOwnedHealth(body, { ...source, jobId: "1234", key }, "e".repeat(64)));
+  rejects(() => verifyOwnedHealth({ ...body, commitSource: "vercel" }, { ...source, jobId: "1234", key }, challenge));
+  rejects(() => ownedHealth(receiptFile, "", path.join(fixture, "apps/main")));
+  rejects(() => checkedSource(fixture, "f".repeat(40)));
+  writeFileSync(path.join(fixture, "source.txt"), "changed\n");
+  rejects(() => ownedHealth(receiptFile, challenge, path.join(fixture, "apps/main")), /tracked changes/);
+  git("checkout", "--", "source.txt");
+  git("update-index", "--assume-unchanged", "source.txt");
+  writeFileSync(path.join(fixture, "source.txt"), "hidden behind Git's stat cache\n");
+  rejects(() => ownedHealth(receiptFile, challenge, path.join(fixture, "apps/main")), /source bytes/);
+  git("update-index", "--no-assume-unchanged", "source.txt");
+  git("checkout", "--", "source.txt");
+  for (const variable of ["GIT_REPLACE_REF_BASE", "GIT_INDEX_FILE", "GIT_CONFIG_COUNT"]) {
+    process.env[variable] = "";
+    try { rejects(() => ownedHealth(receiptFile, challenge, path.join(fixture, "apps/main"))); }
+    finally { delete process.env[variable]; }
+  }
+  for (const variable of ["VERCEL_GIT_COMMIT_SHA", "TEST_AUTH_BYPASS_SECRET"]) {
+    process.env[variable] = "";
+    try { rejects(() => ownedHealth(receiptFile, challenge, path.join(fixture, "apps/main"))); }
+    finally { delete process.env[variable]; }
+  }
+  chmodSync(receiptFile, 0o644);
+  rejects(() => readPrivateReceipt(receiptFile), /private/);
+  chmodSync(receiptFile, 0o600);
+  symlinkSync(receiptFile, path.join(fixture, "symlink.json"));
+  rejects(() => readPrivateReceipt(path.join(fixture, "symlink.json")));
+  writeFileSync(path.join(fixture, "source.txt"), "second\n");
+  git("add", "source.txt");
+  git("-c", "user.name=Owned fixture", "-c", "user.email=owned@example.invalid", "commit", "-qm", "Different source");
+  rejects(() => ownedHealth(receiptFile, challenge, path.join(fixture, "apps/main")), /revision/);
+  git("replace", git("rev-parse", "HEAD"), source.commit);
+  rejects(() => checkedSource(fixture));
+  git("replace", "-d", git("--no-replace-objects", "rev-parse", "HEAD"));
+
+  // Shape-only sentinels exercise validation without contacting any provider or starting a service.
+  const inputs = Object.fromEntries(providerInputs.map(name => [name, `unit-control-${name.toLowerCase()}-1234567890123456`]));
+  Object.assign(inputs, { CI: "true", GITLAB_CI: "true", CI_JOB_ID: "1234", CI_COMMIT_SHA: source.commit,
+    DOCKER_HOST: "tcp://docker:2375", DOCKER_TLS_CERTDIR: "", ATC_SUPABASE_CLI_VERSION: "2.109.1",
+    ANTHROPIC_API_KEY: "sk-ant-unit-control-1234567890123456", OPENAI_API_KEY: "sk-unit-control-1234567890123456",
+    STRIPE_WEBHOOK_SECRET: "whsec_unit-control-1234567890123456", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_unit-control-connect-1234567890123456",
+    GITHUB_APP_PRIVATE_KEY: generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } }).privateKey,
+    MICROSOFT_GRAPH_CLIENT_ID: "unit-control-client", MICROSOFT_GRAPH_CLIENT_SECRET: "unit-control-secret",
+    STRIPE_TEST_SECRET_KEY: "sk_test_unit_control_1234567890123456", NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_unit_control_1234567890123456" });
+  checkInputs(inputs);
+  const pemFile = path.join(fixture, "provider.pem");
+  writeFileSync(pemFile, inputs.GITHUB_APP_PRIVATE_KEY, { mode: 0o600 });
+  const fileInput = { ...inputs, ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE: pemFile };
+  delete fileInput.GITHUB_APP_PRIVATE_KEY;
+  assert.equal(resolveProviderInputs(fileInput).GITHUB_APP_PRIVATE_KEY, inputs.GITHUB_APP_PRIVATE_KEY);
+  rejects(() => resolveProviderInputs({ ...fileInput, GITHUB_APP_PRIVATE_KEY: "" }), /exactly one/);
+  chmodSync(pemFile, 0o644);
+  rejects(() => resolveProviderInputs(fileInput), /private/);
+  chmodSync(pemFile, 0o600);
+  symlinkSync(pemFile, path.join(fixture, "provider-link.pem"));
+  rejects(() => resolveProviderInputs({ ...fileInput, ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE: path.join(fixture, "provider-link.pem") }));
+  const encodedInput = { ...inputs, ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64: Buffer.from(inputs.GITHUB_APP_PRIVATE_KEY).toString("base64") };
+  delete encodedInput.GITHUB_APP_PRIVATE_KEY;
+  assert.equal(resolveProviderInputs(encodedInput).GITHUB_APP_PRIVATE_KEY, inputs.GITHUB_APP_PRIVATE_KEY);
+  assert.equal(resolveProviderInputs({ GITHUB_APP_PRIVATE_KEY: inputs.GITHUB_APP_PRIVATE_KEY.replaceAll("\n", "\\n") }).GITHUB_APP_PRIVATE_KEY, inputs.GITHUB_APP_PRIVATE_KEY);
+  rejects(() => resolveProviderInputs({ ...encodedInput, ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE: pemFile }), /exactly one/);
+  rejects(() => resolveProviderInputs({ ...encodedInput, ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64: "not base64" }), /base64/);
+  rejects(() => resolveProviderInputs({ ...encodedInput, ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64: "aGVsbG8=" }), /roundtrip/);
+  const graphAbsent = { ...inputs };
+  delete graphAbsent.MICROSOFT_GRAPH_CLIENT_ID;
+  delete graphAbsent.MICROSOFT_GRAPH_CLIENT_SECRET;
+  rejects(() => checkInputs(graphAbsent), /MICROSOFT_GRAPH_CLIENT_ID/);
+  const explicitFalse = { ...graphAbsent, OAUTH_MICROSOFT_ENABLED: "false" };
+  checkInputs(explicitFalse);
+  assert.equal(childBase(explicitFalse).OAUTH_MICROSOFT_ENABLED, "false");
+  assert.equal(childBase(graphAbsent).OAUTH_MICROSOFT_ENABLED, undefined);
+  if (process.argv.includes("--consumers")) {
+    const schemaEnv = makeEnvironment(explicitFalse).env;
+    const schemaCheck = `import {verifyEnvAtBoot} from ${JSON.stringify(pathToFileURL(path.join(root, "apps/main/src/lib/env.ts")).href)}; verifyEnvAtBoot();`;
+    const schemaAccepted = spawnSync(process.execPath, ["--conditions=react-server", "--input-type=module", "-e", schemaCheck], { env: schemaEnv, encoding: "utf8" });
+    assert.equal(schemaAccepted.status, 0, "The unchanged app schema must accept explicitly configured Microsoft-OAuth false.");
+    delete schemaEnv.OAUTH_MICROSOFT_ENABLED;
+    const schemaRejected = spawnSync(process.execPath, ["--conditions=react-server", "--input-type=module", "-e", schemaCheck], { env: schemaEnv, encoding: "utf8" });
+    assert.notEqual(schemaRejected.status, 0);
+    assert.match(schemaRejected.stderr, /MICROSOFT_GRAPH_CLIENT_ID/);
+    controls++;
+  }
+  for (const name of providerInputs) rejects(() => checkInputs({ ...inputs, [name]: "" }), new RegExp(name));
+  for (const bad of [{ DOCKER_HOST: "unix:///var/run/docker.sock" }, { DOCKER_HOST: "tcp://other:2375" },
+    { DOCKER_CONTEXT: "" }, { DOCKER_CONFIG: "/somewhere" }, { DOCKER_TLS_VERIFY: "" }, { DOCKER_CERT_PATH: "" }, { DOCKER_API_VERSION: "" },
+    { DOCKER_TLS_CERTDIR: "/certs" }, { TEST_AUTH_BYPASS_SECRET: "" }, { VERCEL_GIT_COMMIT_SHA: "" },
+    { STRIPE_TEST_SECRET_KEY: "sk_live_" + "0".repeat(24) }, { CI_COMMIT_SHA: "wrong" }, { ATC_SUPABASE_CLI_VERSION: "latest" },
+    { OPENAI_API_KEY: "sk-placeholder" }]) rejects(() => checkInputs({ ...inputs, ...bad }));
+  const { env, jwtSecret } = makeEnvironment(inputs);
+  const bindings = { ...receipt, bindings: Object.fromEntries(bindingKeys.map(name => [name, env[name]])) };
+  assertBindings(env, bindings);
+  for (const name of bindingKeys) rejects(() => assertBindings({ ...env, [name]: "https://foreign.invalid" }, bindings), /binding/);
+  for (const name of ["SUPABASE_TEST_DB_URL", "SUPABASE_RAG_TEST_DB_URL"]) {
+    const foreign = { ...env, [name]: "postgresql://postgres:private@production.invalid:5432/postgres" };
+    rejects(() => assertBindings(foreign, { ...bindings, bindings: { ...bindings.bindings, [name]: foreign[name] } }), /outside/);
+  }
+  const scrubbed = childBase({ ...inputs, SUPABASE_PROD_DB_URL: "private", SUPABASE_DB_URL: "private", TEST_AUTH_BYPASS_SECRET: "private", VERCEL_GIT_COMMIT_SHA: "private" });
+  for (const name of ["SUPABASE_PROD_DB_URL", "SUPABASE_DB_URL", "TEST_AUTH_BYPASS_SECRET", "VERCEL_GIT_COMMIT_SHA"]) assert.equal(scrubbed[name], undefined);
+  const [header, payload, signature] = env.SUPABASE_SERVICE_ROLE_KEY.split(".");
+  assert.equal(JSON.parse(Buffer.from(payload, "base64url")).role, "service_role");
+  assert.equal(signature, createHmac("sha256", jwtSecret).update(`${header}.${payload}`).digest("base64url"));
+  for (const image of Object.values(images)) assert.match(image, /@sha256:[0-9a-f]{64}$/);
+
+  const run = "atc-isolation-1234-abcdef";
+  const resources = { containers: [`${run}-db`], network: true, volume: true };
+  const calls = [];
+  const ownedDocker = args => { calls.push(args); return args.includes("inspect") ? run : ""; };
+  assert.equal(removeOwnedDockerResources(resources, run, ownedDocker), true);
+  assert.ok(calls.some(args => args[0] === "rm" && args.at(-1) === `${run}-db`));
+  assert.equal(removeOwnedDockerResources(resources, run, args => args.includes("inspect") ? "another-run" : ""), false);
+  assert.equal(removeOwnedDockerResources(resources, run, args => { if (args.includes("rm")) throw new Error("unavailable"); return args.includes("inspect") ? run : "still-present"; }), false);
+  assert.equal(removeOwnedDockerResources(resources, run, args => args[0] === "ps" ? "still-present" : args.includes("inspect") ? run : ""), false);
+  for (const [passed, cleaned] of [[true, false], [false, true], [false, false]]) {
+    const output = path.join(fixture, "database.sha");
+    writeFileSync(output, source.commit + "\n");
+    assert.equal(retainOwnedReceipt(passed, cleaned, output), false);
+    assert.throws(() => readFileSync(output), /ENOENT/);
+    controls++;
+  }
+  controls += 3;
+
+  // Reaching the real destructive consumer with a bad receipt must stop before pnpm.
+  const bin = path.join(fixture, "bin");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\ntouch \"$CALLED\"\nexit 0\n", { mode: 0o755 });
+  const called = path.join(fixture, "consumer-called");
+  const stopped = spawnSync("bash", ["ci/gitlab/database-isolation.sh"], { cwd: root,
+    env: { ...process.env, ...env, CI_PIPELINE_SOURCE: "push", CI_COMMIT_REF_PROTECTED: "true",
+      CI_COMMIT_BRANCH: "dev", CI_DEFAULT_BRANCH: "dev", PATH: `${bin}:${process.env.PATH}`,
+      ATC_OWNED_RUNTIME_RECEIPT: path.join(fixture, "missing"), CALLED: called }, encoding: "utf8" });
+  assert.notEqual(stopped.status, 0);
+  assert.throws(() => readFileSync(called), /ENOENT/);
+  controls++;
+  console.log(`OK: owned launch provenance, local binding, provider selection and destructive-consumer fence; ${controls} negative controls rejected.`);
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+}

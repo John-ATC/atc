@@ -35,6 +35,7 @@ function envBoolean() {
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   GIT_COMMIT_SHA: z.string().optional(),
+  ATC_OWNED_RUNTIME_RECEIPT: z.string().optional(),
   PLATFORM_PRIMARY_DOMAIN: z.string().min(1),
   // Regex matching subdomains of PLATFORM_PRIMARY_DOMAIN. Capture group 1
   // must be the slug. Example: ^([a-z0-9-]+)\.aitravelconcierge\.com$
