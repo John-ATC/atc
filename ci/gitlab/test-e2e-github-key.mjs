@@ -162,7 +162,7 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
     "psql -v ON_ERROR_STOP=1 -d atc_rag_test -f apps/rag/supabase/migrations/fixture.sql",
     "psql -v ON_ERROR_STOP=1 -d atc_main_test -f scripts/local-pg-grants.sql",
     "pnpm tsx scripts/seed-tier2-test.ts", "pnpm rls:coverage", "pnpm check:tenant-scoped-columns",
-    "pnpm exec playwright test",
+    `verify-revision.sh ${environment.CI_COMMIT_SHA}`, "pnpm exec playwright test",
     `verify-revision.sh ${environment.CI_COMMIT_SHA}`, `docker rm -f --volumes ${container}`,
   ]);
   assert.deepEqual(JSON.parse(readFileSync(dockerState, "utf8")), {container:false,volume:false,foreignVolume:true,ready:2});
