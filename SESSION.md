@@ -1,30 +1,38 @@
-# Session state — last updated 2026-10-16 23:55 CDT
+# Session state — last updated 2026-10-17 15:10 CDT
 
 ## Just completed
-- **Light CI runner is LIVE** (AoP #281 capacity plan; operator supplied the registration token this session). Runner **57528452**, tag `owned-light`, `run_untagged=false`, on its own colima VM `gitlab-light` (2 CPU / 3 GiB, `autoActivate:false`), own config `~/.gitlab-runner/harvieux-light.toml` at **`concurrent = 2`**, own launchd service `harvieux-gitlab-light` (caffeinate-wrapped, own builds dir + logs). A **second gitlab-runner process** was required, not a second `[[runners]]` block — `concurrent` is per-process, so `harvieux-ci.toml` stays at `concurrent = 1`; the heavy service was never restarted (PID 944 throughout).
-- **Runner verified end to end**: ci-infrastructure pipeline 2957772853 ran two `owned-light` jobs simultaneously on 57528452 (started 0.6s apart, ~43s overlap), each asserting `memory.max == 1258291200`, cpu quota/period `== 1`, no docker.sock, no host mount. Throwaway branch deleted; ci-infrastructure `main` untouched. Registration token deleted from disk after use. Raw: `~/.cache/claude-raw-logs/ci-infrastructure/2026-10-16-owned-light-smoke.log`.
-- **Routing trialled and narrowed (MR !8).** Four gates were routed first; `cve_scan` and `contract_tests` were **OOM-killed (exit 137)** partway through `pnpm install` in the 1200-MiB container and have been reverted to `owned-linux`. Only the two bootstrap-free gates — `audit_marker_gate`, `secret_scan` — stay on `owned-light`. `ci/gitlab/README.txt` gained the light-profile paragraph. MEMORY **D-392** records the rule that came out of it: inheriting the default `before_script` disqualifies a job from the light runner. Raw: `~/.cache/claude-raw-logs/atc/2026-10-16-mr8-light-failures.log`.
-- **ATC #578 filed** with the per-job duration table and candidate analysis.
+- **Light CI runner live.** Runner **57528452**, tag `owned-light`, own colima VM `gitlab-light` (2 CPU / 3 GiB), own config `~/.gitlab-runner/harvieux-light.toml` at `concurrent = 2`, own launchd service `harvieux-gitlab-light`. Registration token deleted after use.
+- **MR !8 merged** (squash `789cb594`): `audit_marker_gate` + `secret_scan` routed to `owned-light`. MEMORY **D-392**. `cve_scan` and `contract_tests` were tried there first and OOM-killed (exit 137) mid-`pnpm install` — a 1200-MiB container cannot run it, so inheriting the default `before_script` disqualifies a job.
+- **#580 root-caused, fixed and CLOSED — this was the real win.** A gitlab-runner worker parks on GitLab's **50s long poll** against *one* runner block; with `concurrent = 1` and three blocks in one process it could be parked on an idle block while another had queued work. `owned-linux` (57284963) now has its own process (`~/.gitlab-runner/harvieux-linux.toml`, one block) and launchd service `harvieux-gitlab-linux`. MEMORY **D-393**.
+  - Inter-job idle **562s → 10s** (gaps `102,102,102,102,102,53` → `2,2,2,2,2,1`), same MR and job set: pipeline 2958481998 → 2958946384.
+  - Independently recomputed union-of-intervals idle **1429s (68%) → 9s (2%)**; wall-clock **2112s → 545s**.
+  - Vendor confirmation: `harvieux-ci.err.log` logged `Worker starvation bottleneck: 'concurrent' (1) < number of runners (2)`; the split process no longer does.
+- **Runner topology is now three processes**, each serial internally: `harvieux-gitlab-ci` (owned-build-4g + owned-atc-isolation), `harvieux-gitlab-linux` (owned-linux), `harvieux-gitlab-light` (owned-light). No isolation guarantee changed — `owned-atc-isolation` is still serial.
+- **#578's concurrency criterion is now actually achievable**: on pipeline 2958946384 `secret_scan` (light, 2–13s) overlapped `typecheck` (heavy, 0–39s), and `guards_build` overlapped `owned-linux` jobs. The issue was deliberately left open earlier because this had not been observed; re-check and close it against that pipeline.
 
 ## In flight
-- **MR !8** (`feature/owned-light-routing`) — open against `dev`. The commit was amended after the OOM finding, so both audit markers were staled and re-run. Needs: green pipeline with the two gates on 57528452, then squash-merge and close #578 with evidence. Nothing uncommitted on the branch.
-- **MR !7** (`docs/sweep-fable-budget`, issue-sweep fable budget gate) — open, unrelated, touches no pinned file so it does not serialize against !8.
+- This SESSION.md + MEMORY MR (`docs/session-post-light-routing`, MR !9). Doc-only, so the audit gate short-circuits. An empty trigger commit pushed during the #580 investigation was dropped before merge.
 
 ## Next step
-- Confirm MR !8's pipeline is green with `audit_marker_gate` + `secret_scan` on runner 57528452 and everything else on 57284963 (retry `audit_marker_gate` once the audit markers are posted — notes don't trigger pipelines), then squash-merge and close #578 with evidence.
+- Close **#578** against pipeline 2958946384, which demonstrates the concurrency its criterion asked for. Then **#584** (same long-poll starvation still live between `owned-build-4g` and `owned-atc-isolation`, up to ~51s — the fix is the same split) and **#585** (runbook for the three-process topology). **#581** (doc-only MRs run the whole suite) is now much cheaper to live with: a docs pipeline is ~9 min, not ~35.
+- **#579** stays open on one clause verifiable by config but not observed.
 
 ## Blocked on user (operator-pending pile)
-- **MEMORY rewrite needs a ruling.** D-392 was committed, then rewritten on this unmerged branch after the OOM evidence changed the decision. It was restored from `dev` and re-prepended so the final state is a clean prepend, but CLAUDE.md says anything touching MEMORY.md is the operator's call. Nothing has merged.
-- **ATC:** #571 RENOVATE_TOKEN + schedule; #570 `.github` removal go-ahead (proposal on issue); #575 disposition rule for 112 stale-open recovered issues; runner rebind + play `database_isolation`/`e2e_local` on a dev pipeline (manual jobs waiting).
+- **ATC:** #571 RENOVATE_TOKEN + schedule; #570 `.github` removal go-ahead; #575 disposition rule for 112 stale-open recovered issues; runner rebind + play `database_isolation`/`e2e_local` on a dev pipeline.
 - **Harvey:** #1384 `.github/workflows` deletion approval; #1383 OWASP watcher keep/retire + live test-project run; #1382 RENOVATE_TOKEN + schedule; #1381 operator-only tasks; 11 needs-reconciliation issues all operator-adjacent.
-- **AoP:** #279 protection hardening; #283 README/LICENSE clause. (#281's capacity plan is delivered — light runner live and verified.)
+- **AoP:** #279 protection hardening; #283 README/LICENSE clause. #281 delivered; outcome now in D-393.
 - **Funes:** run `/hooks` in Codex once to trust the new hooks.
-- *(Resolved this session: the GitLab web-login email verification that blocked the runner registration token.)*
+
+## Process notes
+- **Runner configs are host state, not repo files.** Nothing in this repo pins `~/.gitlab-runner/*.toml` or the launchd plists, so the three-process topology exists only on this machine and is invisible to CI review. That is what #585 is for; treat it as a real gap, not bookkeeping.
+- **D-392 was rewritten on its unmerged branch** after OOM evidence changed the decision (restored from `dev`, re-prepended, so the merged diff was a clean prepend). Operator approved **as a one-off**; CLAUDE.md deliberately left unchanged.
+- **`tests/unit/workflows/gitlab-ci-provenance.test.ts` fails reliably inside local `pnpm verify` and passes everywhere else — filed as #586.** Its `spawnSync` of `ci/gitlab/test-provider-parity.mjs` is killed at the 65s ceiling (`status: null`), three times in a row locally, while passing in isolation (42s, then 71.88s as load rose) and passing in CI `unit_tests` on every pipeline. It is a margin problem made worse by the #580 fix: more CI parallelism means more host contention for local runs. This MR was pushed with that failure outstanding under CLAUDE.md's pre-existing-failure exemption — the diff is three `.md` files and that test reads `.gitlab-ci.yml` and `ci/gitlab/*.sh`, so it cannot be the cause. CI is the gate here.
+- Earlier in the session a commit was pushed on an unverified tree because `pnpm verify` and `git push` were not chained. Use `pnpm verify && git push`.
+- Local `pnpm verify` competes with three colima VMs.
 
 ## Open questions
-- Whether a clean 2-GiB service-capacity trial resolves GoTrue readiness while retaining documented memory/PID headroom and cleanup conditions. (Unchanged — the light runner does not touch this; `database_isolation` stays on `owned-atc-isolation`.)
-- **Light VM sizing.** The operator chose 2 CPU / 3 GiB. With `pnpm install` ruled out at 1200 MiB, the light runner can only ever serve bootstrap-free jobs, so the realised saving is ~23s off a ~457s verify stage (~5%), not the ~16% projected with four jobs. The big critical-path jobs — `unit_tests` (133s), `gitlab_migration_validation` (126s) — are blocked only by resources, not by any self-assertion. A peer-sized second VM (3 GiB / 3 CPU) could take one of them and roughly halve the verify stage; host has headroom (10 CPU / 16 GiB).
-- `lint` / `typecheck` / `semgrep_source_analysis` all inherit the default `before_script`, so they are NOT light-runner candidates under the D-392 rule unless the container cap rises.
+- Whether a clean 2-GiB service-capacity trial resolves GoTrue readiness while retaining documented memory/PID headroom and cleanup conditions.
+- **Light VM sizing.** Left at 2 CPU / 3 GiB. With `pnpm install` ruled out at 1200 MiB, `owned-light` can only ever serve bootstrap-free jobs, so `lint`, `typecheck` and `semgrep_source_analysis` are not candidates unless the cap rises. Note the payoff case has weakened: now that the heavy process is unblocked, the light runner saves far less than the split did.
 - BattleScrum repo still on suspended GitHub — migrate?
 - AoP #280: 36 issues remain (14 partial/absent, 10 operator/device, 3 epics, 9 weak evidence).
 - Offsite copy of `~/.codex/issue-backups` (single-machine risk) — bundle with Harvey #1381.
