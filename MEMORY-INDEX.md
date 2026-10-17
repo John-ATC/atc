@@ -17,6 +17,7 @@ session; keep it lean.
 
 ## Entries
 
+- D-393 — 2026-10-17 — One `[[runners]]` block per gitlab-runner process: a worker at concurrent=1 parks on GitLab's 50s long poll against one block and starves the others; splitting `owned-linux` into its own process + launchd service cut inter-job idle 562s→10s and wall-clock 2112s→545s, and finally gave light/heavy concurrency. Remaining starvation in harvieux-ci → #584; no runbook → #585 (ATC #580 closed; refs D-392/D-388/D-389)
 - D-392 — 2026-10-16 — A 1200-MiB CI container can't run `pnpm install` (cve_scan/contract_tests OOM-killed, exit 137): the `owned-light` runner (57528452, own VM, concurrent=2) takes only the bootstrap-free gates audit_marker_gate + secret_scan; everything inheriting the default before_script stays on owned-linux at concurrent=1 (ATC #578, MR !8; AoP #281; refs D-388/D-389)
 - D-391 — 2026-10-14 — GitLab CI migration live: MR !1 merged under merge-then-trial; instruction files/runbooks ported (MR !3); standing CI invariants: contract byte-pinning + serial pinned-file MRs, before_script fixture whitelist, e2e command-sequence pin (MRs !1/!2/!3; #566/#567/#569/#573; refs D-390/D-385)
 - D-390 — 2026-10-13 — Bind source-consuming GitLab jobs and their mutation/receipt boundaries to the exact committed checkout bytes (refs D-387)

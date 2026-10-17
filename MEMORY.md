@@ -4,6 +4,29 @@ Newest entries on top.
 
 ---
 
+## D-393 — 2026-10-17 — One `[[runners]]` block per gitlab-runner process: the 50s long poll was starving every other block
+
+**Decision.** Each runner block gets its own gitlab-runner process. `owned-linux` (57284963) moved out of `harvieux-ci.toml` into `~/.gitlab-runner/harvieux-linux.toml` (`concurrent = 1`, one block) under its own launchd service `harvieux-gitlab-linux`, caffeinate-wrapped like the others. `harvieux-ci.toml` retains `owned-build-4g` + `owned-atc-isolation`; `harvieux-light.toml` is unchanged. The topology is now three processes, each still serial internally, so no isolation guarantee changed.
+
+**Why.**
+- A gitlab-runner worker parks on GitLab's **50s long poll** against *one* runner block. With `concurrent = 1` and three blocks in one process, the single worker could be parked against an idle block while another block had queued work, and could not respond until the poll timed out. That produced a near-constant ~102s of dead time between consecutive jobs — the constant was the tell, since load varied and the host was often near-idle.
+- The vendor emits this directly: `harvieux-ci.toml`'s process logged `Worker starvation bottleneck: 'concurrent' (1) < number of runners (2)`. After the split, `harvieux-gitlab-linux` no longer logs it.
+- Measured on the same MR, same job set — pipeline 2958481998 → 2958946384: `owned-linux` inter-job gaps `102,102,102,102,102,53s` → `2,2,2,2,2,1s`; total inter-job idle **562s → 10s**; first start to last finish **2428s → 545s**. Independently recomputed as a union of all job intervals against wall-clock: idle **1429s (68%) → 9s (2%)**, wall-clock **2112s → 545s**.
+- This also delivered what [[D-392]]'s routing could not. `guards_build` now overlaps `owned-linux` jobs, and a light gate (`secret_scan`, 2–13s) finally overlapped a heavy one (`typecheck`, 0–39s) — the concurrency #578 asked for.
+
+**Rejected.**
+- *Raising `concurrent` above 1 on the shared process.* `concurrent` is global to a process, so it would have lifted `owned-atc-isolation` too, and the database-isolation trial's capacity reasoning depends on that staying serial (refs [[D-388]], [[D-389]]). Splitting processes gets the parallelism without touching that.
+- *Treating it as macOS QoS throttling.* The plausible prior, given this host's sleep history, and wrong. The fix is config, not power management.
+- *Chasing it through the light runner first.* `owned-light` never showed the gap, because it has one block in its own process — which in hindsight was the control that pointed at the cause.
+
+**Caveat.** The 2428s → 545s figure is not all attributable to this change: the baseline pipeline also overlapped MR !7 contending for the same serial process. The inter-job gap measurement (562s → 10s, same job set) is the clean one.
+
+**Not fixed here.** `harvieux-ci.toml` still has two blocks under `concurrent = 1`, so the same starvation remains between `owned-build-4g` and `owned-atc-isolation` at up to ~51s (#584). No runbook documents the three-process topology (#585). #579 stays open on one clause verifiable by config but not yet observed.
+
+**Related artifacts.** ATC #580 (closed, full evidence incl. live capture of a 49.1s blocked poll), #584, #585, #579, #578; `~/.gitlab-runner/harvieux-linux.toml`, `~/Library/LaunchAgents/harvieux-gitlab-linux.plist`; [[D-392]]. Runner configs are host state, not repo files — nothing in this repo pins them, which is what #585 is about.
+
+---
+
 ## D-392 — 2026-10-16 — A 1200-MiB CI container cannot run `pnpm install`: only bootstrap-free gates go to `owned-light`
 
 **Decision.** A second self-hosted runner (GitLab id 57528452, tag `owned-light`, own colima VM `gitlab-light` at 2 CPU / 3 GiB, own `gitlab-runner` process at `concurrent = 2`, containers capped at 1200 MiB / 1 CPU) serves exactly the two ATC verify gates that override `before_script` and therefore never run `bootstrap.sh`: `audit_marker_gate` and `secret_scan`. Every job that inherits the default `before_script` stays on `owned-linux` (57284963) at `concurrent = 1`. The light VM stays at 2 CPU / 3 GiB.
