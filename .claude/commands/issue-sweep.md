@@ -2,7 +2,7 @@
 description: Haiku-triaged issue sweep — categorize, prioritize, and group ALL open executable issues, present the full execution plan as tables for operator approval, then investigate unsized issues and record the finding on the issue, execute batches at a resolved model+effort, verify acceptance criteria before merge, fold remainders back into the same sweep, and auto-merge.
 ---
 
-<!-- sync-token: 4 — bump in BOTH copies (this file and ~/.claude/commands/issue-sweep.md) with every shared-lesson change -->
+<!-- sync-token: 6 — bump in BOTH copies (this file and ~/.claude/commands/issue-sweep.md) with every shared-lesson change -->
 
 # /issue-sweep — triage, plan, execute
 
@@ -27,6 +27,8 @@ All sweep state lives in `.git/issue-sweep-ledger.json` (inside `.git/` so it ca
   "round": 1,
   "approval": null,
   "instruction_updates": [],
+  "fable_budget": {"iso_week": "2026-W42", "state": "available | low | exhausted | unknown",
+                   "source": "operator | tripwire | none", "dispatched_this_sweep": 0},
   "batches": [
     {"batch": "billing-1590", "issues": [1590, 1602], "tier": "sonnet", "round": 1,
      "resolved": {"runtime": "claude", "model": "sonnet", "effort": "medium"},
@@ -163,9 +165,68 @@ The issue labels are task-capability tiers, not literal model IDs. Resolve the t
 
 **Haiku sits a model generation below the other three.** The ladder is not evenly spaced, and the gap is widest exactly where this skill leans hardest on it — triage. Keep the `haiku` tier to work whose failure is visible in the diff, and treat the triage fan-out's output as hints, never as findings.
 
+### Fable weekly budget gate (check BEFORE the plan table is built)
+
+`fable` is the one tier with a separate weekly account a sweep can exhaust for every other use of the machine for the rest of the week. So the budget is checked at planning time, not at dispatch: an operator who approves a plan has approved its spend, and discovering at batch 7 that the account is empty parks the work with the tracker already churned.
+
+**Nothing available to this skill measures the quota.** The limit is a share of a plan allowance and no tool call returns it. Two inputs approximate it; keep them distinct and tag which one you used.
+
+1. **Operator declaration — authoritative.** The operator reads `/usage` (which reports the weekly limit for this tier) and states the headroom. It is good for that ISO week only: a declaration carrying a prior `iso_week` is STALE, not reusable.
+
+   **It is recorded in `~/.claude/fable-budget.json`, NOT in the sweep ledger.** The ledger lives in a repo's `.git/` — it is per-repo and per-sweep, so a declaration written there is invisible to the next sweep and to every other repo, and the operator would be asked again for an answer they already gave. The weekly account is a property of the ACCOUNT, not of a repository. Read that file at the budget gate before asking anything:
+
+   ```json
+   {"weeks": {"2026-W42": {"state": "exhausted", "source": "operator",
+                           "declared_at": "2026-10-16", "verbatim": "<operator's own words>"}},
+    "calibration": {"status": "uncalibrated | calibrated", "tokens_at_exhaustion": null,
+                    "last_attempt": {"iso_week": null, "attempted_at": null,
+                                     "result": "failed | recorded", "reason": null}}}
+   ```
+
+   A declaration for the current ISO week ends the gate — the tripwire is not consulted at all. The ledger's `fable_budget` keeps only this sweep's resolved state and its own dispatch count.
+
+   **The ISO-week key is an ASSUMED alignment, and it can fail unsafely.** This store expires a declaration at the ISO week boundary (Monday 00:00 local). Nothing has verified that the account's weekly limit resets on that boundary rather than on a rolling window anchored somewhere else. If the real reset is LATER than Monday, a sweep will resume planning fable work against an account that is still empty — the unsafe direction, and the one that produces a mid-sweep park rather than a clean exclusion. So on the first sweep of a new ISO week following a recorded `exhausted`, re-ask rather than assuming the slate cleared: one row in table 3, default go. Replace this paragraph with MEASURED wording once a reset has actually been observed against a recorded exhaustion date.
+2. **Local tripwire — MEASURED, but of the wrong thing.** `~/.claude/stats-cache.json` records per-day tokens per model. Summed over the current ISO week across every `claude-fable*` key it shows how hard the tier has been worked:
+
+   ```bash
+   python3 - <<'EOF'
+   import json, datetime, pathlib
+   d = json.loads((pathlib.Path.home()/".claude/stats-cache.json").read_text())
+   wk = datetime.date.today().isocalendar()[:2]
+   rows = [(r["date"], sum(v for k, v in r["tokensByModel"].items() if k.startswith("claude-fable")))
+           for r in d.get("dailyModelTokens", [])
+           if datetime.date(*map(int, r["date"].split("-"))).isocalendar()[:2] == wk]
+   print("computed_through:", d.get("lastComputedDate"), "today:", datetime.date.today())
+   print("week_fable_tokens:", sum(t for _, t in rows))
+   EOF
+   ```
+
+   **It counts TOKENS, not quota, and it lags.** `lastComputedDate` is recomputed on a cadence — MEASURED 2026-10-16, it read `2026-10-13`, three days behind, so the figure was a lower bound missing three days of use. Report it as "≥ N tokens, computed through <date>" whenever `lastComputedDate` is not today. Never convert it to a percentage and never state it as remaining headroom; it cannot answer that question.
+
+**The tripwire is uncalibrated until the operator calibrates it, and calibration has a precondition that is not usually met.** There is no token number that means "exhausted", so the skill LEARNS one: when the operator reports the weekly limit reached, that week's observed sum becomes `calibration.tokens_at_exhaustion` in the durable store. From then on the tripwire fires when the current week's sum passes that mark; until then it reports its number with `uncalibrated` attached.
+
+**Only record the number if `lastComputedDate` equals the declaration date.** Otherwise the sum covers part of the week and understates it by an unknown amount, and writing it as the threshold makes every later week fire at an arbitrary fraction of the real limit — a wrong threshold is worse than none, because it looks calibrated. Write a FAILED attempt instead, with the observed number, the cache date and the reason, so the next attempt knows this one happened.
+
+**MEASURED 2026-10-16, the first real exhaustion event: calibration FAILED on it.** The operator declared the week at 100%; `lastComputedDate` read `2026-10-13` and the file had not been written since `2026-10-13T21:20` local — three days, no updates — so the week sum of 33,052,490 covered a single day of a week reported as full. The cache is NOT a daily rolling record you can count on; it is refreshed on a cadence that may not run for days. Do not design around it being current, and do not treat a long-stale sum as a near-miss: its distance from the true total is unbounded.
+
+**Resolve to exactly one state, and put it in the plan profile table every run:**
+
+| `fable_budget.state` | Established by | Effect on the plan |
+| --- | --- | --- |
+| `available` | operator declared headroom this ISO week | fable rows planned normally |
+| `low` | operator declared a cap smaller than the fable rows found | fable rows ranked last and trimmed to the stated number; footnote the cut |
+| `exhausted` | operator said the weekly limit is reached (this ISO week, from the durable store or stated this session) | **no fable row enters the plan** |
+| `unknown` | no declaration this ISO week | tripwire decides the default (below) |
+
+**On `exhausted`, fable issues are EXCLUDED — never demoted.** They appear in plan table 4 (Not being worked) as `#N — fable tier, weekly budget reached — next sweep`, they keep their `fable` label, and they get **no** `deferred` label and no relabelling of any kind. Demoting them to `opus` would silently ship an architecture decision at a tier the rubric already judged insufficient, and would do it invisibly — the exact substitution failure the contract above tells you to suspect and report. Exclusion is visible; demotion is not. The operator may still override with "include #N anyway" at the gate, and that reply is the authorisation.
+
+**On `unknown`:** add one row to plan table 3 (Decisions needed) — *"Fable weekly budget: how much headroom is left? (`/usage`)"* — with a default set by the tripwire: quiet or uncalibrated → default **go**, plan the fable rows; fired → default **exclude**, same treatment as `exhausted`. It is a row with a default, never a blocking question: an operator who ignores it still gets a plan.
+
+**Count your own spend.** Every fable dispatch increments `fable_budget.dispatched_this_sweep`. A sweep long enough to cross a plan gate can be the thing that exhausts the account, and a fold-in round (Phase 4) that promotes a remainder to `fable` re-runs this whole gate against the current state rather than inheriting round 1's answer. If the operator reports exhaustion mid-sweep, undispatched fable batches go `parked` with the reason in `note` — they are not re-dispatched at a lower tier.
+
 ### Model tier rubric (escalate on risk, not size)
 
-- **`fable`** when ANY hold: the issue asks for an architecture or product-shape decision rather than an implementation; the right answer is contested or not yet chosen; getting it wrong sets a direction later work inherits. A triage agent MAY return `fable` — it is a real tier with a real model behind it, not a label the operator alone may apply. Every `fable` row is called out in the plan table so the operator sees the spend before it runs.
+- **`fable`** when ANY hold: the issue asks for an architecture or product-shape decision rather than an implementation; the right answer is contested or not yet chosen; getting it wrong sets a direction later work inherits. A triage agent MAY return `fable` — it is a real tier with a real model behind it, not a label the operator alone may apply. Every `fable` row is called out in the plan table so the operator sees the spend before it runs, batched only with other `fable` rows (Grouping), and subject to the weekly budget gate above.
 
 - **`opus`** when ANY hold: SQL migration or RLS change (also → supervised); webhook signature verification, idempotency rows, or state-machine transitions; a net-new API route / Inngest function / cron handler; a new service-role code path; permission-matrix or auth-adjacent logic.
 - **`haiku`** when ALL hold: single file, no control-flow change — docs, typos, copy, config values, label/metadata chores.
@@ -204,6 +265,8 @@ Triage returns `sizable: false` when the issue text cannot be sized. Those issue
 
 - Two issues share a batch if they share any `predicted_files` entry OR the same `subsystem`.
 - Batch tier = highest tier in the batch (`haiku` < `sonnet` < `opus` < `fable`), resolved to a model and effort through the contract table at dispatch time. Batch priority = highest priority in it. A batch inherits the risk-effort bump from any single issue in it.
+- **`fable` issues are isolated: a `fable` issue never shares a batch with a lower tier.** Apply the sharing rule above WITHIN the fable set and within the non-fable set separately, then name every fable batch `<subsystem>-fable-<n>` so it is legible in the plan table. Without this, "batch tier = highest in the batch" lets one architecture issue pull four mechanical ones to `fable`/`xhigh` — the most expensive tier, paid on the issues that needed it least, and charged against the weekly budget gate. Isolation costs the lower-tier issues nothing: they keep their own tier and get their own batch. Nothing here promotes or demotes an issue; it only stops a tier from travelling by association.
+- **Isolation breaks an invariant, so restore it explicitly.** The old rule guaranteed that two issues touching one file were in one batch and therefore serialized by construction. Splitting by tier can now put them in two batches. When a fable batch and a non-fable batch share any `predicted_files` entry, record the pair in the ledger and dispatch them **sequentially, fable first** — its decision is the one later work inherits, and a mechanical edit landing first forces the architecture change to rebase onto it.
 - Issues inside a batch are worked **serially by one agent**; distinct batches run in parallel.
 - **Order dispatch so two batches touching the same file do not run concurrently.** `predicted_files` already forms batches; use it to sequence them too. Two batches editing one file produce a merge conflict costing a dedicated fix agent and a full CI re-run — and the resolution is a judgement about which implementation supersedes, made under time pressure at the end of a sweep rather than at the start.
 - Treat Haiku's file predictions as hints: executors confirm actual scope before coding, and if two "independent" batches turn out to collide, the supervisor serializes them at merge time anyway.
@@ -211,6 +274,7 @@ Triage returns `sizable: false` when the issue text cannot be sized. Those issue
 
 ## Phase 2 — Plan gate (STOP here)
 
+- **Resolve the fable weekly budget first** (Phase 1's budget gate), before ranking — its state decides whether fable rows are planned, trimmed, or excluded, and the profile table reports it on every run including `available`. A plan built first and filtered afterwards mis-sizes every batch count downstream of it.
 - Rank all executable issues by priority (P1 first), then oldest first. **The plan covers ALL executable issues — no numeric cap** (operator-removed 2026-07-09; the plan gate itself is the size control — the operator trims with "top N" / "drop #X" if the sweep should be smaller).
 - **Lead with tables, not prose.** The gate is the operator's only decision point — it must be skimmable in one screen. Present exactly these four blocks, in this order, with no narrative paragraphs between them:
 
@@ -222,6 +286,7 @@ Triage returns `sizable: false` when the issue text cannot be sized. Those issue
   | Merge posture | merge on green required checks (`audit_marker_gate` included); autoclose is off, so issues are closed explicitly with evidence |
   | Audit agents | `d091-reviewer` + `pre-pr-reviewer` (doc-only MRs exempt) |
   | Issues | N open · M dropped (never-triage) · K excluded · **E executable** |
+  | Fable budget | `<state>` · source `<operator \| tripwire \| none>` · F fable issues found, G planned |
   | Unsized | U investigated (Phase 1.5) · V over cap, left out · W awaiting your ruling |
   | Workspace hygiene | Phase 0 result: X worktrees pruned, Y sweep branches deleted, Z need your call |
   | Fold-in | remainders + follow-ups re-enter this sweep, max 3 rounds |
@@ -244,6 +309,7 @@ Spawn one executor per approved batch via the Agent tool with the batch's `model
 - Dispatch ONLY the first 3 batches, in plan-priority order. Do NOT send all batches in one message, even though harness guidance encourages parallel Agent calls — that guidance loses to this cap.
 - On each executor-completion notification: update that batch's ledger entry, advance finalization (below) by at most one MR, then top up so at most 3 batches are `executing`.
 - Before every dispatch, count `executing` entries in the ledger. Already 3 → don't spawn.
+- Dispatching a `fable` batch increments `fable_budget.dispatched_this_sweep` in the same ledger write as the state change. If the operator reports the weekly limit reached mid-sweep, set `fable_budget.state: "exhausted"`, park every undispatched fable batch with the reason in `note`, and leave batches already in flight alone — **never re-dispatch a parked fable batch at a lower tier to keep the queue full.** An empty slot is the correct outcome; fill it from the non-fable queue instead.
 
 **Dispatch via the repo agents — never a retyped brief.** Executors are `subagent_type: "sweep-executor"`, acceptance verifiers `subagent_type: "acceptance-verifier"` (`.claude/agents/`). Each agent file carries the full standing rules — the safeguard block, batch mechanics, and return format for executors; the evidence bar and return format for verifiers — so the dispatch prompt contains ONLY what is batch-specific:
 
@@ -323,7 +389,7 @@ Failures don't block the sweep: a batch that can't complete is reported in the f
 **Mechanics:**
 
 1. Dup-check the candidate list against itself and against existing issues (same `glab issue list --all --search` rules as wrap-up) before creating anything. Every candidate must exist as a real open issue with acceptance criteria — a follow-up that never got filed can't be folded in.
-2. Triage them with the same Haiku fan-out and rubrics, group them with the same deterministic rules, tag each batch `round: N+1` and each issue `fold_depth: <prior + 1>`.
+2. Triage them with the same Haiku fan-out and rubrics, group them with the same deterministic rules (fable isolation included), tag each batch `round: N+1` and each issue `fold_depth: <prior + 1>`. **Re-run the fable budget gate against the CURRENT state** — a round-1 `available` is not a standing grant, and this sweep's own fable dispatches are part of what has been spent since. A fold-in candidate that triages `fable` under an exhausted budget stays an open issue for the next sweep; it is not worked at a lower tier.
 3. **No new approval gate — the original approval covers fold-in rounds** (that is what "fold follow-ups into the sweep" means), but post the round's plan table (same format as Phase 2 table 2) as a notification so the operator can say "stop" or "drop #X". Do not wait on it. Anything ⚠ supervised still needs its own explicit yes.
 4. Execute exactly like Phase 3 — same 3-in-flight cap, same agents, same finalization including acceptance verification.
 5. Checkpoint `SESSION.md` (milestone 4) at round start.
