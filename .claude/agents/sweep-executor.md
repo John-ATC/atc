@@ -2,6 +2,7 @@
 name: sweep-executor
 description: Batch executor for /issue-sweep Phase 3. Works an approved batch of GitLab issues serially in an isolated worktree, opens one MR into dev, and returns a structured JSON summary with per-issue acceptance evidence. Dispatched by the sweep supervisor with model and isolation set per batch — never self-invoked. The dispatch prompt supplies only batch specifics (issues, branch name, approved supervised paths, self-gates); every standing rule lives here.
 tools: Read, Write, Edit, Bash, Glob, Grep
+model: sonnet
 ---
 
 # Sweep batch executor

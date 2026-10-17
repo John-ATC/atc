@@ -1,8 +1,8 @@
 ---
-description: Haiku-triaged issue sweep — categorize, prioritize, and group ALL open executable issues, present the full execution plan as tables for operator approval, then execute batches with per-batch model subagents, verify acceptance criteria before merge, fold remainders back into the same sweep, and auto-merge.
+description: Haiku-triaged issue sweep — categorize, prioritize, and group ALL open executable issues, present the full execution plan as tables for operator approval, then investigate unsized issues and record the finding on the issue, execute batches at a resolved model+effort, verify acceptance criteria before merge, fold remainders back into the same sweep, and auto-merge.
 ---
 
-<!-- sync-token: 3 — bump in BOTH copies (this file and ~/.claude/commands/issue-sweep.md) with every shared-lesson change -->
+<!-- sync-token: 4 — bump in BOTH copies (this file and ~/.claude/commands/issue-sweep.md) with every shared-lesson change -->
 
 # /issue-sweep — triage, plan, execute
 
@@ -15,7 +15,7 @@ This skill has two copies: this repo-specific one and the portable one at `~/.cl
 - Any change to a shared lesson bumps the token **in both copies in the same sitting**. A lesson learned in another repo edits only the portable copy — bump that copy alone; the mismatch IS the backport signal.
 - During workspace hygiene, compare the two tokens (skip silently if the portable copy doesn't exist on this machine). Mismatch → a "copies out of sync: repo at N, portable at M" line in the plan header, and the sync lands as its own doc-only MR (or inside the wrap-up instruction-file MR) before the sweep closes out.
 
-**Supervisor model check:** this skill autonomously merges MRs into `dev`. If you are running as Haiku, tell the operator that Sonnet is recommended for the supervisor role and wait for confirmation before doing anything else.
+**Supervisor model floor:** this skill autonomously merges MRs into `dev`, and it holds the ledger, the close-set and the merge decisions across a long context. Supervise at **Sonnet or above**. Below that floor, say so and wait for the operator before doing anything else. Running above it needs no permission and no comment — Opus or Fable in the supervisor seat is fine.
 
 ## Sweep ledger + re-entrancy (the very first action)
 
@@ -28,7 +28,9 @@ All sweep state lives in `.git/issue-sweep-ledger.json` (inside `.git/` so it ca
   "approval": null,
   "instruction_updates": [],
   "batches": [
-    {"batch": "billing-1590", "issues": [1590, 1602], "model": "sonnet", "round": 1,
+    {"batch": "billing-1590", "issues": [1590, 1602], "tier": "sonnet", "round": 1,
+     "resolved": {"runtime": "claude", "model": "sonnet", "effort": "medium"},
+     "investigated": [], "criteria_source": "operator | inferred-approved",
      "state": "queued", "branch": null, "mr": null, "note": null,
      "blocked_on": "supervisor", "next_action": "dispatch acceptance verifier"}
   ]
@@ -111,17 +113,19 @@ git fetch --prune origin
    reasons, never executed — these still get triaged, they just don't get worked):
    - `customer-reported` / `tenant-admin-reported` — the operator routes these.
    - Unlabeled issues that need routing (per `docs/runbooks/triage.md`).
-3. Fan out triage subagents via the Agent tool with `model: "haiku"`, ~5 issues per agent, all in parallel. Each agent gets the issue numbers/titles/bodies plus safeguard #1, and returns strict JSON — one object per issue:
+3. Fan out triage subagents via the Agent tool with `model: "haiku"`, `effort: "medium"`, ~5 issues per agent, all in parallel. Medium rather than low on purpose: triage is the cheapest call in the sweep and the most leveraged — the `tier` it returns governs every downstream dispatch — and it runs on the one model that sits a generation below the rest (Haiku 4.5 against the Claude 5 family). Buying deliberation here is the cheapest risk reduction available to this skill. Each agent gets the issue numbers/titles/bodies plus safeguard #1, and returns strict JSON — one object per issue:
 
    ```json
    {
      "number": 1234,
      "category": "bug | feature | test | perf | docs | chore | security",
      "priority": "P1 | P2 | P3 | P4",
-     "model": "haiku | sonnet | opus",
+     "tier": "haiku | sonnet | opus | fable",
      "predicted_files": ["apps/main/src/..."],
      "subsystem": "one-word area (forum, billing, rag, admin, ci, ...)",
      "supervised": false,
+     "sizable": true,
+     "missing": [],
      "blockers": [],
      "rationale": "one sentence"
    }
@@ -138,19 +142,68 @@ git fetch --prune origin
 - **P3** — engineering improvements, test gaps, performance, refactors with an issue.
 - **P4** — docs, cleanup, cosmetic.
 
-### Model tier rubric (Sonnet 5 era — escalate on risk, not size)
+### Model-tier contract
+
+The issue labels are task-capability tiers, not literal model IDs. Resolve the tier to a model AND an effort immediately before dispatch, record the tier and the resolved `{runtime, model, effort}` triple in the ledger, and never pass a label as though it were a model name.
+
+**Two axes, not one.** Model is a CAPABILITY choice; effort is a DELIBERATION choice. They move independently, and collapsing them is how a sweep both overspends and underspends in the same run: a mechanical-but-risky task (an idempotency row, a state-machine transition) wants Sonnet thinking harder, not Opus thinking normally, and a `haiku`-tier chore that happens to be fiddly has nowhere to go at all if effort is not a lever.
+
+| Tier | Capability required | Claude model | Claude effort |
+| --- | --- | --- | --- |
+| `haiku` | Mechanical, low-risk single-file work | `haiku` | low |
+| `sonnet` | Standard implementation | `sonnet` | medium |
+| `opus` | Security or design-heavy work | `opus` | high |
+| `fable` | Hardest architecture or product judgment | `fable` | xhigh |
+
+**Risk bumps effort one step, inside the tier** — a `sonnet` batch carrying any issue whose triage flagged a rubric risk clause dispatches `sonnet` at `high`, and is recorded that way. Risk never silently promotes the MODEL; promotion across tiers is the rubric's job, and the plan gate is where the operator sees it.
+
+**What the recorded triple does and does not prove.** `resolved` records what this skill ASKED FOR, not what executed. A runtime may substitute a different model than requested — the operator has observed a `fable` dispatch landing on an older Opus — and nothing in a subagent's return value reports the model that actually served it. So a ledger row is evidence of intent, never of capability delivered: it tells you the dispatch was correct, not that the work was done by the tier the plan priced. Do not cite it as proof that a `fable` batch received fable-grade reasoning. If a batch's output reads materially below its tier, suspect substitution before you suspect the issue, and say so in the batch `note` rather than silently re-dispatching — a substitution that nobody records looks exactly like a tier that was never needed.
+
+**Passing `effort` is authorised here.** The harness default is to leave effort alone unless the user, an instruction file, or a skill asks for it. This skill asks: that is what this table is. Pass `effort` explicitly on every Agent dispatch below.
+
+**Haiku sits a model generation below the other three.** The ladder is not evenly spaced, and the gap is widest exactly where this skill leans hardest on it — triage. Keep the `haiku` tier to work whose failure is visible in the diff, and treat the triage fan-out's output as hints, never as findings.
+
+### Model tier rubric (escalate on risk, not size)
+
+- **`fable`** when ANY hold: the issue asks for an architecture or product-shape decision rather than an implementation; the right answer is contested or not yet chosen; getting it wrong sets a direction later work inherits. A triage agent MAY return `fable` — it is a real tier with a real model behind it, not a label the operator alone may apply. Every `fable` row is called out in the plan table so the operator sees the spend before it runs.
 
 - **`opus`** when ANY hold: SQL migration or RLS change (also → supervised); webhook signature verification, idempotency rows, or state-machine transitions; a net-new API route / Inngest function / cron handler; a new service-role code path; permission-matrix or auth-adjacent logic.
 - **`haiku`** when ALL hold: single file, no control-flow change — docs, typos, copy, config values, label/metadata chores.
 - **`sonnet`** otherwise — the default, **including large multi-file mechanical work**. Diff size alone no longer escalates to opus.
-- Scope can't be estimated from the issue text → `opus`, and say so in the plan.
+- **Scope can't be estimated from the issue text → `sizable: false`, and name what is absent in `missing` (`files` / `acceptance-criteria` / `repro` / `product-ruling`).** Do NOT guess a tier; do not fall back to `opus`. The old rule spent the top tier on an absence of information and left the issue exactly as thin as it found it, so the next sweep drew the same blank and spent again. Unsized issues route to Phase 1.5 instead.
 
-4. Apply/refresh model labels on triaged issues (`glab issue update <n> --label <tier>`), consistent with `docs/runbooks/triage.md`. Create the `haiku` label first if it doesn't exist (`glab label create --name haiku --color "#BFDADC" --description "agent-doable with haiku"`). Leave an existing model label unless scope clearly changed.
+4. Apply/refresh tier labels on triaged issues (`glab issue update <n> --label <tier>`), consistent with `docs/runbooks/triage.md`. Create any missing tier label first (`glab label create --name haiku --color "#BFDADC" --description "agent-doable with haiku"`; likewise `fable`). Leave an existing tier label unless scope clearly changed.
+
+## Phase 1.5 — Investigation (unsized issues only)
+
+Triage returns `sizable: false` when the issue text cannot be sized. Those issues do not get a guessed tier and do not reach the plan as unknowns — they get investigated first, and the investigation becomes **a permanent comment on the issue** (operator ruling 2026-10-16). This is the one place the sweep writes prose into the tracker, so it is fenced accordingly.
+
+1. **Skip anything already investigated.** An issue whose notes contain the marker `<!-- sweep:investigation v1 -->` is already sized — read that note and use its proposed tier. Re-investigating is how a one-time cost quietly becomes a recurring one. Check with `glab api "projects/:id/issues/<n>/notes" | jq -r '.[].body' | grep -l 'sweep:investigation'`.
+2. **Cap the round at 8.** More than 8 unsized issues is itself the finding: report `N issues unsized (cap 8)` in the plan header, investigate the 8 highest-priority, and leave the rest out of this sweep's plan with that reason. A backlog that cannot be sized is a backlog-hygiene problem, and spawning 30 investigators before any work starts spends the sweep's budget on reading rather than on shipping.
+3. **Dispatch one read-only investigator per issue at `opus`, effort `high`.** Opus not because the reading is hard, but because the output becomes a durable written claim that later sweeps will trust WITHOUT re-testing it — pay for judgment where the mistake gets recorded, not where it gets noticed. The investigator may read the repo and the issue; it may not edit code, branch, or touch any file in the working tree.
+4. **It posts exactly one note (`glab issue note <n> --message "$(cat <file>)"` — there is no `--message-file` flag; verified against glab 1.122), and never edits the issue body.** The body is the record and some of it is the operator's — in this repo much of it is migration-recovered provenance that must not be overwritten. Provenance survives in a note; it does not survive an overwrite. Shape:
+
+   ```markdown
+   <!-- sweep:investigation v1 -->
+   **Sweep investigation — agent-inferred, not operator-approved.**
+
+   - **What this issue is actually about:** <one paragraph, citing file:line>
+   - **Files in scope:** <paths confirmed to exist>
+   - **Proposed acceptance criteria (INFERRED):** <list>
+   - **Proposed tier:** <haiku|sonnet|opus|fable> — <why, against the rubric>
+   - **Open question for the operator:** <the ruling needed, or "none">
+   - **Method:** <what was read/run>. Anything not checked is named here.
+   ```
+
+5. **`missing: ["product-ruling"]` is not an investigator's problem to solve.** If the issue is unsizable because a human has to decide something, the investigator says so in `Open question`, proposes no tier, and the supervisor labels the issue `awaiting-decision` — never `deferred`, which is dropped at fetch (Phase 1 #1) and never resurfaces. A vague issue converted into one crisp operator question is a successful investigation, not a failed one.
+6. **A `title_only` migration-recovered issue is the archetype here.** Issues whose body reads "Original body unavailable in the recovered archive" carry a title and nothing else — they are unsizable by construction, not by sloppiness, and they are exactly what this phase is for. Investigate from the title plus the code; never invent what the original body said, and say in `Method` that the original was unrecoverable.
+7. **Inferred criteria are PROVISIONAL until the plan gate.** They carry the authority of a guess, not of a requirement, and nothing downstream may treat them otherwise until the operator has seen them. Approving the plan (Phase 2) is what promotes them: from that point they are the issue's acceptance criteria and the verifier checks against them. An issue investigated this round but NOT covered by the approval keeps provisional criteria into the next sweep. Never let an agent's inference become a requirement by sitting in the tracker long enough to look official.
+8. Apply the resulting tier label, record `investigated: true` and the proposed tier on the ledger row, and feed the issue into Grouping like any other.
 
 ## Grouping (deterministic — no model judgment)
 
 - Two issues share a batch if they share any `predicted_files` entry OR the same `subsystem`.
-- Batch model = highest tier in the batch (haiku < sonnet < opus). Batch priority = highest priority in it.
+- Batch tier = highest tier in the batch (`haiku` < `sonnet` < `opus` < `fable`), resolved to a model and effort through the contract table at dispatch time. Batch priority = highest priority in it. A batch inherits the risk-effort bump from any single issue in it.
 - Issues inside a batch are worked **serially by one agent**; distinct batches run in parallel.
 - **Order dispatch so two batches touching the same file do not run concurrently.** `predicted_files` already forms batches; use it to sequence them too. Two batches editing one file produce a merge conflict costing a dedicated fix agent and a full CI re-run — and the resolution is a judgement about which implementation supersedes, made under time pressure at the end of a sweep rather than at the start.
 - Treat Haiku's file predictions as hints: executors confirm actual scope before coding, and if two "independent" batches turn out to collide, the supervisor serializes them at merge time anyway.
@@ -169,10 +222,11 @@ git fetch --prune origin
   | Merge posture | merge on green required checks (`audit_marker_gate` included); autoclose is off, so issues are closed explicitly with evidence |
   | Audit agents | `d091-reviewer` + `pre-pr-reviewer` (doc-only MRs exempt) |
   | Issues | N open · M dropped (never-triage) · K excluded · **E executable** |
+  | Unsized | U investigated (Phase 1.5) · V over cap, left out · W awaiting your ruling |
   | Workspace hygiene | Phase 0 result: X worktrees pruned, Y sweep branches deleted, Z need your call |
   | Fold-in | remainders + follow-ups re-enter this sweep, max 3 rounds |
 
-  **2 — Execution plan** — `# | Batch | Issues | P | Model | Subsystem / key files | Rationale`, ordered by dispatch priority.
+  **2 — Execution plan** — `# | Batch | Issues | P | Tier → model/effort | Subsystem / key files | Rationale`, ordered by dispatch priority. Mark any issue whose tier and criteria came from Phase 1.5 with `*` and footnote the table: *"`*` = criteria inferred by investigation, not written by you. Approving this plan adopts them as the issue's acceptance criteria."* The operator must be able to see, at the one gate they get, which requirements they authored and which a machine proposed.
 
   **3 — Decisions needed** — `# | Issue | The ask | If you skip this`. One row per ⚠ supervised item and per triage `blockers` entry, phrased as an answerable yes/no with a stated default, so the operator can reply "go, 1 yes, 3 no". Empty table → write "None — nothing blocked."
 
@@ -213,16 +267,16 @@ When a batch's root cause lands in a supervised path the operator didn't pre-app
 For each executor MR, in plan-priority order:
 
 1. If not doc-only exempt: launch `d091-reviewer` and `pre-pr-reviewer` **in parallel** (single message, two Agent calls; audit model per `docs/runbooks/pr-workflow.md`) — they run concurrently with CI. Each agent posts its own hash-bound note with `scripts/post-audit-comment.sh --gitlab <MR_URL> <marker> <report>` — pass the explicit MR URL (`glab api projects/:id/merge_requests/<iid> | jq -r .web_url`) in its prompt; detail in `docs/runbooks/pr-workflow.md`. Meanwhile wait for the MR's **head pipeline**: poll `glab api projects/:id/merge_requests/<iid> | jq '{p: .head_pipeline.status, id: .head_pipeline.id, sha, m: .detailed_merge_status}'` until `p` is terminal **and `head_pipeline.sha` equals the MR's current `sha`**, rather than trusting a single `glab ci status --wait` — a push or rebase starts a new pipeline moments after the one you sampled. Merge-ready = `p == "success"` AND `m == "mergeable"`. `audit_marker_gate` fails until both notes exist; notes don't trigger pipelines, so after both agents post, retry that one job if it ran earlier (`glab api -X POST projects/:id/jobs/<job-id>/retry`; find the job id via `projects/:id/pipelines/<id>/jobs`). Vercel rate-limited deploys are not a blocker (standing rule).
-2. Findings → dispatch a fix agent at `max(batch model, sonnet)` on the branch, re-verify, let CI go green, re-run **both** auditors in parallel (a diff-changing commit stales both markers). Fix-agent and auditor prompts must name the branch's existing worktree by ABSOLUTE path (the executor's worktree usually survives and already has the branch checked out — a second worktree can't check out the same branch) and repeat the worktree-casing warning from `sweep-executor.md` safeguard 6. **Fix agents apply every audit finding that passes the executor inline-fix criteria in the CURRENT MR** — a finding becomes a follow-up issue only when it hits a real blocker (supervised path, migration, operator decision, different subsystem). "Non-blocking" describes when it must land, not where.
+2. Findings → dispatch a fix agent at `max(batch tier, sonnet)`, effort `high` on the branch, re-verify, let CI go green, re-run **both** auditors in parallel (a diff-changing commit stales both markers). Fix-agent and auditor prompts must name the branch's existing worktree by ABSOLUTE path (the executor's worktree usually survives and already has the branch checked out — a second worktree can't check out the same branch) and repeat the worktree-casing warning from `sweep-executor.md` safeguard 6. **Fix agents apply every audit finding that passes the executor inline-fix criteria in the CURRENT MR** — a finding becomes a follow-up issue only when it hits a real blocker (supervised path, migration, operator decision, different subsystem). "Non-blocking" describes when it must land, not where.
 
 **Shared-checkout hygiene:** after every executor or fix-agent completes, run `git -C <primary checkout> status --porcelain`. If an agent left droppings and its MR already carries the same content, restore the checkout (`git checkout -- <files>`, remove untracked duplicates — verify against the MR branch first). If the agent is STILL RUNNING, message it to relocate its work to its worktree — never race a live agent with your own cleanup.
-3. **Acceptance verification — independent, before the merge.** The executor's "completed" is a claim, not evidence. Dispatch ONE `subagent_type: "acceptance-verifier"` agent per MR (never the executor that did the work, never a fix agent from this MR) at the batch's model, given: each intended-to-close issue body verbatim, the MR number (`!<iid>`), and the executor's `completed[].criteria`. Its method, evidence bar, and return shape live in `.claude/agents/acceptance-verifier.md`. Then, per issue:
+3. **Acceptance verification — independent, before the merge.** The executor's "completed" is a claim, not evidence. Dispatch ONE `subagent_type: "acceptance-verifier"` agent per MR (never the executor that did the work, never a fix agent from this MR) at **`max(batch tier, opus)`, effort `high`** — a floor, not the batch's tier (operator ruling 2026-10-16). Verification is the highest-yield step in this pipeline and the one CI cannot do for you: it is read-only, it runs once per MR, and it is the last thing standing between a confident `completed` and a wrong merge. Routing it at the batch's own tier pairs the most valuable check with the weakest reader on a `haiku` batch, and gave fix agents a floor the verifier did not have. It is given: each intended-to-close issue body verbatim, the MR number (`!<iid>`), and the executor's `completed[].criteria`. Its method, evidence bar, and return shape live in `.claude/agents/acceptance-verifier.md`. **Criteria that came from Phase 1.5 are verified against the investigation comment's INFERRED list, and only because the operator adopted it at the plan gate** — the verdict says so in as many words, so a later reader can tell an operator's requirement from a machine's proposal that aged into one. An issue investigated but never covered by an approval has provisional criteria and is not verifiable against them: park it rather than grade it. Then, per issue:
    - **all met** → stays in the close-set; the MR body records the verified criteria.
    - **partial** → split it exactly as the executor rule says (remainder issue filed, cross-linked, `remainder: #<new>` beside the `Closes`) BEFORE merging. Never merge a partial without its remainder issue.
    - **unmet, or evidence that doesn't hold up** → drop it from the close-set (remove its `Closes` line), leave the issue OPEN with a comment naming the failed criterion and what was checked, and re-queue it for a fold-in round (Phase 4). If it was already closed — by `closed_stale` or a merge that beat you — **reopen it** with that same comment.
    Record the verdicts in the ledger's batch `note`; a batch reaches `verified` only when every intended-to-close issue has one. Apply the same treatment to every `closed_stale` entry: verify the cited commit/MR actually satisfies the criteria before letting that close stand, and reopen if it doesn't.
 4. **Pre-merge close-set check.** Query `glab api projects/:id/merge_requests/<iid>/closes_issues | jq '[.[].iid]'` and diff it against the batch's intended close-set **as amended by step 3**. Autoclose is disabled on this project, so that endpoint (what GitLab's keyword parser sees) may be empty or partial: it is a stray-keyword lint, not the source of truth. An extra issue in the set means a stray closing keyword somewhere — find and neutralize it (edit the MR description / rewrite the phrase) before merging; a missing issue means an absent `Closes` line — add it. The authoritative close-set is the ledger's verified set; step 6 closes exactly that. Never verify the close-set by reading prose.
-5. Squash-merge once the head pipeline is green and the MR is `mergeable`: `glab mr merge <iid> --squash --remove-source-branch --auto-merge=false --yes --sha <head-sha> --squash-message "<MR title + intended Closes #<n> lines>"` (`--sha` refuses the merge if the branch moved since you checked; `--auto-merge=false` merges now instead of queueing). Build the message explicitly — never let a commit-message autofill carry a stray keyword onto `dev`. If the merge is blocked because an earlier sweep MR landed: a clean `glab mr rebase <iid>` you may do yourself (it changes the head and stales both audit markers — see below); actual conflicts go to a fix agent at `max(batch model, sonnet)` with `isolation: "worktree"` — **the supervisor never hand-edits code.** Then re-run `pnpm verify`, wait for CI, merge.
+5. Squash-merge once the head pipeline is green and the MR is `mergeable`: `glab mr merge <iid> --squash --remove-source-branch --auto-merge=false --yes --sha <head-sha> --squash-message "<MR title + intended Closes #<n> lines>"` (`--sha` refuses the merge if the branch moved since you checked; `--auto-merge=false` merges now instead of queueing). Build the message explicitly — never let a commit-message autofill carry a stray keyword onto `dev`. If the merge is blocked because an earlier sweep MR landed: a clean `glab mr rebase <iid>` you may do yourself (it changes the head and stales both audit markers — see below); actual conflicts go to a fix agent at `max(batch tier, sonnet)` / effort `high` with `isolation: "worktree"` — **the supervisor never hand-edits code.** Then re-run `pnpm verify`, wait for CI, merge.
 6. **After the merge, close the verified close-set explicitly — nothing closes by itself.** For each issue verified `met` in step 3 (and each `partial` whose remainder issue exists): `glab issue note <n> -m "Fixed by !<iid> (<merge sha>); acceptance criteria verified: <file:line / test evidence>"` then `glab issue close <n>`; confirm with `glab api projects/:id/issues/<n> | jq -r .state` == `closed`. Close ONLY the verified set — never an issue merely because the MR text mentioned it. If anything step 3 dropped from the close-set got closed by another path (a human, autoclose re-enabled), **reopen it immediately** (`glab issue reopen <n>` plus a comment). For every `split` entry (executor's or step 3's), confirm the remainder issue exists, is OPEN, and is cross-linked from the original's close trail — a `Closes` on a partial without its remainder issue is silent scope loss, treat it as a finding to fix before moving on.
 7. If the executor returned a non-null `memory_entry`, prepend it to `MEMORY.md`/`MEMORY-INDEX.md` yourself (per `/memory-entry`'s format and prepend mechanics) **right after this MR merges, before starting the next MR's finalization** — assigning the `D-NNN` number at that moment is what keeps numbering collision-proof across the batch. Reference the MR in "Related artifacts". Append its `instruction_updates` to the ledger — **do not apply them** (wrap-up owns that).
 8. Mark the batch `merged` in the ledger, run the shared-checkout hygiene check, remove the batch's now-idle worktree (`git worktree remove`, plus `git push origin --delete` if the branch survived the squash-merge), and **checkpoint `SESSION.md` (milestone 3)** before starting the next MR.
