@@ -4,6 +4,26 @@ Newest entries on top.
 
 ---
 
+## D-394 — 2026-10-17 — One block per process applied to the last pair: four runner processes, and the VM overcommit that follows
+
+**Decision.** [[D-393]]'s rule is now applied everywhere. `owned-atc-isolation` (57294667) moved out of `harvieux-ci.toml` into `~/.gitlab-runner/harvieux-isolation.toml` under launchd `harvieux-gitlab-isolation`, leaving `harvieux-ci.toml` with `owned-build-4g` alone. The CI host runs **four gitlab-runner processes, one `[[runners]]` block each**: `harvieux-gitlab-ci` (build-4g), `harvieux-gitlab-isolation`, `harvieux-gitlab-linux`, `harvieux-gitlab-light`. Every heavy process stays `concurrent = 1`.
+
+**Why.**
+- The same long-poll starvation [[D-393]] diagnosed was still live between the two remaining blocks. Measured on `guards_build`, created → started, the *same job* retried on the same dev pipeline 2959007004: **51s → 0s** (jobs 17258298051 → 17258617748). The 51s was reproducible, not one sample — the five pipelines before the change measured 51s, 51s, 42s, 76s, 48s, matching Workhorse's 50s `-apiCiLongPollingDuration`.
+- `Worker starvation bottleneck: 'concurrent' setting (1) is less than number of runners (2)` is gone from `harvieux-gitlab-ci.err.log`; only the generic advisories remain. The retried `guards_build` ran to success in 272s, so the split is functional, not merely quiet.
+- `owned-atc-isolation` alone in its own process at `concurrent = 1` keeps the serial guarantee that [[D-388]]/[[D-389]] depend on.
+
+**Rejected.**
+- *`concurrent >= 3` in one process* — the vendor's own suggested remedy, and it would have worked. Rejected to keep one pattern rather than two: every process now looks the same, which is what #585's runbook has to describe. It also keeps the four runners in separate failure domains.
+- *Lowering `owned-build-4g`'s 4 GiB cap to fit the VM.* `ci/gitlab/README.txt` records that build completing at 4 GiB and failing at 3 GiB, so this would trade a latency problem for a reliability one.
+- *Resizing the `gitlab-ci` VM now.* Defensible, but it needs VM downtime and eats host headroom the operator's local `pnpm verify` already competes for (#586). Deferred to #588 as a capacity decision rather than taken in passing.
+
+**Caveat — this fix widens an overcommit, tracked in #588.** All three heavy processes still share the one 6 GiB `gitlab-ci` VM, so three concurrent containers now total ~11.5 GiB of caps against 6 GiB. The overcommit itself predates this: [[D-393]] already allowed `owned-linux` (3 GiB) + `owned-build-4g` (4 GiB) together, and that has run repeatedly without an OOM, because caps are ceilings and the common jobs use far less. What is new is that the one genuinely hungry pair can now coincide — `guards_build` at its documented 4 GiB peak alongside `database_isolation`/`e2e_local`. Those are `when: manual` on protected pipelines and have served zero jobs in every pipeline measured, so nothing is at risk today; it arms when the operator plays them. #588 recommends a dedicated `resource_group` over resizing.
+
+**Related artifacts.** ATC #584 (closed, with the before/after table), #588 (capacity), #585 (no repo file pins any of this topology), #580, #579; `~/.gitlab-runner/harvieux-isolation.toml`, `~/Library/LaunchAgents/harvieux-gitlab-isolation.plist`, timestamped pre-split backup in `~/.gitlab-runner/`; [[D-393]] [[D-388]] [[D-389]].
+
+---
+
 ## D-393 — 2026-10-17 — One `[[runners]]` block per gitlab-runner process: the 50s long poll was starving every other block
 
 **Decision.** Each runner block gets its own gitlab-runner process. `owned-linux` (57284963) moved out of `harvieux-ci.toml` into `~/.gitlab-runner/harvieux-linux.toml` (`concurrent = 1`, one block) under its own launchd service `harvieux-gitlab-linux`, caffeinate-wrapped like the others. `harvieux-ci.toml` retains `owned-build-4g` + `owned-atc-isolation`; `harvieux-light.toml` is unchanged. The topology is now three processes, each still serial internally, so no isolation guarantee changed.
