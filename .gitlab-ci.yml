@@ -19,6 +19,8 @@ stages:
 
 default:
   image: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+  # Jobs that skip bootstrap.sh may replace this whole list with [owned-light]; the light
+  # runner's 1200m containers cannot complete `pnpm install` (D-392).
   tags:
     - atc
     - owned
@@ -158,6 +160,8 @@ unit_tests:
 secret_scan:
   extends: .code_rules
   stage: verify
+  tags:
+    - owned-light
   before_script:
     - ci/gitlab/assert-git-metadata.sh
     - ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
@@ -203,6 +207,8 @@ contract_tests:
 
 audit_marker_gate:
   stage: verify
+  tags:
+    - owned-light
   before_script:
     - ci/gitlab/assert-git-metadata.sh
     - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
