@@ -424,6 +424,9 @@
     "secret_scan": {
       "extends": ".code_rules",
       "stage": "verify",
+      "tags": [
+        "owned-light"
+      ],
       "before_script": [
         "ci/gitlab/assert-git-metadata.sh",
         "ci/gitlab/verify-revision.sh \"$CI_COMMIT_SHA\"",
@@ -482,6 +485,9 @@
     },
     "audit_marker_gate": {
       "stage": "verify",
+      "tags": [
+        "owned-light"
+      ],
       "before_script": [
         "ci/gitlab/assert-git-metadata.sh",
         "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""

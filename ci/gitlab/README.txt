@@ -35,6 +35,17 @@ unprivileged allocation. Only guards_build uses atc, owned-build-4g, and linux,
 requiring a separate 3-CPU/4-GiB profile. That profile must not carry the generic
 owned tag, which would let it accept the other jobs. Keep global concurrency 1
 across both profiles on the owned 4-CPU/6-GiB Linux VM.
+A third profile, owned-light, is a separate gitlab-runner process on its own
+2-CPU/3-GiB VM at concurrency 2, with 1200-MiB/1-CPU containers. It carries the
+owned-light tag alone so it cannot accept default or build jobs, and the
+concurrency-1 rule above still governs the two heavy profiles, which share one
+process and must stay serial. A 1200-MiB container cannot complete pnpm install:
+cve_scan and contract_tests were trialled here and both were OOM-killed (exit
+137) mid-install, so any job inheriting the default before_script belongs on a
+heavy profile. Skipping bootstrap.sh is necessary but not sufficient to qualify:
+gitlab_migration_validation also overrides before_script, yet its Ruby and
+Postgres tooling needs far more than 1200 MiB. The profile currently serves
+audit_marker_gate and secret_scan.
 The job image is a pinned multi-architecture Node 24 Bookworm digest.
 Typecheck and build run through ci/gitlab/run-workspace.sh with one workspace
 at a time and a command-scoped 2048-MiB Node old-space ceiling. Both retain the
@@ -412,8 +423,10 @@ Owned-service process ceiling and runner recovery
 ------------------------------------------------
 The database_isolation and e2e_local jobs require the project-scoped
 owned-atc-isolation runner tag and a digest-pinned rootless Docker service.
-Keep global runner concurrency at one, job limits at 3 GiB/3 CPUs, and service
-limits at 2 GiB/1 CPU for one measured bootstrap-capacity trial. The separate
+Keep heavy-profile runner concurrency at one, job limits at 3 GiB/3 CPUs, and
+service limits at 2 GiB/1 CPU for one measured bootstrap-capacity trial. This
+rule covers the heavy profiles only; the separate owned-light process runs at
+concurrency 2 and never serves these jobs. The separate
 build-only profile remains unchanged. Keep the 2-GiB value only if the clean
 pre-auth baseline has at least 256 MiB headroom, GoTrue becomes healthy within
 90 seconds with no new memory-max, OOM or PID-denial events, and final cleanup

@@ -4,6 +4,28 @@ Newest entries on top.
 
 ---
 
+## D-392 — 2026-10-16 — A 1200-MiB CI container cannot run `pnpm install`: only bootstrap-free gates go to `owned-light`
+
+**Decision.** A second self-hosted runner (GitLab id 57528452, tag `owned-light`, own colima VM `gitlab-light` at 2 CPU / 3 GiB, own `gitlab-runner` process at `concurrent = 2`, containers capped at 1200 MiB / 1 CPU) serves exactly the two ATC verify gates that override `before_script` and therefore never run `bootstrap.sh`: `audit_marker_gate` and `secret_scan`. Every job that inherits the default `before_script` stays on `owned-linux` (57284963) at `concurrent = 1`. The light VM stays at 2 CPU / 3 GiB.
+
+**Why.**
+- One runner at `concurrent = 1` served every project serially, so a long pipeline in one repo starved the others' quick gates (AoP #281). Observed again while registering the runner: ATC MR !7 queued 8 jobs that drained strictly in sequence.
+- `concurrent` is per-process, not per-`[[runners]]`-block, so raising concurrency required a second `gitlab-runner` process with its own config (`~/.gitlab-runner/harvieux-light.toml`) and launchd service. Adding a block to the existing config would have raised the heavy runners to 2 as well, which the ATC database-isolation trial's capacity reasoning depends on not happening (refs [[D-388]], [[D-389]]).
+- **`pnpm install --frozen-lockfile` does not fit in 1200 MiB.** `cve_scan` and `contract_tests` were routed to `owned-light` and both were OOM-killed (exit 137) partway through the install — `cve_scan` at ~900 of 1499 packages, `contract_tests` at ~770 — on MR !8 pipeline 2957803024. They are back on `owned-linux`. This is the real selection rule: inheriting the default `before_script` disqualifies a job, not its runtime. `dependency_review` is a verify-stage job in the same position and stays put for the same reason.
+- The two remaining jobs are cheap and bootstrap-free: medians over 12 pipelines are 10s (`audit_marker_gate`) and 13s (`secret_scan`). `secret_scan` additionally needs outbound access to github.com for the pinned gitleaks download, which the light VM has.
+
+**Rejected.**
+- *Routing `cve_scan` and `contract_tests` (24s and 26s medians).* Tried and reverted in this same MR on the exit-137 evidence above. Recording the attempt because the durations make them look like obvious candidates.
+- *Moving `unit_tests` (133s) or `gitlab_migration_validation` (126s).* These dominate the critical path and would give the biggest win, but they need far more than 1200 MiB. Worth recording: neither is blocked by a self-assertion — `test-owned-isolation.mjs` and `test-owned-resource-bounds.mjs` are fixture-based unit tests, not live cgroup probes — so only resources rule them out.
+- *Sizing the light VM up to 3 GiB / 3 CPU so it could take those two.* Offered to the operator with the arithmetic; the operator chose to route the small gates and leave the VM at 2 CPU / 3 GiB. Revisit if the verify stage becomes the bottleneck again — the host has headroom (10 CPU / 16 GiB, `gitlab-ci` VM at 4/6).
+- *A second `[[runners]]` block in `harvieux-ci.toml`.* See Why — it would have changed the heavy runners' concurrency.
+
+**Caveat.** The wall-clock saving is now ~23s off a ~457s serial verify stage (~5%), not the ~16% projected when four jobs were in scope. Those medians come from the GitLab API over the last 12 pipelines and are recorded in ATC #578, not in this repo.
+
+**Related artifacts.** ATC #578 (routing issue, per-job duration table), ATC MR !8, AoP #281 (capacity plan + registration evidence), `.gitlab-ci.yml`, `ci/gitlab/README.txt` (owned-runner contract, light profile added), `ci/gitlab/pipeline-contract.json`; raw evidence `~/.cache/claude-raw-logs/ci-infrastructure/2026-10-16-owned-light-smoke.log` and `~/.cache/claude-raw-logs/atc/2026-10-16-mr8-light-failures.log`; [[D-391]] for the contract-refresh invariant this MR exercises.
+
+---
+
 ## D-391 — 2026-10-14 — GitLab CI migration live: MR !1 merged, instruction files ported, CI invariants documented
 
 **Decision.** ATC MR !1 (GitLab CI/CD migration, branch codex/gitlab-cicd) is squash-merged into dev (035e4383) under the operator's merge-then-trial ruling: 8c29e287 moved `database_isolation`/`e2e_local` to post-merge dev push pipelines (manual, allow_failure:false), so merging first and trialing on dev's push pipeline is the operable sequence. CLAUDE.md, AGENTS.md, and the triage/pr-workflow runbooks are ported to the merged GitLab reality (docs MR !3, squash 3472dccf; closes #566/#567/#569), with the GitHub era kept only as clearly-marked historical material.
