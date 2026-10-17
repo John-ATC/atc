@@ -10,16 +10,16 @@ Working list of open gaps from `reality-delta.md`, `reality-delta-supplement.md`
 
 | Punch-list item | Issue | Note |
 |---|---|---|
-| F4 — streaming-branch persona tools | [#421](https://github.com/jharvieux/ATC/issues/421) | unblocked |
-| #57 §17.4 — legal docs from table + consents | [#422](https://github.com/jharvieux/ATC/issues/422) | + attorney sign-off / open-questions notes |
-| F7 — real persona-tool handlers | [#423](https://github.com/jharvieux/ATC/issues/423) | `search_host_inventory` blocked on BP14 |
-| #58 / F8 §20.2 — booking flow Stages 2/3 | [#424](https://github.com/jharvieux/ATC/issues/424) | needs `booking_passengers` + add-ons tables |
-| #62 — `local-development.md` vs `.env.example` | [#425](https://github.com/jharvieux/ATC/issues/425) | #60/#61 runbooks already exist |
-| P3 #31–36 — cost-deferred AI surfaces | [#426](https://github.com/jharvieux/ATC/issues/426) | intentional opt-in stubs |
-| P4 #37–55 — external-blocked (legal/operator) | [#427](https://github.com/jharvieux/ATC/issues/427) | umbrella |
-| §28.9 — OAuth sign-in provider setup | [#428](https://github.com/jharvieux/ATC/issues/428) | manual op step (instructions inline) |
-| #47 §23.9 — Gmail inbound provisioning | [#429](https://github.com/jharvieux/ATC/issues/429) | runbook exists |
-| #46 / #52 / Vercel / Stripe / Supabase / admin-seed | [#430](https://github.com/jharvieux/ATC/issues/430) | operator provisioning checklist |
+| F4 — streaming-branch persona tools | [#14](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/14) | unblocked |
+| #57 §17.4 — legal docs from table + consents | [#15](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/15) | + attorney sign-off / open-questions notes |
+| F7 — real persona-tool handlers | [#16](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/16) | `search_host_inventory` blocked on BP14 |
+| #58 / F8 §20.2 — booking flow Stages 2/3 | [#17](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/17) | needs `booking_passengers` + add-ons tables |
+| #62 — `local-development.md` vs `.env.example` | [#18](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/18) | #60/#61 runbooks already exist |
+| P3 #31–36 — cost-deferred AI surfaces | [#19](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/19) | intentional opt-in stubs |
+| P4 #37–55 — external-blocked (legal/operator) | [#20](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/20) | umbrella |
+| §28.9 — OAuth sign-in provider setup | [#21](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/21) | manual op step (instructions inline) |
+| #47 §23.9 — Gmail inbound provisioning | [#22](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/22) | runbook exists |
+| #46 / #52 / Vercel / Stripe / Supabase / admin-seed | [#23](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/23) | operator provisioning checklist |
 
 ### Merged / done since this snapshot (status corrections)
 

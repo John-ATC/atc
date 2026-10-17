@@ -42,9 +42,20 @@ A declared `peerDependencies` range is **upstream's claim** of support, not proo
 # Local (prints decisions; no issue side-effects without GH_TOKEN):
 pnpm tsx scripts/check-dependency-ignores.ts
 
-# Trigger the workflow:
-gh workflow run dependency-ignore-watch.yml
 ```
+
+**There is no working trigger.** The GitLab job is a *blocked control*
+(`ci/gitlab/blocked-control.sh dependency-ignore-watch`), because the detector's durable
+issue sink calls the GitHub CLI: `scripts/check-dependency-ignores.ts:102` runs
+`gh issue create`, gated on `GH_TOKEN`/`GITHUB_TOKEN` at `:51`. The `jharvieux` account is
+suspended, so that path answers HTTP 403. The old `gh workflow run
+dependency-ignore-watch.yml` trigger is gone with it.
+
+The local run above still works and still prints its decisions — it simply creates no issue,
+which is the same behaviour it has always had without a token. Restoring the watch means
+porting the issue sink to `glab`; the blocked-control reason already states the bar: "The
+script writes deduplicated GitLab issues and a test proves a cleared watch cannot exit zero
+without a durable signal."
 
 ## Currently watched
 
