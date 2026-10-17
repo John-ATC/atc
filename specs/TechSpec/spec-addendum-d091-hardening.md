@@ -287,7 +287,11 @@ Greptile posts review comments inline on PRs. They are NOT a required CI check, 
 multiple P1 findings in this session would have leaked past merge without explicit
 review. Procedure:
 
-1. Fetch the Greptile review via `gh api repos/jharvieux/ATC/issues/<PR>/comments`.
+1. **(GitHub era — inoperative.)** Fetch the Greptile review via
+   `gh api repos/jharvieux/ATC/issues/<PR>/comments`. Greptile reviewed GitHub PRs and the
+   `jharvieux` account is suspended, so this step answers HTTP 403 and no equivalent bot is
+   wired on GitLab. The judgement steps below still describe how to disposition review
+   findings and apply to any reviewer; only the fetch is dead.
 2. Read the "Greptile Summary" and "Outside Diff" sections.
 3. For each finding, decide:
    - **Fix in this PR** — preferred when small + in scope.

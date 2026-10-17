@@ -14,20 +14,20 @@ Point-in-time output of the [defending-code-reference-harness](https://github.co
 
 | finding | sev | issue | candidate patch |
 |---|---|---|---|
-| F-pay-01 | HIGH | [#1375](https://github.com/jharvieux/ATC/issues/1375) | bug_01 (fix PR in progress) |
-| F-sm-01 | MED | [#1376](https://github.com/jharvieux/ATC/issues/1376) | bug_05 (needs migration) |
-| F-sm-02 | MED | [#1377](https://github.com/jharvieux/ATC/issues/1377) | — (needs migration) |
-| F-sm-03 | MED | [#1378](https://github.com/jharvieux/ATC/issues/1378) | — |
-| F-auth-01 | MED | [#1379](https://github.com/jharvieux/ATC/issues/1379) | — (needs product decision) |
-| F-leak-01 | MED | [#1380](https://github.com/jharvieux/ATC/issues/1380) | bug_02 |
-| F-ssrf-01 | MED | [#1381](https://github.com/jharvieux/ATC/issues/1381) | bug_04 |
-| F-tok-02 | MED | [#1382](https://github.com/jharvieux/ATC/issues/1382) | bug_03 |
-| F-rag-pii-02 | MED | [#1383](https://github.com/jharvieux/ATC/issues/1383) | bug_06 |
-| F-rag-wh-01 | MED | [#1384](https://github.com/jharvieux/ATC/issues/1384) | bug_07 |
-| F-rag-wh-02 | MED | [#1385](https://github.com/jharvieux/ATC/issues/1385) | — |
-| F-tok-01 | MED | [#1386](https://github.com/jharvieux/ATC/issues/1386) | — |
-| F-inp-02 | MED | [#1387](https://github.com/jharvieux/ATC/issues/1387) | — |
-| F-rag-pii-01 | LOW | [#1388](https://github.com/jharvieux/ATC/issues/1388) | — |
+| F-pay-01 | HIGH | [#231](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/231) | bug_01 (fix PR in progress) |
+| F-sm-01 | MED | [#232](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/232) | bug_05 (needs migration) |
+| F-sm-02 | MED | [#233](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/233) | — (needs migration) |
+| F-sm-03 | MED | [#234](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/234) | — |
+| F-auth-01 | MED | [#235](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/235) | — (needs product decision) |
+| F-leak-01 | MED | [#236](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/236) | bug_02 |
+| F-ssrf-01 | MED | [#237](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/237) | bug_04 |
+| F-tok-02 | MED | [#238](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/238) | bug_03 |
+| F-rag-pii-02 | MED | [#239](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/239) | bug_06 |
+| F-rag-wh-01 | MED | [#240](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/240) | bug_07 |
+| F-rag-wh-02 | MED | [#241](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/241) | — |
+| F-tok-01 | MED | [#242](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/242) | — |
+| F-inp-02 | MED | [#243](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/243) | — |
+| F-rag-pii-01 | LOW | [#244](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/244) | — |
 
 The 16 defense-in-depth LOW items and 5 operational/unconfirmed items are listed in `TRIAGE.md` with recommendations (not individually ticketed).
 
