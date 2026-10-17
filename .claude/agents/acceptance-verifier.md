@@ -2,6 +2,7 @@
 name: acceptance-verifier
 description: Read-only acceptance verifier for /issue-sweep finalization. Given a sweep MR and the issues it intends to close, independently verifies every acceptance criterion against the actual diff and returns per-issue met/partial/unmet verdicts with file:line evidence. Dispatched by the sweep supervisor, one per MR, at the batch's model — never the executor that did the work, never a fix agent from the same MR.
 tools: Read, Grep, Glob, Bash
+model: opus
 ---
 
 # Acceptance verifier
