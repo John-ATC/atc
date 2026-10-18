@@ -39,6 +39,31 @@ Newest entries on top.
 
 ---
 
+## D-396 — 2026-10-18 — An unmerged MEMORY entry may be corrected by restore-and-re-prepend; six other CLAUDE.md corrections
+
+**Decision.** `MEMORY.md` stays append-only for anything on `origin/dev`, with one exception now written down: **an entry you added that has not yet merged may be corrected**, and only by restoring `MEMORY.md`/`MEMORY-INDEX.md` from `dev` and re-prepending the fixed entry, so the final write is still a pure prepend. `.claude/hooks/block-spec-memory-edits.mjs` otherwise rejects in-place edits — its one carve-out is renumbering a `## D-NNN` header whose number is absent from `origin/dev`. Hitting the block means re-prepend, not work around it. Six further `CLAUDE.md` corrections ship with it.
+
+**Why.**
+- The append-only rule, read literally, forced a knowingly-wrong entry toward `dev`. [[D-392]] was written, then OOM evidence changed the decision mid-MR; the choice was to merge a decision known to be false or to ask the operator each time. They approved that correction as a one-off and this generalises it. What the rule protects is the record on `origin/dev` — a draft on a feature branch is not history yet.
+- The other six each trace to a failure in this session:
+  - **Stop hooks.** The section claimed "a code-health review … background telemetry". They are `typecheck-changed-workspaces.mjs`, `run-affected-tests.mjs` and `migration-runbook-reminder.mjs`, and **all three exit 2** when they fire. The old wording told every session to ignore a real typecheck failure in code it had just changed. This is the defect that motivated [[D-395]]: no agent had ever reviewed a `CLAUDE.md` change, because [[D-133]] exempted it.
+  - **Sibling sessions.** Four sessions worked this repo at once, each in its own thread, none able to see the others. One asserted to the operator that an approval was missing which had been given in another thread. Rule: separate worktrees, and read the other transcript before escalating.
+  - **`pnpm verify && git push`.** Chaining is what makes the push conditional; issued separately — especially batched into one tool call — the push runs regardless of the result. That happened here.
+  - **Batch audit fixes.** Three audit rounds were spent on one MR by fixing findings as they arrived; each diff-changing commit stales both markers.
+  - **Observable acceptance criteria.** #579 carried a criterion requiring an operator-gated manual job, so nobody could verify it at closing time.
+  - **GitHub-era wording.** Four lines still said "PR" where this repo has MRs.
+
+**Rejected.**
+- *"May be rewritten freely."* The first wording. `pre-pr-reviewer` blocked it: it contradicted the neighbouring sentence, and the hook permits only pure prepends — so it invited a session to hit the block and route around it. Naming the one permitted mechanism closes that.
+- *Leaving the Stop hook text alone.* It reads as harmless until you notice it tells sessions to ignore `exit 2`.
+- *Treating the sibling-session rule as narrative.* Rewritten to lead with the enforceable half (separate worktrees) and to give a fallback when the transcript cannot be read.
+
+**Caveat.** Every claim here about hook behaviour was first written stronger than the hooks support, and review caught it across three rounds — on what the hooks do, on whether in-place edits are ever allowed, and on a miscount in this entry. An instruction file is unusually easy to write confidently and wrongly, including by someone writing about that hazard, which is the argument for [[D-395]] applying review to these files.
+
+**Related artifacts.** ATC MR !17; `CLAUDE.md`, `.claude/hooks/block-spec-memory-edits.mjs`, `.claude/hooks/run-affected-tests.mjs`, `.claude/hooks/migration-runbook-reminder.mjs`; [[D-395]] [[D-392]] [[D-133]].
+
+---
+
 ## D-395 — 2026-10-18 — Doc-only MRs keep `pre-pr-reviewer` and lose only `d091-reviewer`; "documentation" is now decided by what a file is
 
 **Decision.** Narrows [[D-133]]. A doc-only MR is no longer exempt from both audit agents — it still requires the `prepr-audit:v1` marker and is exempt only from `d091-audit:v1`. Separately, the predicate deciding "doc-only" is rewritten: `apps/main/content/help/**`, `.claude/**`, `.agents/**` and `.codex/**` are code, and files under `docs/`/`specs/` count as documents only if they carry a document extension, so unknown and extensionless files there are code. Root `CLAUDE.md` and `AGENTS.md` stay documents.
