@@ -1,6 +1,13 @@
 # frozen_string_literal: true
 module ATCContract
   CORE = %w[guards_build typecheck lint unit_tests secret_scan cve_scan contract_tests gitlab_migration_validation semgrep_source_analysis].freeze
+  # On a merge request the heavy core is gated on a code path changing (.code_change_rules).
+  # secret_scan is not: a document can leak a secret, so it runs on every MR.
+  CORE_CODE_GATED = (CORE - %w[secret_scan]).freeze
+  # Which change dimension each `changes:` rule keys off. Anything else with a `changes:`
+  # rule is part of the code allowlist.
+  CHANGE_KEY = { "deploy_rag_beta" => :rag_changes, "dependency_review" => :dependency_changes,
+                 "memory_guard" => :memory_changes }.freeze
   WEB = { "create-release" => "create_release_branch", "inngest-sync" => "inngest_sync", "contracts" => "contract_canary", "prod-drift" => "prod_drift", "supabase-advisor" => "supabase_advisor", "dependency-updates" => "dependency_updates", "dependency-controls-gap" => "dependency_controls_gap", "dependency-ignore-adapter" => "dependency_ignore_signal_blocked" }.freeze
   SCHEDULE = { "nightly" => "nightly_full_test", "contracts" => "contract_canary", "dependencies" => "dependency_updates", "prod-drift" => "prod_drift", "supabase-advisor" => "supabase_advisor" }.freeze
   RESERVED = %w[workflow stages default variables].freeze
@@ -42,7 +49,7 @@ module ATCContract
     rules.each do |rule|
       next if rule["if"] && !condition(rule["if"], context)
       if rule["changes"]
-        next unless context[name == "deploy_rag_beta" ? :rag_changes : :dependency_changes]
+        next unless context[CHANGE_KEY.fetch(name, :code_changes)]
       end
       return rule["when"] || "on_success"
     end
@@ -57,14 +64,25 @@ module ATCContract
     sources = %w[merge_request_event push web schedule api trigger pipeline parent_pipeline chat external external_pull_request_event ondemand_dast_scan ondemand_dast_validation security_orchestration_policy OTHER]
     branches = ["dev", "main", "feature/work", "release/1.2.3", "release/987.654.321", "release/no", "release/1.2.3-extra", ""]
     count = 0
-    sources.product(branches, WEB.keys + ["", "OTHER"], SCHEDULE.keys + ["", "OTHER"], ["true", "false", ""], ["true", "false", ""], [false, true], [false, true]).each do |source, branch, web, schedule, staging, protected_ref, rag, dependencies|
-      c = { source: source, branch: branch, default: "dev", web: web, schedule: schedule, staging: staging, protected_ref: protected_ref, rag_changes: rag, dependency_changes: dependencies }
+    sources.product(branches, WEB.keys + ["", "OTHER"], SCHEDULE.keys + ["", "OTHER"], ["true", "false", ""], ["true", "false", ""], [false, true], [false, true], [false, true], [false, true]).each do |source, branch, web, schedule, staging, protected_ref, rag, dependencies, code_ch, memory_ch|
+      c = { source: source, branch: branch, default: "dev", web: web, schedule: schedule, staging: staging, protected_ref: protected_ref, rag_changes: rag, dependency_changes: dependencies, code_changes: code_ch, memory_changes: memory_ch }
       release = branch.match?(%r{\Arelease/[0-9]+\.[0-9]+\.[0-9]+\z})
       code = source == "merge_request_event" || (source == "push" && (branch == "dev" || release))
       expected = {}
       if code
-        CORE.each { |name| expected[name] = "on_success" }
-        expected["audit_marker_gate"] = "on_success" if source == "merge_request_event"
+        if source == "merge_request_event"
+          # Always on an MR: a document can leak a secret, the audit gate decides its own
+          # exemption, and the classification guard polices the very rules below it.
+          expected["secret_scan"] = "on_success"
+          expected["audit_marker_gate"] = "on_success"
+          expected["classification_guard"] = "on_success"
+          CORE_CODE_GATED.each { |name| expected[name] = "on_success" } if code_ch
+          expected["memory_guard"] = "on_success" if memory_ch
+        else
+          # Push pipelines on dev and release/* stay unfiltered: `changes:` compares against
+          # the previous commit there, and those pipelines gate deploys.
+          CORE.each { |name| expected[name] = "on_success" }
+        end
         expected["dependency_review"] = "on_success" if source == "merge_request_event" && dependencies
         if source == "push" && protected_ref == "true" && (branch == "dev" || release)
           %w[database_isolation e2e_local].each { |name| expected[name] = "manual" }
