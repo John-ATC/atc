@@ -41,7 +41,7 @@ glab api "projects/:id/pipelines/<pipeline-id>/jobs?per_page=50"   # find audit_
 glab api -X POST "projects/:id/jobs/<job-id>/retry"
 ```
 
-(When the markers were posted while the gate was still queued — the common case, since the agents run concurrently with the pipeline — no retry is needed.) Preserve required jobs and protected-environment approvals; no skipped or allowed-failure gate is acceptance. Core gates and database/E2E jobs retain their documented triggers; web and schedule selectors run only their selected consumer and cannot acquire an unrelated blocking beta deployment.
+(When the markers were posted while the gate was still queued — the common case, since the agents run concurrently with the pipeline — no retry is needed.) Preserve required jobs and protected-environment approvals; no skipped or allowed-failure gate is acceptance. Core gates and database/E2E jobs retain their documented triggers on push pipelines; on a MERGE REQUEST they run only when the diff touches a code path (`.code_change_rules`, D-397), with `secret_scan`, `audit_marker_gate` and `classification_guard` always running and `memory_guard` gated on the MEMORY files; web and schedule selectors run only their selected consumer and cannot acquire an unrelated blocking beta deployment.
 
 ## The reviewed-contract trap (most common MR-pipeline failure)
 
@@ -51,6 +51,19 @@ glab api -X POST "projects/:id/jobs/<job-id>/retry"
 2. Confirm the contract diff is exactly your files' hash rows — nothing else.
 3. `ruby ci/gitlab/verify.rb` must print OK.
 4. Commit the contract change together with (or immediately after) the edit, on the same branch.
+5. **If `.gitlab-ci.yml` itself changed, lint it server-side before pushing:**
+
+   ```bash
+   python3 -c "import json;print(json.dumps({'content':open('.gitlab-ci.yml').read()}))" > /tmp/lint.json
+   glab api --method POST "/projects/harvieux-enterprises-group%2Fatc/ci/lint" -H "Content-Type: application/json" --input /tmp/lint.json
+   ```
+
+   `verify.rb` models the rules but cannot see GitLab's own limits. `changes: paths:` caps at **50 patterns**; exceeding it makes the entire pipeline invalid — it is created `failed` with zero jobs, so nothing runs and nothing explains why. D-397 hit this with 52 patterns.
+
+   Use the plain form above. Adding `dry_run` with `ref: <your feature branch>` reports
+   `valid: false` / "The pipeline did not run" even on a correct file — `workflow:` only builds
+   MR pipelines and pushes to `dev`/`release/*`, so the dry run has nothing to create. If you
+   want the dry run, point it at `dev`.
 
 Related fixture trap: `ci/gitlab/test-comparison-base.mjs` replays the default `before_script` in a throwaway repo and stubs a whitelist of scripts — a new `before_script` entry must be added to that whitelist (stub or copy) or `unit_tests` and `gitlab_migration_validation` fail with "No such file or directory".
 

@@ -27,9 +27,11 @@ Harvey, ci-infrastructure); `owned-atc-isolation` is a **project** runner, locke
 All four are `run_untagged: false`.
 
 Routing in `.gitlab-ci.yml`: the `default:` tag list is `atc, owned, linux`, which matches
-`owned-linux` ([.gitlab-ci.yml:22](../../.gitlab-ci.yml#L22)). Jobs override it —
-`guards_build` → `owned-build-4g` (`:67`), `secret_scan` and `audit_marker_gate` → `owned-light`
-(`:164`, `:211`), `database_isolation` and `e2e_local` → `owned-atc-isolation` (`:262`, `:325`).
+`owned-linux` (the `default:` block in [.gitlab-ci.yml](../../.gitlab-ci.yml)). Jobs override it —
+`guards_build` → `owned-build-4g`; `secret_scan`, `audit_marker_gate` and `classification_guard`
+→ `owned-light`; `database_isolation` and `e2e_local` → `owned-atc-isolation`. `memory_guard`
+takes the default, so it lands on `owned-linux`. Job names rather than line numbers on purpose:
+the anchors that used to be here all broke the first time the file grew (D-397).
 
 Each process has its own `--working-directory` (`builds`, `linux-builds`, `isolation-builds`,
 `light-builds` under `~/.gitlab-runner/`) and its own `StandardOutPath` / `StandardErrorPath`
@@ -179,14 +181,14 @@ Runner topology changes let jobs on different runners overlap that previously co
 `resource_group`, which is independent of how many runner processes exist or what `concurrent` is set
 to:
 
-| job | line | resource group |
-|---|---|---|
-| `database_isolation` | [.gitlab-ci.yml:272](../../.gitlab-ci.yml#L272) | `atc-shared-test-db` |
-| `test_database_drift` | [:308](../../.gitlab-ci.yml#L308) | `atc-shared-test-db` |
-| `e2e_local` | [:327](../../.gitlab-ci.yml#L327) | `atc-local-e2e-service` |
-| `nightly_full_test` | [:397](../../.gitlab-ci.yml#L397) | `atc-shared-test-db` |
-| `deploy_staging` | [:490](../../.gitlab-ci.yml#L490) | `atc-shared-test-db` |
-| `deploy_production` | [:525](../../.gitlab-ci.yml#L525) | `atc-production-release` |
+| job | resource group |
+|---|---|
+| `database_isolation` | `atc-shared-test-db` |
+| `test_database_drift` | `atc-shared-test-db` |
+| `e2e_local` | `atc-local-e2e-service` |
+| `nightly_full_test` | `atc-shared-test-db` |
+| `deploy_staging` | `atc-shared-test-db` |
+| `deploy_production` | `atc-production-release` |
 
 No `owned-linux` gate declares a resource group — this repo's convention for "does not touch the
 shared test DB". When you split or merge runner processes, leave `resource_group` alone; when you add

@@ -315,8 +315,61 @@
         }
       ]
     },
+    ".code_change_rules": {
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+          "changes": {
+            "paths": [
+              "apps/**/*",
+              "packages/**/*",
+              "scripts/**/*",
+              "tests/**/*",
+              "test-data/**/*",
+              "vendor/**/*",
+              "db/**/*",
+              "ci/**/*",
+              "supabase/**/*",
+              ".github/**/*",
+              ".claude/**/*",
+              ".codex/**/*",
+              ".agents/**/*",
+              ".*",
+              "*.json",
+              "*.yaml",
+              "*.ts",
+              "LICENSE",
+              "docs/**/*.mjs",
+              "docs/**/*.cjs",
+              "docs/**/*.js",
+              "docs/**/*.ts",
+              "docs/**/*.sh",
+              "docs/**/*.rb",
+              "docs/**/*.py",
+              "docs/**/*.json",
+              "docs/**/*.yml",
+              "docs/**/*.yaml",
+              "docs/**/.gitkeep",
+              "docs/**/.gitignore",
+              "specs/**/*.docx",
+              "specs/**/*.md ",
+              "specs/**/*.json"
+            ]
+          }
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/"
+        },
+        {
+          "when": "never"
+        }
+      ]
+    },
     "guards_build": {
-      "extends": ".code_rules",
+      "extends": ".code_change_rules",
       "stage": "verify",
       "tags": [
         "atc",
@@ -388,7 +441,7 @@
       ]
     },
     "typecheck": {
-      "extends": ".code_rules",
+      "extends": ".code_change_rules",
       "stage": "verify",
       "script": [
         "node ci/gitlab/test-workspace-resources.mjs",
@@ -396,14 +449,14 @@
       ]
     },
     "lint": {
-      "extends": ".code_rules",
+      "extends": ".code_change_rules",
       "stage": "verify",
       "script": [
         "pnpm -r lint"
       ]
     },
     "unit_tests": {
-      "extends": ".code_rules",
+      "extends": ".code_change_rules",
       "stage": "verify",
       "script": [
         "node ci/gitlab/test-bootstrap-install-profile.mjs",
@@ -441,7 +494,7 @@
       ]
     },
     "cve_scan": {
-      "extends": ".code_rules",
+      "extends": ".code_change_rules",
       "stage": "verify",
       "script": [
         "pnpm audit --audit-level=critical",
@@ -477,10 +530,52 @@
       ]
     },
     "contract_tests": {
-      "extends": ".code_rules",
+      "extends": ".code_change_rules",
       "stage": "verify",
       "script": [
         "pnpm test:contracts"
+      ]
+    },
+    "classification_guard": {
+      "stage": "verify",
+      "tags": [
+        "owned-light"
+      ],
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "before_script": [
+        "ci/gitlab/assert-git-metadata.sh",
+        "ci/gitlab/verify-revision.sh \"$CI_COMMIT_SHA\""
+      ],
+      "script": [
+        "node ci/gitlab/test-docs-only-classification.mjs"
+      ]
+    },
+    "memory_guard": {
+      "stage": "verify",
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+          "changes": {
+            "paths": [
+              "MEMORY.md",
+              "MEMORY-INDEX.md",
+              "MEMORY-INDEX-ARCHIVE.md"
+            ]
+          }
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "script": [
+        "pnpm check:memory-decision-collision"
       ]
     },
     "audit_marker_gate": {
@@ -505,7 +600,7 @@
       ]
     },
     "gitlab_migration_validation": {
-      "extends": ".code_rules",
+      "extends": ".code_change_rules",
       "stage": "verify",
       "before_script": [
         "ci/gitlab/assert-git-metadata.sh",
@@ -528,7 +623,7 @@
       ]
     },
     "semgrep_source_analysis": {
-      "extends": ".code_rules",
+      "extends": ".code_change_rules",
       "stage": "verify",
       "script": [
         "ci/gitlab/require-vars.sh ATC_SEMGREP_VERSION",
@@ -1159,7 +1254,7 @@
       "path": "ci/gitlab/inngest-sync.sh"
     },
     {
-      "sha256": "3b3a655589e0bbe6803b9e099b86af6fa426a8dca3485969794fe5a1fd6527da",
+      "sha256": "9bf22f035cb29dbdd57fda7de745da8afc154e13429dbeabafd1e8555a9cf83d",
       "path": "ci/gitlab/install-tools.sh"
     },
     {
@@ -1257,6 +1352,10 @@
     {
       "sha256": "45fbc46df4a2bc1d3e3ffec50fb23def2435f477908857c0f5b131df43dc4f36",
       "path": "ci/gitlab/test-docker-api-ready.sh"
+    },
+    {
+      "sha256": "ae3c91484232297bb68b8a4ef01452245922159ad4424893d22c9fe888b3550d",
+      "path": "ci/gitlab/test-docs-only-classification.mjs"
     },
     {
       "sha256": "ef46863fe3a0ea88f21cc55940519fd90bd227f0eb2b88e6b554894b7773ae27",

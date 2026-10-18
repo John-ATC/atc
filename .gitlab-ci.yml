@@ -59,8 +59,84 @@ variables:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
     - when: never
 
+# Same as .code_rules, except that on a MERGE REQUEST the job runs only when the diff
+# touches a code path. A doc-only MR skips these jobs entirely rather than exiting early:
+# a job that does not run also does not queue, and owned-linux is one serial runner shared
+# by every project in the group.
+#
+# GitLab's `changes:` means "any changed file matches", so this must be a positive allowlist
+# of CODE paths. A code path missing from it would silently lose its tests, which is the
+# failure direction ci/gitlab/test-docs-only-classification.mjs exists to make loud.
+#
+# Push pipelines on dev and release/* keep the unfiltered rules: `changes:` compares against
+# the previous commit there, which is not reliable, and those pipelines gate deploys.
+#
+# Residual, deliberate: the D-395 predicate treats any *.md as a document regardless of
+# directory, so Markdown loaded at runtime from a NEW top-level directory would skip these
+# jobs. Existing runtime-loaded Markdown (apps/main/content/help/**) is covered because
+# apps/**/* matches first. Adding such a location means adding it to CODE_TREES in BOTH
+# ci/gitlab/verify-audit-markers.sh and ci/gitlab/test-docs-only-classification.mjs.
+.code_change_rules:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        paths:
+          # GitLab matches these with FNM_PATHNAME|FNM_DOTMATCH|FNM_EXTGLOB
+          # (lib/gitlab/ci/build/rules/rule/clause/changes.rb). DOTMATCH is load-bearing:
+          # it is why "apps/**/*" covers apps/main/.env.example and the other six tracked
+          # dotfiles under these trees. Drop it and they stop being tested, silently.
+          - "apps/**/*"
+          - "packages/**/*"
+          - "scripts/**/*"
+          - "tests/**/*"
+          - "test-data/**/*"
+          - "vendor/**/*"
+          - "db/**/*"
+          - "ci/**/*"
+          - "supabase/**/*"
+          - ".github/**/*"
+          - ".claude/**/*"
+          - ".codex/**/*"
+          - ".agents/**/*"
+          # Root-level globs: under FNM_PATHNAME `*` does not cross "/", so these match
+          # root files only. The four below replace 23 enumerated entries (52 patterns -> 33),
+          # which mattered because GitLab caps `changes: paths:` at 50 — exceeding it makes
+          # the whole pipeline invalid, and only the server-side CI lint reports that.
+          # The seven root *.md documents (CLAUDE.md, AGENTS.md, README.md, SESSION.md and
+          # the three MEMORY files) match none of these globs, so they still skip the
+          # heavy jobs — `.*` only catches dotfiles and `*.json|yaml|ts` only those suffixes.
+          - ".*"
+          - "*.json"
+          - "*.yaml"
+          - "*.ts"
+          # Predates the four above; not part of that replacement.
+          - "LICENSE"
+          - "docs/**/*.mjs"
+          - "docs/**/*.cjs"
+          - "docs/**/*.js"
+          - "docs/**/*.ts"
+          - "docs/**/*.sh"
+          - "docs/**/*.rb"
+          - "docs/**/*.py"
+          - "docs/**/*.json"
+          - "docs/**/*.yml"
+          - "docs/**/*.yaml"
+          - "docs/**/.gitkeep"
+          - "docs/**/.gitignore"
+          - "specs/**/*.docx"
+          # NOT A TYPO — do not strip the trailing space. One tracked spec filename ends in
+          # a space ("… (v1).md "), which defeats the .md test in the D-395 predicate, so it
+          # classifies as code and needs a glob here to keep the two classifiers in agreement.
+          # Removing this line makes a change to that file skip the heavy jobs silently.
+          # The real fix is renaming the file, which needs operator approval: #594.
+          - "specs/**/*.md "
+          - "specs/**/*.json"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
+    - when: never
+
 guards_build:
-  extends: .code_rules
+  extends: .code_change_rules
   stage: verify
   tags:
     - atc
@@ -129,20 +205,20 @@ guards_build:
     - pnpm scan:bundle-secrets
 
 typecheck:
-  extends: .code_rules
+  extends: .code_change_rules
   stage: verify
   script:
     - node ci/gitlab/test-workspace-resources.mjs
     - ci/gitlab/run-workspace.sh typecheck
 
 lint:
-  extends: .code_rules
+  extends: .code_change_rules
   stage: verify
   script:
     - pnpm -r lint
 
 unit_tests:
-  extends: .code_rules
+  extends: .code_change_rules
   stage: verify
   script:
     - node ci/gitlab/test-bootstrap-install-profile.mjs
@@ -174,7 +250,7 @@ secret_scan:
     - ci/gitlab/scan-secrets.sh
 
 cve_scan:
-  extends: .code_rules
+  extends: .code_change_rules
   stage: verify
   script:
     - pnpm audit --audit-level=critical
@@ -200,10 +276,48 @@ dependency_review:
     - pnpm audit --audit-level=high
 
 contract_tests:
-  extends: .code_rules
+  extends: .code_change_rules
   stage: verify
   script:
     - pnpm test:contracts
+
+# guards_build holds every check:* guard, and it no longer runs on a doc-only MR — but
+# check:memory-decision-collision guards MEMORY.md, which IS a document. Without this job a
+# MEMORY edit would lose the one guard that exists for it. Narrowly gated on its own inputs:
+# nothing else in the repo can make it fail. (No equivalent is needed for
+# check:help-screenshots: apps/main/content/help/** is code, so it already triggers the
+# heavy jobs and guards_build runs that check as before.)
+# This guard polices .code_change_rules, so it must NOT be gated by them: a brand-new code
+# directory matches no glob, which would skip the heavy jobs AND this check, and the pipeline
+# would go green on untested code. It runs on every merge request instead.
+#
+# It needs node and git only — no pnpm install — so it overrides before_script and runs on
+# owned-light, where a 1200m container cannot complete an install (D-392).
+classification_guard:
+  stage: verify
+  tags:
+    - owned-light
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - when: never
+  before_script:
+    - ci/gitlab/assert-git-metadata.sh
+    - ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
+  script:
+    - node ci/gitlab/test-docs-only-classification.mjs
+
+memory_guard:
+  stage: verify
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        paths:
+          - "MEMORY.md"
+          - "MEMORY-INDEX.md"
+          - "MEMORY-INDEX-ARCHIVE.md"
+    - when: never
+  script:
+    - pnpm check:memory-decision-collision
 
 audit_marker_gate:
   stage: verify
@@ -219,7 +333,7 @@ audit_marker_gate:
     - ci/gitlab/verify-audit-markers.sh
 
 gitlab_migration_validation:
-  extends: .code_rules
+  extends: .code_change_rules
   stage: verify
   before_script:
     - ci/gitlab/assert-git-metadata.sh
@@ -240,7 +354,7 @@ gitlab_migration_validation:
     - node ci/gitlab/test-owned-resource-bounds.mjs
 
 semgrep_source_analysis:
-  extends: .code_rules
+  extends: .code_change_rules
   stage: verify
   script:
     - ci/gitlab/require-vars.sh ATC_SEMGREP_VERSION
