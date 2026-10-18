@@ -93,7 +93,13 @@ try {
   const fixtureGuard = path.join(repo, "ci/gitlab/assert-git-metadata.sh"), guarded = readFileSync(fixtureGuard);
   writeFileSync(fixtureGuard, "#!/usr/bin/env bash\nset -euo pipefail\n");
   result = run("bash", gate, redirected);
-  assert.equal(result.status, 0, "disabled guard must reproduce the original silent audit bypass");
+  // Disabling the guard still reproduces the bypass this test exists for: the gate sees the
+  // concealed (empty) diff instead of the real source change. Since D-395 that no longer
+  // exits 0 silently — an empty path list fails closed and demands BOTH markers — so the
+  // bypass now costs the attacker the audits rather than skipping them.
+  assert.equal(result.status, 1, "disabled guard must still reproduce the audit bypass");
+  assert.match(result.stderr, /missing exact-diff\/head GitLab MR audits: d091-audit:v1, prepr-audit:v1$/m,
+    "a concealed empty diff must fail closed on BOTH markers, never downgrade to a doc-only audit");
   writeFileSync(fixtureGuard, guarded);
   const nativeRef = `refs/replace/${head}`;
   good("git", ["update-ref", nativeRef, replacement]);
@@ -101,7 +107,10 @@ try {
   assert.equal(result.status, 1); assert.match(result.stderr, /native Git replacement metadata is forbidden/);
   writeFileSync(fixtureGuard, "#!/usr/bin/env bash\nset -euo pipefail\n");
   result = run("bash", gate, env);
-  assert.equal(result.status, 0, "disabled guard must reproduce native replacement audit bypass without overrides");
+  // Same as the redirected case above: the concealed empty diff fails closed on both markers.
+  assert.equal(result.status, 1, "disabled guard must still reproduce the native replacement audit bypass");
+  assert.match(result.stderr, /missing exact-diff\/head GitLab MR audits: d091-audit:v1, prepr-audit:v1$/m,
+    "native replacement must fail closed on BOTH markers");
   writeFileSync(fixtureGuard, guarded);
   good("git", ["update-ref", "-d", nativeRef]);
   const grafts = path.join(repo, ".git/info/grafts");

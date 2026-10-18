@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const [file, hash, head] = process.argv.slice(2);
+const [file, hash, head, required] = process.argv.slice(2);
 if (!/^[a-f0-9]{64}$/.test(hash ?? "") || !/^[a-f0-9]{40}$/.test(head ?? "")) {
   throw new Error("Audit verification requires the exact diff and head.");
 }
@@ -9,7 +9,8 @@ const notes = readFileSync(file, "utf8").trim().split("\n").filter(Boolean).flat
   if (!Array.isArray(page)) throw new Error("Invalid GitLab notes page");
   return page;
 });
-const missing = ["d091-audit:v1", "prepr-audit:v1"].filter(prefix =>
+// Which markers are required is decided by the caller: a doc-only MR needs prepr only.
+const missing = (required ? required.split(",") : ["d091-audit:v1", "prepr-audit:v1"]).filter(prefix =>
   !notes.some(note => typeof note.body === "string" && note.body.split(/\r?\n/).includes(
     `<!-- ${prefix} diff:${hash} head:${head} -->`,
   )),

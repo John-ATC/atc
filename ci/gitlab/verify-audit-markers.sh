@@ -22,12 +22,40 @@ printf '%s' "$mr_json" | node -e '
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git diff --no-renames --name-only -z "$CI_MERGE_REQUEST_DIFF_BASE_SHA...$CI_COMMIT_SHA" >"$tmp/paths"
+# Which audits an MR needs depends on what it changes, so "documentation" must mean what a
+# file IS, not what it is named. Non-documents that hide behind doc-ish paths:
+#   - apps/main/content/help/** is Markdown that ships to users (loaded at runtime).
+#   - .claude/**, .agents/**, .codex/** are the agents' own instructions, including the
+#     prompts of the reviewers this gate enforces.
+#   - docs/ and specs/ also hold executables and assets; a prefix says nothing about content.
+# Hence an ALLOWLIST of document extensions under those prefixes: an unknown or
+# extensionless file is treated as code, because that failure direction is silent.
+# Root CLAUDE.md and AGENTS.md stay documents deliberately — every change to them already
+# requires the operator's explicit approval, which is a stronger gate than an audit.
+# Deliberate residuals: the bare *.md clause is not directory-limited, so Markdown loaded at
+# runtime from a NEW location must be added to CODE_TREES or it will read as a document.
+# DOC_EXT admits html/css/svg under docs/ and specs/ — renderable, but nothing in CI runs
+# them. Both residuals fail toward 'document', so they lose d091 only, never pre-pr review.
+# Case-insensitivity is a convenience, not a safety property: without /i an uppercase
+# document extension reads as code and gets MORE review, so it is deliberately untested.
 non_doc=$(node -e '
   const fs=require("node:fs");
   const paths=fs.readFileSync(process.argv[1],"utf8").split("\0").filter(Boolean);
-  console.log(paths.some(p=>!p.endsWith(".md")&&!p.startsWith("docs/")&&!p.startsWith("specs/")) ? "yes" : "no");
+  const CODE_TREES=["apps/main/content/help/",".claude/",".agents/",".codex/"];
+  const DOC_EXT=/\.(md|mdx|txt|rst|adoc|html?|css|pdf|png|jpe?g|gif|svg|webp|ico|diff|patch|csv)$/i;
+  const isDoc=p=>
+    !CODE_TREES.some(t=>p.startsWith(t)) &&
+    (/\.md$/i.test(p) || ((p.startsWith("docs/")||p.startsWith("specs/")) && DOC_EXT.test(p)));
+  // An EMPTY path list means the classifier saw nothing, not that it saw documents — which is
+  // precisely the concealed-diff case test-git-metadata.mjs models. Fail closed: demand both.
+  console.log(paths.length === 0 || paths.some(p=>!isDoc(p)) ? "yes" : "no");
 ' "$tmp/paths")
-if [[ "$non_doc" == "no" ]]; then exit 0; fi
+
+# Operator ruling 2026-10-18, narrowing D-133: a doc-only MR still needs pre-pr-reviewer.
+# It checks convention drift, honesty-about-uncertainty and MEMORY-decision consistency,
+# all of which bite on documentation — and this repo's docs steer every future session.
+# d091-reviewer stays exempt: it reviews application anti-patterns, which a document has none of.
+if [[ "$non_doc" == "no" ]]; then required="prepr-audit:v1"; else required="d091-audit:v1,prepr-audit:v1"; fi
 
 diff_hash=$(ci/gitlab/audit-diff-hash.sh)
 : >"$tmp/notes.ndjson"
@@ -43,4 +71,4 @@ while :; do
   if (( count < 100 )); then break; fi
   page=$((page + 1))
 done
-node ci/gitlab/check-audit-notes.mjs "$tmp/notes.ndjson" "$diff_hash" "$CI_COMMIT_SHA"
+node ci/gitlab/check-audit-notes.mjs "$tmp/notes.ndjson" "$diff_hash" "$CI_COMMIT_SHA" "$required"

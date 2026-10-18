@@ -343,7 +343,7 @@ Every MR needs **hash-bound audit marker notes** posted by the audit agents (`d0
 
 **Model selection for audit runs (D-317):** default to the `sonnet` tier; risk triggers and large diffs escalate to the `opus` tier — full criteria in `pr-workflow.md` and Codex profile mapping above.
 
-**Exemptions** (no audit agents): Renovate dependency MRs, and doc-only MRs (every changed file matches `*.md`/`docs/**`/`specs/**` — a single non-doc file disqualifies it; the gate short-circuits to success).
+**Exemptions.** Renovate dependency MRs need no audits. **Doc-only MRs still need `pre-pr-reviewer`** and are exempt only from `d091-reviewer`, so run one agent, not two. An MR is doc-only when every changed file ends in `.md`, or sits under `docs/`/`specs/` with a document extension, and none is under `apps/main/content/help/**` (ships to users), `.claude/**`, `.agents/**` or `.codex/**` (agent instructions). Unknown and extensionless files under `docs/` count as code. A single non-doc file disqualifies the MR and both agents are required. See D-395.
 
 **You may NOT:**
 

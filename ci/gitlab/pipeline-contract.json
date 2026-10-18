@@ -190,7 +190,7 @@
         "gitlab_jobs": [
           "audit_marker_gate"
         ],
-        "evidence": "The MR gate uses the same-project ephemeral CI_JOB_TOKEN to query MR metadata/notes, computes an exact local diff hash, preserves the docs-only exemption, and requires both exact-head/diff audit markers for application or workflow changes, including bot-authored MRs."
+        "evidence": "The MR gate uses the same-project ephemeral CI_JOB_TOKEN to query MR metadata/notes, computes an exact local diff hash, preserves a narrowed docs-only exemption (pre-pr-reviewer always required; d091-reviewer exempt — D-395), and requires both exact-head/diff audit markers for application or workflow changes, including bot-authored MRs."
       },
       {
         "source": ".github/workflows/prod-drift-check.yml",
@@ -1099,7 +1099,7 @@
       "path": "ci/gitlab/bootstrap.sh"
     },
     {
-      "sha256": "6c7e5390ed3c4caefdf40cec338bd586afa1f41d099bb8077f3480df7e6a6b3e",
+      "sha256": "731d15b5c174048f1f62227e0e8e6102468d6a6e0c9f339803ddecdf8c2f0c5a",
       "path": "ci/gitlab/check-audit-notes.mjs"
     },
     {
@@ -1243,7 +1243,7 @@
       "path": "ci/gitlab/semgrep.yml"
     },
     {
-      "sha256": "eb1acc546d37e2f78f24b4eb496c135fe408fd45d8da5341e93203f160163d00",
+      "sha256": "47b07e59f60cd25435bc977761605648a3fe9cdd1781749fcb9d4959aa633801",
       "path": "ci/gitlab/test-audit-roundtrip.mjs"
     },
     {
@@ -1267,7 +1267,7 @@
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
-      "sha256": "5ce9209ffb3509778778f62c13d961dbc10b868896277ad52df508b84856eb57",
+      "sha256": "a30ad5898c60adc65bdaf78f05d0e8ede4ac6282ec58d97c648f36bb0a772cfb",
       "path": "ci/gitlab/test-git-metadata.mjs"
     },
     {
@@ -1319,7 +1319,7 @@
       "path": "ci/gitlab/test-workspace-resources.mjs"
     },
     {
-      "sha256": "cc7add32432f21821e8aa8b0d1a053352247b9555c3d2a835ae5e591d1b28121",
+      "sha256": "2dc63574b0d43cd9cf2a3d15c7eb1554307186a55bb98ba384df4f6b5061c70c",
       "path": "ci/gitlab/verify-audit-markers.sh"
     },
     {

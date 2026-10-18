@@ -321,7 +321,9 @@ Every MR needs **hash-bound audit marker notes** posted by the audit agents (`d0
 
 **Model selection for audit runs (D-317):** default Sonnet; risk triggers and large diffs escalate to Opus — full criteria in `pr-workflow.md`.
 
-**Exemptions** (no audit agents): Renovate dependency MRs (`dependency_updates` job output), and doc-only MRs (every changed file matches `*.md`/`docs/**`/`specs/**` — a single non-doc file disqualifies it; the gate short-circuits to success on these).
+**Exemptions.** Renovate dependency MRs (`dependency_updates` job output) need no audits. **Doc-only MRs still need `pre-pr-reviewer`** — it checks convention drift, honesty-about-uncertainty and MEMORY-decision consistency, which all bite on documentation — but are exempt from `d091-reviewer`, which reviews application anti-patterns a document cannot have. So on a doc-only MR, launch one agent, not two.
+
+An MR is doc-only when every changed file ends in `.md`, **or** sits under `docs/`/`specs/` with a document extension (`.md`, `.txt`, `.html`, `.pdf`, images, `.diff`, …) — and none of them is under `apps/main/content/help/**` (ships to users), `.claude/**`, `.agents/**` or `.codex/**` (the agents' own instructions, these reviewers' prompts included). An unknown or extensionless file under `docs/` counts as code, deliberately: that failure direction is silent. Root `CLAUDE.md` and `AGENTS.md` stay documents because changing them already needs the operator's explicit approval.
 
 **You may NOT:**
 

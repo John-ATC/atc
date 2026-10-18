@@ -401,11 +401,16 @@ do not indicate schema drift. Missing or newly recorded fixtures and changed
 response shapes fail and write contract-drift.txt. Malformed JSON also fails.
 
 Bot-authored code and workflow changes require both current-head audit markers.
-Author names confer no exemption; the existing documentation-only path rule
-remains. Path classification disables rename detection so moving application
+Author names confer no exemption. Since D-395 the documentation-only path rule is
+narrowed, not removed: a doc-only MR still requires prepr-audit:v1 and is exempt
+only from d091-audit:v1, and "documentation" excludes apps/main/content/help/**,
+.claude/**, .agents/**, .codex/**, and anything under docs/ or specs/ without a
+document extension. An empty or concealed path list fails closed and requires both
+markers. Path classification disables rename detection so moving application
 source into docs still requires audits for the deleted source path. The roundtrip
-harness checks this rename, genuine docs-only changes, and all three former bot
-names against large application diffs and workflow-only diffs without live APIs.
+harness checks this rename, docs-only changes, every excluded tree, and all three
+former bot names against large application diffs and workflow-only diffs without
+live APIs.
 
 Git metadata environment boundary
 ---------------------------------
