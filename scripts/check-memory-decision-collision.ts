@@ -43,7 +43,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base";
+// Explicit .ts extension: this file also runs under plain `node` (Node 24 strips
+// types natively), and Node's ESM resolver does not guess extensions. tsx and
+// vitest both accept the extension, so the one spelling serves all three. That is
+// what lets memory_guard run on owned-light without `pnpm install` — see #597.
+import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base.ts";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE_REF = comparisonBase("MEMORY_COLLISION_BASE_REF", REPO_ROOT);

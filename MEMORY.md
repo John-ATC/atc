@@ -4,6 +4,43 @@ Newest entries on top.
 
 ---
 
+## D-398 — 2026-10-18 — `memory_guard` moves to `owned-light`; Node 24 strips types, so a guard needs neither `tsx` nor an install
+
+**Decision.** `memory_guard` now runs on **`owned-light`** with `bootstrap.sh` dropped from its `before_script`, invoking `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-memory-decision-collision.ts` instead of `pnpm check:memory-decision-collision`. The script is unchanged apart from one import gaining an explicit `.ts` extension. `guards_build` still runs the `pnpm` form, which is what covers push pipelines.
+
+**Why — this job's own recorded runs, before and after.** [[D-397]] left it on `owned-linux`, where its *queue* dwarfed its work:
+
+| lane | runs | ran | queued |
+|---|---|---|---|
+| `owned-linux` (before) | 4 | 21.7s, 22.6s, 23.6s, 25.5s | **296.9s, 298.5s, 315.7s, 331.4s** |
+| `owned-light` (after) | 2 | **5.3s, 5.9s** | **7.8s, 8.4s** |
+
+Window starts at the **2026-10-17T21:00Z** cutoff, just before the [[D-393]]/[[D-394]] four-process rebuild landed (~16:05 CDT); earlier data measures the starvation bug those fixed. Raw rows and the sampler: `~/.cache/claude-raw-logs/atc/2026-10-18-runner-lane-queues.json`, `-light-sample.py`.
+
+The run time fell as well as the queue, **largely** because the job no longer bootstraps: `bootstrap.sh` was about 10s of the 23.6s run (its `pnpm install` finished in 9.4s). That accounts for roughly half the drop; the remainder — cache restore and upload, and the different runner — is not measured, so do not read the full 4× as the cost of bootstrap.
+
+**I first recommended accepting this cost, and was wrong for an instructive reason.** The pipeline I judged it on reported 38s. That is GitLab's `duration`, which counts running time and **excludes queue**; the same pipeline was 322.6s elapsed, 296.9s of it this job waiting. Reading `duration` as wall-clock is the trap.
+
+**The enabling fact is worth keeping.** `owned-light`'s 1200 MiB container cannot finish `pnpm install` ([[D-392]]), so in practice a job qualifies by skipping bootstrap — which until now meant it could not run a TypeScript guard. **Node 24 strips TypeScript types natively**, and the CI image is already `node:24-bookworm`, so `node foo.ts` needs no `tsx`, no transpile and no workspace install. The one catch is that Node's ESM resolver does not guess extensions, so `./lib/ci-comparison-base` became `./lib/ci-comparison-base.ts`; `tsx` and `vitest` accept that spelling too, so one import line serves all three runners. Other bootstrap-free `.ts` guards are now *candidates* for the light runner — an inference from this one job, not a survey of them.
+
+**Two gaps the audit found, both fixed here.**
+- *Nothing exercised the node path.* `guards_build` runs the `tsx` form, which tolerates an `enum`, a parameter property or an extensionless import — all of which break plain node. With `memory_guard` gated only on `MEMORY*.md`, such a break would stay green and surface later on someone else's MEMORY-only MR. The guard and its one import are now in `memory_guard`'s `changes:` list.
+- *The job could pass having checked nothing.* The script calls `main()` only when `import.meta.url` matches `argv[1]`. The job now asserts both success lines appear. The run is redirected rather than piped through `tee`, because a pipe reports `tee`'s status and would hide a failing guard unless `pipefail` happened to be set.
+
+**Rejected.**
+- *Porting the guard to `.mjs`*, the literal reading of #597. `scripts/lib/ci-comparison-base.ts` is shared by four scripts, contract-pinned and separately tested; porting would have forced duplicating or converting it, turning one line into a four-consumer refactor.
+- *A second `.mjs` copy for CI.* Two implementations of one rule drift — the hazard [[D-397]]'s parity guard exists to catch.
+- *Renaming to `.mts`* to silence `MODULE_TYPELESS_PACKAGE_JSON` honestly rather than with a flag: renames need the operator's permission, and the flag is reversible.
+- *Raising the light VM's container cap*, which changes capacity for every light job to buy one job's move.
+
+**What the supporting figures do and do not show.** Across the same window the light lane's 77 jobs had a 2.0s median queue and a 14.8s maximum, none above 60s, against `owned-linux`'s 562s median over 173 jobs. That lane is `secret_scan` (38), `audit_marker_gate` (28), `classification_guard` (9) and `memory_guard` (2) — so it evidences the light runner staying quiet for *small* jobs, not that it has headroom for heavy ones, and two of its rows are this job's own post-move runs. The sample is 38 pipelines: 28 merge-request pipelines across MRs !11–!21, and 10 pushes to `dev` (8 `manual`, 2 `canceled`). It is almost entirely this and the previous session's own traffic, so it measures what an agent working a stack of MRs experiences, which I judge to be the dominant usage here — a judgement, not a measurement. Re-run the sampler after a week of ordinary use to confirm.
+
+**Verification.** `memory_guard` ran green on `owned-light` in this MR's own pipelines (2960838827, 2960848900, 2960856052), which settles the 1200 MiB fit that neither reviewer could decide by reading; the job traces show both guard success lines and both `grep` assertions, so the speed-up is not a skipped check. Mutation-tested under plain `node` in a throwaway worktree, control at exit 0: re-adding a `## D-NNN` already on `dev` → exit 1 "already exists on origin/dev"; an entry mirrored to neither index → exit 1 "header sets disagree"; one D-number in both index files → exit 1 "present in BOTH". The three job-script paths were simulated: success → 0, failing guard → 1 with output printed, silent pass → 1. `pnpm verify` logs: `~/.cache/claude-raw-logs/atc/2026-10-18-d398-verify.log`, `-d398-verify-r2.log`, `-d398-verify-r3.log`.
+
+**Related artifacts.** ATC MR !21, #597, #581; `.gitlab-ci.yml`, `scripts/check-memory-decision-collision.ts`, `ci/gitlab/pipeline-contract.json`; [[D-397]] [[D-392]] [[D-393]].
+
+---
+
 ## D-397 — 2026-10-18 — Doc-only merge requests skip the heavy CI jobs, guarded by a classifier-parity check
 
 **Decision.** On a **merge request**, the eight heavy jobs (`guards_build`, `typecheck`, `lint`, `unit_tests`, `cve_scan`, `contract_tests`, `gitlab_migration_validation`, `semgrep_source_analysis`) run only when the diff touches a code path, via a new `.code_change_rules`. `secret_scan` and `audit_marker_gate` still run on every MR. Two small jobs cover what the heavy ones would otherwise have carried: `memory_guard` (gated on the three MEMORY files) and `classification_guard`. Push pipelines on `dev` and `release/*` keep the unfiltered rules.
