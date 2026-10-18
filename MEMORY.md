@@ -4,6 +4,32 @@ Newest entries on top.
 
 ---
 
+## D-395 — 2026-10-18 — Doc-only MRs keep `pre-pr-reviewer` and lose only `d091-reviewer`; "documentation" is now decided by what a file is
+
+**Decision.** Narrows [[D-133]]. A doc-only MR is no longer exempt from both audit agents — it still requires the `prepr-audit:v1` marker and is exempt only from `d091-audit:v1`. Separately, the predicate deciding "doc-only" is rewritten: `apps/main/content/help/**`, `.claude/**`, `.agents/**` and `.codex/**` are code, and files under `docs/`/`specs/` count as documents only if they carry a document extension, so unknown and extensionless files there are code. Root `CLAUDE.md` and `AGENTS.md` stay documents.
+
+**Why.**
+- [[D-133]]'s reasoning was that the agents "review *application* behavior … running them on a markdown edit just burns Sonnet tokens". That is true of `d091-reviewer`, which checks D-091 anti-patterns a document cannot contain. It is **not** true of `pre-pr-reviewer`, which checks convention drift, honesty-about-uncertainty and MEMORY-decision consistency — all of which apply to documentation.
+- This repo's documentation steers behaviour. `CLAUDE.md` told every session for an unknown period that a Stop hook failure was "background telemetry" when the hook actually runs typecheck and affected tests; the wording said to ignore a real break. No audit agent ever saw a `CLAUDE.md` change, because D-133 exempted it. That is the class of defect `pre-pr-reviewer` exists to catch.
+- The predicate was unsound in three ways, all found by the audit agents reviewing this very change: `apps/main/content/help/**` is Markdown that ships to users (loaded at runtime by `lib/help-ai/docs-loader.ts`); `.claude/**` holds the agents' own prompts, so an MR weakening a review rule could skip review; and `docs/`/`specs/` contain executables (e.g. `docs/audit-service/tools/pii-classify.mjs`) that a prefix test calls documentation.
+- Extensions are an allowlist rather than a denylist because the failure is silent: an unrecognised file that should have been audited produces no signal, whereas over-auditing produces an obvious extra agent run.
+
+**Rejected.**
+- *Keep D-133 as-is.* The operator's call, and the `CLAUDE.md` defect above is the counter-example.
+- *Drop the exemption entirely and run both agents on every MR.* Considered and rejected by the operator on cost: two agent runs per push **and per amend**, when `d091-reviewer` provably has nothing to review on a document.
+- *A denylist of executable extensions.* The first implementation. Both reviewers independently flagged that it misses `.mts`, `.toml`, uppercase `.TS` and extensionless files — it fails silently, which is the wrong direction.
+- *Treat root `CLAUDE.md`/`AGENTS.md` as code.* Suggested by `d091-reviewer`. Declined: every change to them already requires the operator's explicit approval, a stronger gate than an audit, and it would add two agent rounds to every instruction edit.
+
+**Empty or concealed diffs fail closed.** A path list that is empty is not a document change — it means the classifier saw nothing, which is exactly what `ci/gitlab/test-git-metadata.mjs` models when a replacement ref conceals a real source change. Such a diff requires **both** markers. This was missed in the first implementation (an empty list made `paths.some(...)` false, reading as doc-only) and caught by `d091-reviewer`; the two assertions in `test-git-metadata.mjs` that encoded the pre-D-395 silent `exit 0` were rewritten to pin the fail-closed set.
+
+**Verification.** Six mutations were applied to `verify-audit-markers.sh` — removing each of the four tree exclusions, the extension allowlist, and the prepr-only requirement — and `ci/gitlab/test-audit-roundtrip.mjs` fails on every one, with the matching assertion message. Without those cases the fix would have been revertible with CI still green.
+
+**Caveat on that verification.** `pnpm verify` does not run the `ci/gitlab/` suite — those eight files execute only in `gitlab_migration_validation` — so six rounds of green local verification never exercised the tests covering the changed files. CI caught what local could not. Tracked as ATC #593.
+
+**Related artifacts.** ATC MR !18, #593; `ci/gitlab/verify-audit-markers.sh`, `ci/gitlab/check-audit-notes.mjs` (required markers now an argument), `ci/gitlab/test-audit-roundtrip.mjs`, `CLAUDE.md`, `docs/runbooks/pr-workflow.md`; [[D-133]].
+
+---
+
 ## D-394 — 2026-10-17 — One block per process applied to the last pair: four runner processes, and the VM overcommit that follows
 
 **Decision.** [[D-393]]'s rule is now applied everywhere. `owned-atc-isolation` (57294667) moved out of `harvieux-ci.toml` into `~/.gitlab-runner/harvieux-isolation.toml` under launchd `harvieux-gitlab-isolation`, leaving `harvieux-ci.toml` with `owned-build-4g` alone. The CI host runs **four gitlab-runner processes, one `[[runners]]` block each**: `harvieux-gitlab-ci` (build-4g), `harvieux-gitlab-isolation`, `harvieux-gitlab-linux`, `harvieux-gitlab-light`. Every heavy process stays `concurrent = 1`.

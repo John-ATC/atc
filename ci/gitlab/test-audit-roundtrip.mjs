@@ -169,8 +169,17 @@ process.stdout.write(JSON.stringify(value));
   writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...mr, sha: docsHead, diff_refs: { base_sha: workflowHead, head_sha: docsHead } }));
   writeFileSync(path.join(temp, "notes.json"), "[]");
   rmSync(path.join(temp, "pages"));
+  // Operator ruling 2026-10-18 (narrows D-133): a doc-only MR still needs pre-pr-reviewer,
+  // and must NOT need d091-reviewer. With no notes at all it fails on the prepr marker.
+  const docsNoNotes = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(docsNoNotes.status, 1, "A docs-only MR still requires the pre-pr audit.");
+  assert.match(docsNoNotes.stderr, /missing exact-diff\/head GitLab MR audits: prepr-audit:v1$/m,
+    "A docs-only MR must require prepr only — never d091.");
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
   run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
-  assert.throws(() => readFileSync(path.join(temp, "pages")), /ENOENT/, "Genuine docs-only changes remain exempt.");
+  // The docs-only path now fetches notes where it used to exit before curl, so reset the
+  // page counter the rename case below asserts on.
+  rmSync(path.join(temp, "pages"), { force: true });
   run("git", ["config", "diff.renames", "true"]);
   run("git", ["mv", "source/file-00000.ts", "docs/retired.md"]);
   run("git", ["commit", "-qm", "Rename application source into documentation"]);
@@ -185,5 +194,33 @@ process.stdout.write(JSON.stringify(value));
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
   run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
-  console.log("OK: actual GitLab producer/gate agree across 8,000 paths and page 2; submitted bodies survive provider LF normalization, production-only rollback and altered body/id responses fail; stale, split, missing, moved-head, bot-author and source-to-docs rename bypass controls fail; genuine docs-only changes remain exempt.");
+  // Markdown that is not documentation must not inherit the docs-only exemption.
+  // Each case below is load-bearing: deleting the matching exclusion from
+  // verify-audit-markers.sh makes this harness fail.
+  for (const [file, why] of [
+    ["apps/main/content/help/01-getting-started.md", "help content ships to users"],
+    [".claude/agents/d091-reviewer.md", "agent instructions are this gate's own control plane"],
+    [".codex/agents/pre-pr-reviewer.md", "the other agent harness is control plane too"],
+    [".agents/skills/example.md", "shared skills are control plane too"],
+    ["docs/audit-service/tools/example.mjs", "an executable under docs/ is not a document"],
+    ["docs/README", "an extensionless file is not provably a document"],
+    ["docs/example.md.ts", "a document extension mid-name must not win; the match is end-anchored"],
+  ]) {
+    const base = run("git", ["rev-parse", "HEAD"]);
+    mkdirSync(path.join(repo, path.dirname(file)), { recursive: true });
+    writeFileSync(path.join(repo, file), `Fixture: ${why}.\n`);
+    run("git", ["add", file]);
+    run("git", ["commit", "-qm", `Change ${file}`]);
+    const head = run("git", ["rev-parse", "HEAD"]);
+    assert.equal(run("git", ["diff", "--name-only", `${base}...${head}`]), file);
+    env = { ...env, CI_COMMIT_SHA: head, CI_MERGE_REQUEST_DIFF_BASE_SHA: base };
+    writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...mr, sha: head, diff_refs: { base_sha: base, head_sha: head } }));
+    writeFileSync(path.join(temp, "notes.json"), "[]");
+    rmSync(path.join(temp, "pages"), { force: true });
+    const res = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(res.status, 1, `A change to ${file} must require audits (${why}).`);
+    assert.match(res.stderr, /missing exact-diff\/head GitLab MR audits: d091-audit:v1, prepr-audit:v1/,
+      `${file} must demand BOTH audits: it is code, not documentation.`);
+  }
+  console.log("OK: actual GitLab producer/gate agree across 8,000 paths and page 2; submitted bodies survive provider LF normalization, production-only rollback and altered body/id responses fail; stale, split, missing, moved-head, bot-author and source-to-docs rename bypass controls fail; docs-only changes require the pre-pr audit but not d091, while help content, agent instructions under .claude/.codex/.agents, and executables or extensionless files under docs/ require both.");
 } finally { rmSync(temp, { recursive: true, force: true }); }

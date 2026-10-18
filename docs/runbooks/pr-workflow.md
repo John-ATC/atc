@@ -11,7 +11,7 @@ CLAUDE.md ("Git, commits, pushes, and MRs") carries the ordered workflow and the
 
 The hash is `ci/gitlab/audit-diff-hash.sh`: a raw binary, full-index Git diff from the MR diff base to its source head — the same recipe for the producer and the gate, single-sourced in that script. Timestamps are irrelevant; only the exact diff+head match counts. Bot-authored application and CI changes require both audits; author names confer no exemption.
 
-**Docs-only exemption:** when every changed path matches `*.md`, `docs/**`, or `specs/**`, the gate short-circuits to success — don't run the audit agents on doc-only MRs. A single non-doc file disqualifies the MR from the exemption.
+**Docs-only exemption (partial).** A doc-only MR still requires the `prepr-audit:v1` marker — run `pre-pr-reviewer` — and does not require `d091-audit:v1`. An MR counts as doc-only when every changed path ends in `.md`, or sits under `docs/`/`specs/` with a document extension, and none is product content (`apps/main/content/help/**`) or agent instructions (`.claude/**`, `.agents/**`, `.codex/**`). Unknown and extensionless files under `docs/` count as code. So on a doc-only MR run `pre-pr-reviewer` alone; a single non-doc file disqualifies the MR from the exemption and both agents are required.
 
 ## Posting markers
 
