@@ -20,13 +20,13 @@ Every session, in this order:
 
 Step 4 is cheap and prevents expensive misreads of context.
 
-> **Triage is manual** (changed 2026-06-27). The old auto-triage-every-session sweep is gone. When the user asks to triage open issues/PRs/security alerts (or types `/triage`), follow `docs/runbooks/triage.md`. Don't run it unprompted.
+> **Triage is manual** (changed 2026-06-27). The old auto-triage-every-session sweep is gone. When the user asks to triage open issues/MRs/security alerts (or types `/triage`), follow `docs/runbooks/triage.md`. Don't run it unprompted.
 
 -----
 
 ## Stop hook feedback
 
-A Stop hook runs a code-health review on every turn and reports back as `Stop hook feedback`. Treat it as background telemetry, not a message to answer. Do not reply to it — just continue the actual work — unless it surfaces something genuinely relevant to the user (a real structural risk in code you changed this turn). That should be rare; most turns have no code changes for it to review, and its output saying so needs no acknowledgment.
+Stop hooks run on every turn and report back as `Stop hook feedback`. They are, per `.claude/settings.json`: `typecheck-changed-workspaces.mjs`, `run-affected-tests.mjs`, and `migration-runbook-reminder.mjs`. Don't reply to the feedback as if it were a message — but don't treat it as mere telemetry either: **a typecheck failure or a failing affected test is a failure you act on, not background noise.** All three exit 2 when they fire. If the test was already broken on `dev`, say so to the user rather than blocking on it — `run-affected-tests.mjs` says exactly that. The migration reminder is a checklist, and it fires on unpushed commits too, so it can speak on a turn where you changed nothing. Otherwise they exit silently, which is the normal case.
 
 -----
 
@@ -37,13 +37,13 @@ A Stop hook runs a code-health review on every turn and reports back as `Stop ho
 - Newest entries on top.
 - Each entry: date, decision, why, what was rejected, related artifacts.
 - After any significant decision this session, **add an entry**. Significant means anything a future engineer or the user re-reading the log would want to know — model choices, threshold values, file-structure decisions, sequencing, scope cuts, deferrals.
-- **You can add entries. You cannot edit prior entries** without explicit permission — they are the historical record.
+- **You can add entries. You cannot edit prior entries** without explicit permission — they are the historical record. One exception: an entry you added that has **not yet merged to `dev`** may be corrected. The record being protected is the one on `dev`; a draft on your own branch is not history yet. Correct it the one way the hook permits — **restore `MEMORY.md`/`MEMORY-INDEX.md` from `dev` and re-prepend the fixed entry**, so the final write is a pure prepend. An in-place edit is otherwise rejected: if the hook blocks you, re-prepend rather than working around it. (It has one carve-out — renumbering a `## D-NNN` header, allowed only when that number is absent from `MEMORY.md` on **`origin/dev`**, which is also how the hook decides "not yet merged".) If evidence changes mid-MR, correct the entry rather than merging a decision you now know to be wrong.
 - **`MEMORY.md` is the archive; `MEMORY-INDEX.md` is the session-start read** (older one-liners: `MEMORY-INDEX-ARCHIVE.md`). Never read `MEMORY.md` in full (it's ~120K tokens). When you prepend an entry here, also prepend its one-liner under `## Entries` in `MEMORY-INDEX.md` — `check:memory-decision-collision` (CI) enforces the mirror across the two index files.
 - If a user request conflicts with a logged decision, stop and surface the conflict before proceeding.
 
 ### How to write to it (a hook enforces append-only)
 
-Use `/memory-entry` — it owns the entry format and the prepend mechanics. A PreToolUse hook (`.claude/hooks/block-spec-memory-edits.mjs`) rejects any MEMORY.md change that isn't a pure prepend, and **fails closed** — if an edit gets blocked, read the skill rather than fighting the hook. Do not reword or replace a prior entry; if you truly must, ask the user for explicit permission first.
+Use `/memory-entry` — it owns the entry format and the prepend mechanics. A PreToolUse hook (`.claude/hooks/block-spec-memory-edits.mjs`) rejects any MEMORY.md change that isn't a pure prepend, and **fails closed** — if an edit gets blocked, read the skill rather than fighting the hook. Do not reword or replace an entry that is already on `dev`; if you truly must, ask the user for explicit permission first. Your own unmerged entry is the exception above, and is corrected by restore-and-re-prepend, never by an in-place edit.
 
 -----
 
@@ -88,7 +88,9 @@ At session start, read SESSION.md and resume from "Next step" unless the user re
 
 ## Subagents never write the shared files
 
-Only the orchestrator writes `MEMORY.md`, `MEMORY-INDEX.md`, `SESSION.md`, `CLAUDE.md`, or `docs/runbooks/**`. Subagents run in worktrees and in parallel: two of them independently computing "highest D-number + 1" collide (#1661), and instruction changes scattered across feature PRs never get reviewed as a set.
+Only the orchestrator writes `MEMORY.md`, `MEMORY-INDEX.md`, `SESSION.md`, `CLAUDE.md`, or `docs/runbooks/**`. Subagents run in worktrees and in parallel: two of them independently computing "highest D-number + 1" collide (#1661), and instruction changes scattered across feature MRs never get reviewed as a set.
+
+**Sibling sessions are a different hazard.** Two sessions must never write the same files — give each its own worktree. Several may work this repo at once, each talking to the user in its own thread and unable to see the others, so a decision given in one thread is invisible in the rest. Before asserting that something is unapproved, unmerged or unowned — especially before escalating about it — read the other session's transcript (the `list_events` session tool, where available; if you cannot read it, ask the user) rather than inferring from silence in your own thread.
 
 A subagent returns proposals in its summary instead — a `memory_entry` for a decision worth logging, plus one entry per doc its work **changed or invalidated** (a renamed path the doc names, a command whose flags moved, a rule the fix makes wrong). The orchestrator applies them serially, and any instruction-file edit waits for the user's approval. Reporting is mandatory even when the change looks obvious: silently leaving a doc wrong is how the next session gets misled.
 
@@ -171,15 +173,17 @@ Applies to:
 - Things you explicitly chose to defer ("X is a follow-up")
 - Audit findings you addressed by changing scope rather than fixing
 - Known gaps surfaced by reviewers but intentionally left in
-- Performance / asset / cleanup items noted in PR descriptions
+- Performance / asset / cleanup items noted in MR descriptions
 - "We should also..." items raised but not built this round
 
 The acceptance bar is *not* "issue exists" — it's "issue is specific enough that someone returning cold could pick it up." Include: what the problem is, where it lives (file paths), what the acceptance criteria are, and why it was deferred.
 
+Write criteria you can actually **observe**. A criterion that depends on an operator-gated or manual job (`database_isolation`, `e2e_local`, anything `when: manual`) cannot be checked by whoever closes the issue — so either phrase it against something observable, or say explicitly that it is config-verified only. Criteria that quietly can't be met are how issues get closed on an impression.
+
 — Closing an issue means its acceptance criteria are verified
 Never close an issue on "the MR looks right." Check every acceptance criterion in the issue against the merged diff, and cite a file:line or a test name — an impression is not evidence. If the issue lists no criteria, the criterion is "the defect as described is gone."
 - **All met** → close, recording that evidence in the MR description or a closing comment.
-- **Partially met** → close and split, never leave it half-open: file the remainder issue (what shipped and in which PR, what remains with file paths, acceptance criteria; inherit the original's labels and priority), cross-link both ways, and do it BEFORE the PR merges.
+- **Partially met** → close and split, never leave it half-open: file the remainder issue (what shipped and in which MR, what remains with file paths, acceptance criteria; inherit the original's labels and priority), cross-link both ways, and do it BEFORE the MR merges.
 - **Not met** → don't close it. If a close fired anyway (autoclose is disabled, so this should not happen), reopen it with a comment naming the criterion that failed and what you checked.
 
 Why: a wrongly-closed issue is worse than an open one — nothing looks at it again, and the next agent to touch the area re-diagnoses work that was already half-done under a stale description.
@@ -293,7 +297,7 @@ When in doubt, ask. The user prefers an extra question over an unwanted change.
 
 ### Before every push
 
-Run `pnpm verify` (full: typecheck + lint + tests + slop-check) before `git push`. The Stop hook covers turn-end pushes; mid-session pushes bypass it. CI catches everything `pnpm verify` would catch, but each CI run costs minutes and creates noise on failing MRs. Running locally first surfaces breaks while you still have the context to fix them cleanly.
+Run `pnpm verify` before `git push` — **chained, as `pnpm verify && git push`**, never as two independent commands. Chaining is what makes the push conditional on the result: issued separately, and especially batched into one tool call or run in parallel, the push executes regardless of what verify returned. That has happened in this repo. The Stop hook covers turn-end pushes; mid-session pushes bypass it. CI catches everything `pnpm verify` would catch, but each CI run costs minutes and creates noise on failing MRs. Running locally first surfaces breaks while you still have the context to fix them cleanly.
 
 The rule is mandatory for application-code MRs. For MRs touching only docs, CI YAML, or other non-code files, `pnpm verify` is fast (most steps are no-ops on those files) — still run it.
 
@@ -313,7 +317,7 @@ Every MR needs **hash-bound audit marker notes** posted by the audit agents (`d0
 2. Push the branch.
 3. **Open the MR** (`glab mr create` into `dev`). No `## Audit` body block exists — the agents' summary notes are the record.
 4. **Immediately launch BOTH audit agents in parallel** (single message, two Agent calls) — they run concurrently with each other AND with the pipeline. Each self-posts its hash-bound marker note via `scripts/post-audit-comment.sh --gitlab <MR-URL> <marker> <report-file>` (run from a clean checkout of the MR branch at exact head) and returns its full findings to you — never post markers manually.
-5. If either agent reports findings, or the pipeline fails: fix, push, let the new pipeline go green, then **re-run both agents in parallel** — any diff-changing commit stales both markers (they bind to head SHA + diff hash).
+5. If an agent reports findings, or the pipeline fails: fix, push, let the new pipeline go green, then **re-run the agents this MR requires** (both, or `pre-pr-reviewer` alone on a doc-only MR) — any diff-changing commit stales both markers (they bind to head SHA + diff hash). **Batch the fixes.** Wait for both agents *and* the pipeline, collect every finding, and land them in one amend before re-running. Fixing findings as they arrive costs a full audit round each time.
 6. If `audit_marker_gate` ran before the markers existed, **retry that one job** (`glab api -X POST projects/:id/jobs/<job-id>/retry`) — notes don't trigger pipelines. Once the pipeline is green, squash-merge (`glab mr merge <iid> --squash --remove-source-branch --yes`) and the source branch is deleted.
 7. **Close the MR's issues manually with evidence** — autoclose is disabled, `Closes #N` does nothing.
 
