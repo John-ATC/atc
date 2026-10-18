@@ -349,7 +349,7 @@ The CI/CD implementation prompts are in `ATC_CICD_Implementation___Build_Prompts
 - **Session state:** `/SESSION.md` (repo root, uppercase).
 - **Project docs you create:** `/docs/` (repo root). Organize by concern — `/docs/evals/`, `/docs/testing/`, `/docs/cicd/`, `/docs/runbooks/`. Markdown, lowercase, hyphenated filenames.
 - **Help docs (customer-facing):** `apps/main/content/help/` — see Help Docs build prompts for authoring standards.
-- **CI files:** `.gitlab-ci.yml` (pipeline) + `ci/gitlab/` (helper scripts; byte-pinned — see the reviewed-contract rule in "Merge requests").
+- **CI files:** `.gitlab-ci.yml` (pipeline) + `ci/gitlab/` (helper scripts; byte-pinned — see the reviewed-contract rule in "Merge requests"). The runners those jobs land on are **host state, not repo state** — the four-process topology, the "blocks per process must not exceed `concurrent`" invariant, and how to add or restart a runner without regressing #580 live in `docs/runbooks/ci-runners.md`. Read it before touching runner tags or anything under `~/.gitlab-runner/`.
 - **Database / SQL:** `scripts/` for one-shot scripts (`staging-fixups.sql`), `db/` for migrations and snapshots (`db/rls-snapshot.sql`).
 
 When creating a doc the user will refer to later (design proposals, runbooks, postmortems), default to `/docs/<area>/<topic>.md` unless the user specifies otherwise.
