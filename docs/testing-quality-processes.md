@@ -521,9 +521,15 @@ if (rawUserMessage.length > 8000) {
 **What it does:** Single command that runs the full quality pipeline locally before pushing.
 
 ```bash
-pnpm verify = typecheck + lint + test + slop-check + check:auth-error + 
-              check:dropped-columns + check:duplication + check:page-service-role
+pnpm verify = typecheck + lint + lint:migrations
+            + slop-check + 32 check:* guards
+            + test + test:rag
 ```
+
+The two test suites run **last** on purpose. They are the slow steps, and `verify`
+chains with `&&`, so running them earlier meant one flaky test aborted the run
+before any of the 32 guards — including `check:memory-decision-collision`, the
+guard that catches MEMORY/index mistakes.
 
 **Why it exists:** CI runs cost minutes and create PR noise. Running locally first surfaces breaks while you still have context to fix them.
 
