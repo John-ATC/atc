@@ -164,10 +164,16 @@ D-388/D-389 reasoning assumes exclusive ownership.
 
 **[#588](https://gitlab.com/harvieux-enterprises-group/atc/-/issues/588) carries this and is
 operator-pending.** Per SESSION.md it gates playing `database_isolation` / `e2e_local`: do not run
-those manual jobs until #588 is settled. The leading option there is a dedicated `resource_group`
-containing `guards_build` plus the isolation jobs, which restores exclusivity without resizing the
-VM; resizing `gitlab-ci` to ~9–10 GiB is the alternative and costs downtime plus headroom the
-operator's local `pnpm verify` already contends for (#586). Treat the current numbers as a known
+those manual jobs until #588 is settled.
+
+A `resource_group` was the original proposal there and **does not work** — a job may belong to
+exactly one group, and the two isolation jobs are already in different ones (`atc-shared-test-db`
+and `atc-local-e2e-service`), so no single group serialises `guards_build` against both. Putting
+`guards_build` in `atc-shared-test-db` would cover `database_isolation` but not the heavier
+`e2e_local` pair, while dragging the build into serialising against `test_database_drift`,
+`nightly_full_test` and `deploy_staging`. The remaining options are resizing `gitlab-ci` to
+~9–10 GiB — which costs downtime plus headroom the operator's local `pnpm verify` already contends
+for (#586) — or accepting the overcommit deliberately. Treat the current numbers as a known
 overcommit under review, not as a capacity plan.
 
 A related constraint from D-392: `owned-light`'s 1200m cap **cannot complete `pnpm install`**
