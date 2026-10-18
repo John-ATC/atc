@@ -352,7 +352,6 @@
               "docs/**/.gitkeep",
               "docs/**/.gitignore",
               "specs/**/*.docx",
-              "specs/**/*.md ",
               "specs/**/*.json"
             ]
           }
