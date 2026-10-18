@@ -308,6 +308,16 @@ classification_guard:
 
 memory_guard:
   stage: verify
+  # owned-light, because on the shared serial owned-linux runner this job's QUEUE
+  # dwarfed its work. Its four recorded runs there took 21.7-25.5s behind queues of
+  # 296.9/298.5/315.7/331.4s; the two since the move took 5.3/5.9s behind 7.8/8.4s
+  # (D-398 has the method and the caveats). It qualifies for owned-light because it
+  # skips bootstrap.sh — the 1200m container cannot finish `pnpm install` (D-392) —
+  # which it can do because Node 24 strips the guard's types natively, so neither
+  # tsx nor a workspace install is needed. The run time fell largely because of
+  # that: bootstrap.sh was ~10s of a 23.6s run, and the rest is unmeasured.
+  tags:
+    - owned-light
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
@@ -315,9 +325,32 @@ memory_guard:
           - "MEMORY.md"
           - "MEMORY-INDEX.md"
           - "MEMORY-INDEX-ARCHIVE.md"
+          # The guard and its one import are listed so that editing THEM runs this job,
+          # which is the only place they execute under plain node. guards_build runs the
+          # tsx form, which tolerates an enum, a parameter property or an extensionless
+          # import — all of which break node. Without these two paths that break would
+          # stay green here and surface on an unrelated MEMORY-only MR (#597).
+          - "scripts/check-memory-decision-collision.ts"
+          - "scripts/lib/ci-comparison-base.ts"
     - when: never
+  # The default list minus bootstrap.sh. comparison-base.sh must stay and must be
+  # SOURCED: the guard's duplicate-D-number check fails closed without the fetched
+  # target SHA it exports.
+  before_script:
+    - ci/gitlab/assert-git-metadata.sh
+    - ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
+    - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
+    - . ci/gitlab/comparison-base.sh
+  # The guard only calls main() when import.meta.url matches argv[1]; if that ever stops
+  # matching it exits 0 having checked nothing. Assert both success lines so a silent pass
+  # is impossible — a guard that cannot fail is worse than no guard.
   script:
-    - pnpm check:memory-decision-collision
+    # Redirect rather than `| tee`: a pipe would report tee's exit status, hiding a
+    # failing guard unless pipefail happens to be set, which is not worth assuming.
+    - node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-memory-decision-collision.ts > memory-guard.log 2>&1 || { cat memory-guard.log; exit 1; }
+    - cat memory-guard.log
+    - grep -q "ok — no duplicate D-number vs base" memory-guard.log
+    - grep -q "ok — MEMORY.md and the index files' header sets match" memory-guard.log
 
 audit_marker_gate:
   stage: verify

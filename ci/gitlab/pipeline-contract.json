@@ -559,6 +559,9 @@
     },
     "memory_guard": {
       "stage": "verify",
+      "tags": [
+        "owned-light"
+      ],
       "rules": [
         {
           "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
@@ -566,7 +569,9 @@
             "paths": [
               "MEMORY.md",
               "MEMORY-INDEX.md",
-              "MEMORY-INDEX-ARCHIVE.md"
+              "MEMORY-INDEX-ARCHIVE.md",
+              "scripts/check-memory-decision-collision.ts",
+              "scripts/lib/ci-comparison-base.ts"
             ]
           }
         },
@@ -574,8 +579,17 @@
           "when": "never"
         }
       ],
+      "before_script": [
+        "ci/gitlab/assert-git-metadata.sh",
+        "ci/gitlab/verify-revision.sh \"$CI_COMMIT_SHA\"",
+        "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\"",
+        ". ci/gitlab/comparison-base.sh"
+      ],
       "script": [
-        "pnpm check:memory-decision-collision"
+        "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-memory-decision-collision.ts > memory-guard.log 2>&1 || { cat memory-guard.log; exit 1; }",
+        "cat memory-guard.log",
+        "grep -q \"ok — no duplicate D-number vs base\" memory-guard.log",
+        "grep -q \"ok — MEMORY.md and the index files' header sets match\" memory-guard.log"
       ]
     },
     "audit_marker_gate": {
@@ -1442,7 +1456,7 @@
       "path": "scripts/check-critical-rag-db.ts"
     },
     {
-      "sha256": "95fe0797b04fbcdc67ef050901b24409cff880c911b924c822573a619994cf84",
+      "sha256": "0d4a1e8ca6a7c2636d43e7260e4c42586e24e5e2ecb22809da088d3342e20f74",
       "path": "scripts/check-memory-decision-collision.ts"
     },
     {
