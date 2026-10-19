@@ -1203,7 +1203,7 @@
       "path": "ci/gitlab/blocked-control.sh"
     },
     {
-      "sha256": "28023adb18d5970ee37a69e327e0452f41bb27a7ef04ad909f579ffd1e62918a",
+      "sha256": "f121a0d9e614897e968c68ee6b936616ade973eb7761c6ed6c9ccb9e2f8042ea",
       "path": "ci/gitlab/bootstrap.sh"
     },
     {

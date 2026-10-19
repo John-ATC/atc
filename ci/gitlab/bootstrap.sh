@@ -19,6 +19,11 @@ if [[ "$(pnpm --version)" != "$expected_pnpm" ]]; then
 fi
 
 pnpm config set store-dir "${CI_PROJECT_DIR:-$PWD}/.pnpm-store"
+# @harvieux/verify-guard is a git dependency on the private ci-infrastructure repo (atc#603);
+# its job-token allowlist admits atc. Scoped to that one URL so the token goes nowhere else.
+if [[ -n "${CI_JOB_TOKEN:-}" ]]; then
+  git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/harvieux-enterprises-group/ci-infrastructure.git".insteadOf "https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git"
+fi
 if [[ "${CI_JOB_NAME:-}" == "e2e_local" ]]; then
   pnpm install --frozen-lockfile --network-concurrency=4 --child-concurrency=1
 else

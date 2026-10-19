@@ -54,6 +54,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^0.104.1
         version: 0.104.1(zod@4.4.3)
+      '@harvieux/verify-guard':
+        specifier: git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#v1.0.1
+        version: git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#5a602193449775ba2b242f767f2679db82125def
       '@lhci/cli':
         specifier: ^0.15.1
         version: 0.15.1
@@ -978,6 +981,12 @@ packages:
   '@grpc/proto-loader@0.8.1':
     resolution: {integrity: sha512-wtF6h+DY6M3YaDBPAmvuuA6jV8Sif9MjtOI5euKFWRgCDl5PeDpPsHR9u2l6St5ceY8AZgoNDww5+HvEsXFsGg==}
     engines: {node: '>=6'}
+    hasBin: true
+
+  '@harvieux/verify-guard@git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#5a602193449775ba2b242f767f2679db82125def':
+    resolution: {commit: 5a602193449775ba2b242f767f2679db82125def, repo: https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git, type: git}
+    version: 1.0.1
+    engines: {node: '>=20'}
     hasBin: true
 
   '@humanfs/core@0.19.2':
@@ -7204,7 +7213,7 @@ packages:
 
   serialize-error-cjs@0.1.4:
     resolution: {integrity: sha512-6a6dNqipzbCPlTFgztfNP2oG+IGcflMe/01zSzGrQcxGMKbIjOemBBD85pH92klWaJavAUWxAh9Z0aU28zxW6A==}
-    deprecated: Rolling release, please update to 0.2.0
+    deprecated: Rolling release, please update to 0.3.0
 
   serve-static@1.16.3:
     resolution: {integrity: sha512-x0RTqQel6g5SY7Lg6ZreMmsOzncHFU7nhnRWkKgWuMTu5NN0DR5oruckMqRvacAN9d5w6ARnRBXl9xhDCgfMeA==}
@@ -8855,6 +8864,8 @@ snapshots:
       long: 5.3.2
       protobufjs: 7.6.5
       yargs: 17.7.2
+
+  '@harvieux/verify-guard@git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#5a602193449775ba2b242f767f2679db82125def': {}
 
   '@humanfs/core@0.19.2':
     dependencies:
