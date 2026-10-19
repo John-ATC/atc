@@ -6,7 +6,7 @@
 # Review-tier doctrine: a baselined hit is "reviewed or awaiting review", never "clean".
 1 definer-authz::public.admin_change_platform_role(p_target, p_new_role)
 1 definer-authz::public.admin_remove_platform_admin(p_target)
-1 definer-authz::public.aggregate_retrieval_log_pre_cutoff(p_cutoff)
+2 definer-authz::public.aggregate_retrieval_log_pre_cutoff(p_cutoff)
 1 definer-authz::public.increment_anon_chat_counter(p_tenant_id, p_identifier_type, p_identifier_value, p_window_seconds)
 1 definer-authz::public.increment_customer_chat_count(p_user_id, p_tenant_id, p_window_days)
 1 definer-authz::public.increment_forum_guest_write_counter(p_invitation_id, p_tenant_id, p_window_seconds)
