@@ -4,6 +4,36 @@ Newest entries on top.
 
 ---
 
+## D-399 — 2026-10-18 — The sweep ledger moves out of `.git/`, deletes only after a verified digest, and its re-entrancy rules are now ordered and total
+
+**Decision.** `/issue-sweep`'s ledger lives at `issue-sweep-ledger.json` in the **supervisor's primary checkout** root, gitignored, not in `.git/`. Wrap-up sets `phase: "wrap-up"`, writes a digest — the operator's verbatim approval, the closed and filed sets, every `instruction_updates` entry, the net-ledger line — commits it on a branch, and deletes the working ledger plus any `.git/` copy only once a four-point gate passes: the digest's *contents* verified, its commit **pushed or in an open MR**, the archive copy non-empty, and its counts matching **the forge queries re-run at that moment**. Any failure or doubt keeps the ledger. The re-entrancy guard reads both locations, root first, migrates an old one, and evaluates its rules **in a stated order, with a catch-all**. Operator ruling, from Harvey #1428 and atc#599.
+
+**Why.** The old wrap-up ended with "delete `.git/issue-sweep-ledger.json`", the only copy of the operator's recorded decisions. Harvey's 2026-10 sweep did exactly that and recovered only from an unrelated raw-output capture that happened to have tee'd the file. The figures (25 batches, 74 closures, 9 instruction updates) are Harvey's and are not checkable from this repo.
+
+**The location change is the smaller half, and its original rationale was wrong.** It argued `.git/` was worse because a clone does not carry it and nothing warns when it is cleaned. Neither separates the two: a clone carries an untracked gitignored file no more than it carries `.git/`, and `git clean -fdx` **deletes the gitignored root file while leaving `.git/` untouched** — run in a scratch repo, and independently reproduced by a reviewer. On cleanup resistance the move is a step *backwards*; what it buys is visibility. **The wrap-up ordering is what prevents the loss.**
+
+**The re-entrancy rules were unordered, and two of them conflicted.** The generic RESUME rule ("any batch not terminal → reload and continue from recorded states") was listed above the `approval: null` check, and a ledger written at the plan gate has every batch `queued`. Read top to bottom, a replay there matched RESUME. **This was a contradiction, not an open door**: the Phase 2/3 gate separately states "if `approval` is null, execution must not start", and that a replay, notification, hook message or reconnect is never approval. So the file told an agent two different things and the safe one was elsewhere. The list is now explicitly ordered with approval first, so the two agree — but the honest severity is "two instructions disagreed", not "batches would have been dispatched unapproved". I first wrote the stronger claim; a reviewer caught it.
+
+**Four defects were found in my own remedies, and the fourth names the pattern.**
+1. *A new end state needs a matching read branch.* "Retain the ledger on doubt" created a terminal state no rule matched, so the next run would have fresh-swept over it.
+2. *That branch must key on something actually written.* My fix keyed on `phase: wrap-up`, a value nothing ever set — closed in description, open in fact. It now keys on batch states, and wrap-up sets `phase` so the label stops being load-bearing.
+3. *A verification step must not depend on what it verifies.* The gate's count check first compared the digest against "the ledger's" counts — fields it does not have, and a hand tally the same file bans two screens earlier.
+4. *Fixing a branch is not evidence the rule set is total.* Adding "at least one batch" to close a vacuous-truth hole excluded `batches: []` from **both** remaining rules, leaving it matching nothing. Each fix was locally correct; what I never checked was that the rules **cover every input**. The list now declares itself total and ends in a catch-all, and says that a ledger matching no rule is a bug in the list rather than licence to improvise.
+
+A fifth, from the same review: **"idempotent" is a claim that must be made true.** The retain branch resumes into the digest step, and the commonest gate failure is "committed but not pushed" — meaning the digest already exists. Re-running it blind would open a duplicate MR and ask the operator the consolidated instruction-file question twice. That step now updates an existing digest instead of creating another.
+
+**Ledger vocabulary may not match the schema.** AoP's ledger carries `phase: "round-4-unattended-partial"` and states `complete` / `held-on-mr11` / `remaining` across 15 batches with an approval present — none of them listed in this file. One observed ledger in one sibling repo, origin unknown; enough to justify stopping rather than guessing, not enough to characterise what every sweep writes.
+
+**"Repository root" is per-worktree**, and this skill dispatches executors into `.claude/worktrees/`. The ledger belongs to the supervisor's checkout; executors never touch it. The old `.git/` path shared this weakness.
+
+**Rejected.** *Keeping the ledger in `.git/` and only fixing the delete step* — the file stays where no human looks. *Committing the ledger itself* — it holds the operator's verbatim words and changes constantly; the digest is the durable artifact.
+
+**Residual — the copies have diverged, and the drift detector cannot see it.** Harvey #1430 reports all six defects in the shared portable copy. That copy has since moved to `sync-token: 8`, equal to this one, but implements a **different retain design** (a `ledger_retained` flag and a finished-vs-retained split, where this repo keys on batch states) and lacks the midnight-boundary note. Equal tokens now sit on diverged content — precisely the false parity the token exists to prevent, and it has happened twice today in opposite directions. **Which retain design is canonical is the operator's call**, and until it is made the token says "in sync" while the files are not. Also residual: `git clean -fdx` still removes the ledger mid-sweep; the gate remains self-attested, though now against the forge; and `.agents/skills/source-command-issue-sweep/SKILL.md` carries the same procedure gitignored, so a hand copy can reintroduce the old wrap-up.
+
+**Related artifacts.** ATC MR !22, #599; Harvey #1428, #1430; `.claude/commands/issue-sweep.md`, `.gitignore`; [[D-395]] [[D-358]] [[D-396]].
+
+---
+
 ## D-398 — 2026-10-18 — `memory_guard` moves to `owned-light`; Node 24 strips types, so a guard needs neither `tsx` nor an install
 
 **Decision.** `memory_guard` now runs on **`owned-light`** with `bootstrap.sh` dropped from its `before_script`, invoking `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-memory-decision-collision.ts` instead of `pnpm check:memory-decision-collision`. The script is unchanged apart from one import gaining an explicit `.ts` extension. `guards_build` still runs the `pnpm` form, which is what covers push pipelines.

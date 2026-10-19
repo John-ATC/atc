@@ -100,3 +100,8 @@ package-lock.json
 # predictable, world-writable path an operator hand-applies via psql.
 /scripts/.signature-drafts/
 /.funes-atc/
+
+# Sweep working state holding the operator's verbatim approval (atc#599). Ignored, not committed.
+# Being ignored does NOT make it durable — `git clean -fdx` removes it. The durable record is the
+# committed digest that `/issue-sweep` writes before deleting this file.
+/issue-sweep-ledger.json

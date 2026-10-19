@@ -2,7 +2,7 @@
 description: Haiku-triaged issue sweep — categorize, prioritize, and group ALL open executable issues, present the full execution plan as tables for operator approval, then investigate unsized issues and record the finding on the issue, execute batches at a resolved model+effort, verify acceptance criteria before merge, fold remainders back into the same sweep, and auto-merge.
 ---
 
-<!-- sync-token: 6 — bump in BOTH copies (this file and ~/.claude/commands/issue-sweep.md) with every shared-lesson change -->
+<!-- sync-token: 8 — bump in BOTH copies (this file and ~/.claude/commands/issue-sweep.md) with every shared-lesson change -->
 
 # /issue-sweep — triage, plan, execute
 
@@ -19,7 +19,11 @@ This skill has two copies: this repo-specific one and the portable one at `~/.cl
 
 ## Sweep ledger + re-entrancy (the very first action)
 
-All sweep state lives in `.git/issue-sweep-ledger.json` (inside `.git/` so it can never be committed; survives compaction, reconnects, and command replays). Shape:
+All sweep state lives in `issue-sweep-ledger.json` **at the repository root** — NOT inside `.git/`. It is kept out of commits by a `/issue-sweep-ledger.json` entry in `.gitignore`, and it survives compaction, reconnects and command replays.
+
+> Operator ruling 2026-10-18 (Harvey #1428, atc#599). The earlier version put the ledger in `.git/`, reasoning that a file there can never be committed; the `.gitignore` entry achieves that without the cost. **What actually prevents loss is the wrap-up ordering below, not the location** — do not read the move as making the file safe from cleanup. `git clean -fdx` deletes a gitignored root file and leaves `.git/` untouched, and a clone carries neither, so on those two axes the root is no safer. What `.git/` bought was a file nobody looks in, that the wrap-up step below deleted outright. Harvey's 2026-10 ledger was deleted exactly that way and recovered only from an unrelated raw-output capture that happened to have tee'd it; the 25 batches / 74 closures / 9 instruction updates are Harvey #1428's figures and are not checkable from this repo.
+
+Shape:
 
 ```json
 {
@@ -47,9 +51,67 @@ Batch `state` walks `queued → executing → mr-open → ci-wait → audited �
 
 **Re-entrancy guard:** read the ledger before anything else.
 
-- No ledger → fresh sweep, start Phase 0.
+**The supervisor's primary checkout owns the ledger.** "Repository root" means *that* checkout's root. This
+skill dispatches executors into `.claude/worktrees/`, and a root-relative path is a different file in each of
+them — an executor that writes one creates a second ledger nobody reads, and a supervisor resumed from the
+wrong checkout sees no ledger and starts fresh. **Executors never read or write it; only the supervisor does.**
+(The old `.git/` path was no better here: in a worktree `.git` is a file, not a directory.)
+
+- **Look in BOTH places, root first.** Sweeps before 2026-10-18 wrote to `.git/issue-sweep-ledger.json`, and a
+  repo swept then still has live state there. Treating a root miss as "no ledger" would re-triage a sweep
+  already in progress and discard the operator's recorded approval and per-batch states — the same loss this
+  ruling exists to prevent, arriving from the other direction.
+  - Root `issue-sweep-ledger.json` exists → use it.
+  - Root absent but `.git/issue-sweep-ledger.json` present → **migrate before reading**:
+    1. `git check-ignore -q issue-sweep-ledger.json`. If the root path is **not** ignored, **stop and tell the
+       operator** — do not edit `.gitignore` mid-sweep and do not copy anything yet. Editing a tracked file on
+       a protected branch dirties the primary checkout and needs an MR of its own, which is not a thing to
+       start while holding live sweep state.
+    2. Copy it to the root and verify the copy byte-for-byte.
+    3. Rename the old one to `.git/issue-sweep-ledger.json.migrated` so this branch cannot fire twice.
+    4. Say in your first message that you did this and why.
+- Neither → fresh sweep, start Phase 0.
+- **The ledger must parse and must be recognisable.** If it does not parse as JSON, or `phase` is not one of
+  the five listed values, or a batch `state` is not one of the listed states, **stop and show the operator the
+  file** — naming the unrecognised value. Never start a fresh sweep over a ledger you could not read, and never
+  guess what an unknown state meant: an unreadable ledger is the case where the operator's recorded approval is
+  most likely still in there.
+  - **Expect this to fire on real ledgers.** The vocabulary above is what this file specifies, not what every
+    sweep has written. AoP's live ledger (checked 2026-10-18) carries `phase: "round-4-unattended-partial"` and
+    batch states `complete` / `held-on-mr11` / `remaining`, none of which are listed here. Such a ledger
+    migrates and then stops for the operator rather than resuming — deliberately, because 15 batches and a
+    recorded approval are exactly what must not be guessed at.
+
+**Evaluate these in order and take the FIRST that matches — several can match at once, and the order is what
+decides. The list is deliberately TOTAL: the last rule is a catch-all, so every ledger matches something. If
+you ever find one that matches nothing, that is a bug in this list, not licence to improvise: stop and show
+the operator.**
+
+- **`approval: null` → you are still waiting for the operator.** Re-present the plan briefly and stop again.
+  **This outranks every rule below it**, including RESUME: a ledger written at the plan gate has all batches
+  `queued`, which the RESUME rule below would otherwise match, and "continue from its recorded states" with an
+  unapproved plan means dispatching batches the operator never agreed to. Approval is checked first, always.
+- **A ledger with at least one batch, ALL of them `merged`/`parked` → a previous wrap-up did NOT complete.**
+  Keyed on the batch states, **whatever `phase` says** — the states are written on every transition, while
+  `phase` is not, so a stale label must not decide this. ("At least one" matters: `batches: []` satisfies
+  "all terminal" vacuously, and a zero-batch ledger is not a stalled wrap-up.) A ledger that still exists with
+  nothing left to execute is the sanctioned retain-on-doubt outcome of the delete gate below: it is here
+  precisely because a check did not pass. Do **not** read it as a finished sweep and do **not** start Phase 0
+  — that would overwrite the state the gate kept.
+  - **Resume from the START of wrap-up, not from the delete gate.** Wrap-up is idempotent and its earlier
+    steps are the ones you must not skip: it sets `phase`, re-derives counts from the forge, and checks
+    whether Phase 4 still has eligible candidates. Jumping straight to the gate would skip fold-in and the
+    consolidated instruction-file ask.
+  - This branch also matches a **healthy** mid-sweep ledger — between the last batch of one fold-in round
+    merging and the next round's batches being written, every batch is terminal. Resuming at the top of
+    wrap-up handles that case correctly on its own: the "not finished while Phase 4 has eligible candidates"
+    bullet routes it back to fold-in. Report which gate check is outstanding once you actually reach the
+    gate, not before — you do not yet know that a gate ran.
 - Ledger exists with any batch not `merged`/`parked` → this invocation is a RESUME (the harness replays commands on reconnects and background-agent completions). Do NOT re-triage or re-plan. Reload the ledger and continue from its recorded states.
-- `phase: plan-gate` with `approval: null` → you are still waiting for the operator. Re-present the plan briefly and stop again.
+- **Anything else → stop and show the operator the file.** In practice this is an approved ledger with
+  `batches: []`, which the two rules above deliberately exclude — neither "at least one, all terminal" nor
+  "any non-terminal" can match an empty list. A recorded approval with no batches is not a state this skill
+  produces, so do not guess what it meant and do not start Phase 0 over it.
 
 ## Checkpointing — SESSION.md at milestones (supervisor only)
 
@@ -61,7 +123,7 @@ Batch `state` walks `queued → executing → mr-open → ci-wait → audited �
 4. **Each fold-in round start** (Phase 4) — new round number, its issues.
 5. **Wrap-up** — final state.
 
-These are file writes, not operator check-ins — the "single checkpoint, no per-MR check-ins" rule at wrap-up still holds. Each checkpoint's "In flight" must name the ledger path (`.git/issue-sweep-ledger.json`), the current round, and the per-batch states; "Next step" must be the literal next sweep action (e.g. "finalize MR #1712, then dispatch batch `rag-1690`"). A mid-sweep context loss should be resumable from SESSION.md + the ledger alone.
+These are file writes, not operator check-ins — the "single checkpoint, no per-MR check-ins" rule at wrap-up still holds. Each checkpoint's "In flight" must name the ledger path (`issue-sweep-ledger.json`, at the repository root), the current round, and the per-batch states; "Next step" must be the literal next sweep action (e.g. "finalize MR #1712, then dispatch batch `rag-1690`"). A mid-sweep context loss should be resumable from SESSION.md + the ledger alone.
 
 ## Phase 0 — Workspace hygiene (before triage)
 
@@ -173,7 +235,7 @@ The issue labels are task-capability tiers, not literal model IDs. Resolve the t
 
 1. **Operator declaration — authoritative.** The operator reads `/usage` (which reports the weekly limit for this tier) and states the headroom. It is good for that ISO week only: a declaration carrying a prior `iso_week` is STALE, not reusable.
 
-   **It is recorded in `~/.claude/fable-budget.json`, NOT in the sweep ledger.** The ledger lives in a repo's `.git/` — it is per-repo and per-sweep, so a declaration written there is invisible to the next sweep and to every other repo, and the operator would be asked again for an answer they already gave. The weekly account is a property of the ACCOUNT, not of a repository. Read that file at the budget gate before asking anything:
+   **It is recorded in `~/.claude/fable-budget.json`, NOT in the sweep ledger.** The ledger is per-repo and per-sweep and is deleted at wrap-up, so a declaration written there is invisible to the next sweep and to every other repo, and the operator would be asked again for an answer they already gave. The weekly account is a property of the ACCOUNT, not of a repository. Read that file at the budget gate before asking anything:
 
    ```json
    {"weeks": {"2026-W42": {"state": "exhausted", "source": "operator",
@@ -398,6 +460,10 @@ Failures don't block the sweep: a batch that can't complete is reported in the f
 
 ## Wrap-up (single checkpoint — no per-MR check-ins)
 
+- **First, set `phase: "wrap-up"` in the ledger and write it.** `phase` is otherwise only ever set once (at
+  the plan gate), so without this it carries a stale label into wrap-up — and the re-entrancy branch that
+  catches a retained ledger would be reasoning from a value nothing maintains. That branch keys on the batch
+  states for exactly this reason; setting `phase` here keeps the label honest rather than load-bearing.
 - **Derive counts from the forge, never from a hand-kept tally.** `glab api --paginate "projects/:id/issues?state=closed&updated_after=<YYYY-MM-DD>T00:00:00Z" | jq -s '[.[][]|select(.closed_at|startswith("<YYYY-MM-DD>"))]|length'` and the matching `created_after` query are authoritative and cannot drift; a ledger tally can and does — a supervisor reported "23 closed / 10 filed" against an actual 22 and 14. **An un-paginated list silently truncates** (`--per-page`/limit): the same question returned 16, then 18, then 22 as the limit rose, each looking like a real measurement. Always `--paginate`, or read `X-Total` (`glab api … -i`). Keep in the ledger only what the forge cannot answer — batch-to-agent mapping, operator rulings, sequencing constraints, verdicts — and query everything else at the moment you report it.
 - **The sweep is not finished while any ledger batch is neither `merged` nor `parked`, or while Phase 4 has eligible candidates and hasn't hit a stop condition.** Reconcile the ledger against `glab mr list --label auto-triaged` (open by default) first — an MR the ledger doesn't account for is a bookkeeping bug to fix, not noise.
 - **Acceptance re-check on the whole close-set.** Every issue this sweep closed — merged-MR closes, `closed_stale`, and fold-in closes — must have a recorded verifier verdict of `met` (or `partial` with a live remainder issue). Anything closed without one: verify it now against the merged diff, and **reopen it with a comment** if it doesn't hold. An issue closed on an unverified claim is worse than one left open — the next sweep won't look at it again.
@@ -409,7 +475,13 @@ Failures don't block the sweep: a batch that can't complete is reported in the f
   - **Close the loop: if an item is parked pending an operator decision, or blocked on a human-only action, apply `deferred` (or `needs-human-fix`) to its issue.** That label is what makes the next sweep skip it at fetch time (Phase 1 #1) instead of re-triaging and re-planning a settled call. Say in the wrap-up which issues you labeled — the operator removes the label to put one back in scope.
   - Speculative, cosmetic-only, or would-not-survive-review → **drop it, with a one-line rationale in the wrap-up table** — a tracker full of nits is how real bugs drown. The operator can veto any drop.
   The sweep is not done until every such item is dispositioned.
-- **Instruction-file changes — one consolidated ask, at the end, never mid-sweep.** Collect every `instruction_updates` entry from the ledger, dedupe them, and present a single table: `File | Section | What changed | Proposed edit | Invalidated?`. Sort `invalidated: true` rows first — those are places the repo's own docs are now WRONG because of what this sweep merged, and leaving them is how the next session gets misled. Then:
+- **Instruction-file changes — one consolidated ask, at the end, never mid-sweep.** **Re-entrant: ask only if
+  you have not already.** A retained-ledger resume re-enters wrap-up from the top, so before asking, look for
+  an existing `docs/*` MR or `deferred` issue carrying this table — **those are the durable record of the
+  answer**, since the ledger has no field for it. Found one → do not re-ask, but **still finish it**: an
+  unmerged `docs/*` MR must be merged before close-out, exactly as if you had just opened it. Asking twice
+  wastes the operator's attention; answering twice files a duplicate `deferred` issue.
+  Collect every `instruction_updates` entry from the ledger, dedupe them, and present a single table: `File | Section | What changed | Proposed edit | Invalidated?`. Sort `invalidated: true` rows first — those are places the repo's own docs are now WRONG because of what this sweep merged, and leaving them is how the next session gets misled. Then:
   - Operator approves (all, some, or edited) → land them in **one** `docs/*` MR (doc-only ⇒ audit-light: `pre-pr-reviewer` still required, `d091-reviewer` not — D-395), merged before the sweep closes out.
   - Operator defers or doesn't answer → file one issue carrying the table, labeled `deferred`, and say so in the checkpoint. Never apply an instruction-file edit without the operator's word, and never leave an `invalidated: true` row with no issue.
 - **Workspace cleanup (final).** Re-run Phase 0's hygiene: `git worktree prune` plus `git worktree remove` for every `.claude/worktrees/` tree this sweep created; delete merged `feature/sweep-*` branches locally and on the remote; `git fetch --prune origin`. Confirm `git -C <primary checkout> status --porcelain` is clean and that no sweep branch or worktree survives except ones tied to a still-open MR. Report the counts, and list anything you deliberately left (with why) — a worktree holding unpushed work is the operator's call, not yours to force-remove.
@@ -420,5 +492,43 @@ Failures don't block the sweep: a batch that can't complete is reported in the f
 
   A healthy sweep is net-negative. **State the direction in words, not just a sign** — "189 open, up 2 on the day" cannot be misread the way "net −8" can. If filed ≥ closed, say so plainly and name which filed issues were audit findings or en-route noticings that passed the inline-fix criteria, and which eligible fold-in candidates you didn't work and why — each of those is a miss against this skill, not a judgment call. A tracker that grew because independent verification found real defects is a *good* outcome reported honestly; dressing it as a reduction is not.
 - Supervised and below-cutoff items still open, so the operator can queue a follow-up sweep.
-- Final `SESSION.md` checkpoint (milestone 5): sweep complete, ledger deleted, what's left for the operator. Add a MEMORY entry only if the sweep produced a decision worth logging (not for routine sweeps).
-- Delete `.git/issue-sweep-ledger.json`.
+- **Write a durable record BEFORE deleting anything.** The ledger holds the operator's verbatim approval, the
+  closed/filed sets and the accumulated `instruction_updates`, and the working file is the only place they
+  live. Do this *after* the consolidated instruction-file ask above — `instruction_updates` is not final until
+  the operator has answered it.
+  - **Re-entrant: if a digest file or an open digest MR for this sweep already exists, UPDATE it.** Do not
+    create a second one. The retain-on-doubt branch above resumes here after a gate check failed, and the
+    commonest failure is check 2 (not pushed) — which means the digest already exists. Re-running this step
+    blind produces a duplicate digest MR. ("Wrap-up is idempotent" is only true if each step makes it so —
+    the consolidated instruction-file ask above carries its own re-entrancy rule for the same reason.)
+  - **Where it goes.** A digest file committed to the repo, on a branch, merged by MR. `dev` is protected, so
+    "commit it" is never a direct commit — and a commit that only exists on this laptop is not a durable
+    record. Fold it into the wrap-up instruction-file MR if one is open; otherwise open a `docs/*` MR of its
+    own. Doc-only ⇒ `pre-pr-reviewer` required, `d091-reviewer` not (D-395).
+  - **What it contains.** The operator's verbatim approval text, the closed set, the filed set, every
+    `instruction_updates` entry, and the final net-ledger line. Harvey has `src/cli/sweep-digest.ts`; **this
+    repo has no such tool, so write the content by hand** and say in the wrap-up where it landed.
+  - Also drop the full ledger body into the local archive at
+    `~/.codex/issue-backups/<host>/<owner>/<repo>/sweep-ledgers/` (`mkdir -p` it — it may not exist yet).
+    That archive is local-only: never commit, push or upload it.
+- **Then, and only then, delete the working state** — the root `issue-sweep-ledger.json` **and** any
+  `.git/issue-sweep-ledger.json*` left from a migration. Leaving the `.git/` copy behind means the next
+  invocation finds root absent, migrates a *finished* sweep, and reads it as a RESUME.
+- **The delete gate is a checklist, and any failure or doubt keeps the ledger.** Delete only once you have
+  confirmed, by looking rather than by recollection:
+  1. the digest file exists and contains the approval text, the closed set, the filed set and
+     `instruction_updates` — not merely that a write command returned success;
+  2. its commit is on a branch that is **pushed**, or in an open MR;
+  3. the archive copy exists **and is non-empty** — `test -s`, not `test -f`;
+  4. the digest's closed and filed counts match **the forge queries from the first wrap-up bullet, re-run
+     now** — not a tally in the ledger, which does not hold those fields and which that bullet forbids
+     relying on anyway. You wrote the digest, so you are the last party who would notice it disagreeing with
+     reality; re-query rather than trusting your own arithmetic. (Those queries filter on a single day, so a
+     sweep that crossed midnight will show a mismatch that is an artefact — widen the range to the sweep's
+     span and say so, rather than waving the check through.)
+  Any of these failing, erroring, or being something you are unsure of → **keep the ledger**, say so in the
+  wrap-up, and name which check did not pass. A sweep that ends with the ledger still present and an honest
+  note is a good outcome; one that deletes on an unverified write is the defect this section exists to prevent.
+- Final `SESSION.md` checkpoint (milestone 5): sweep complete, whether the ledger was deleted or retained (and
+  why, if retained), what's left for the operator. Add a MEMORY entry only if the sweep produced a decision
+  worth logging (not for routine sweeps).
