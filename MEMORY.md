@@ -4,6 +4,110 @@ Newest entries on top.
 
 ---
 
+## D-404 — 2026-10-19 — Script CLIs decide "am I the entry point?" by realpath, through one pinned helper, and the census enforcing it is exact rather than a floor
+
+**Decision.** Every guarded script CLI spells its entry check exactly `if (isMainModule(import.meta.url)) {`, delegating to `scripts/lib/is-main-module.mjs`, which realpath-resolves **both** sides. `tests/unit/scripts/main-guard-alias.test.ts:363` enforces that literal spelling with a regex, so a divergent spelling fails a test. **36** script CLIs are converted.
+
+**Why.** Spelling-comparison guards (`import.meta.url === pathToFileURL(process.argv[1]).href` and relatives) make a symlink-invoked CLI `exit 0` **without running its check** — a failing gate silently becoming a passing one (#563). Realpathing both sides is the fix; routing every CLI through one helper is what makes it auditable.
+
+**The helper is `.mjs`, not `.ts`, on purpose.** Five `check:*` package scripts run `node scripts/…` directly with no tsx loader — `check:action-runtimes`, `check:auth-error`, `check:node-runtime`, `check:page-service-role`, `check:pii-columns` — and **three of them import the helper** (`check:action-runtimes`, `check:node-runtime`, `check:pii-columns`). A `.ts` helper would not load for those three; the other two are why the constraint will not go away. `is-main-module.mjs:1-3` names only the three importers, which is the tighter claim and the one to trust if the two ever diverge.
+
+**It throws rather than reporting not-main.** `selfPath` is resolved **outside** the try, so a caller with no real module file (`node -e`, a REPL) raises instead of returning `false`. Swallowing that into `false` would skip the CLI with exit 0 — the #563 failure direction reintroduced as the error path of its own fix. Fail-closed, [[D-091]] #2. No in-tree caller does this; all 36 pass `import.meta.url` from a real file.
+
+**Pinned in the reviewed contract.** `ci/gitlab/refresh-contract.rb`'s `guard_paths` now lists **6** scripts, the helper among them. Five *pinned* guards delegate "do I run at all?" to it, so an unpinned helper could neuter all five without changing one pinned byte.
+
+**The census is `toBe(36)`, not `>=`.** A floor goes slack the moment a 37th guard lands, and the hole it was protecting reopens unobserved.
+
+**Residual, accepted.** A guard hoisting **both** sides into locals is invisible to any token predicate. The alternative — a whole-file regex instead of statement chunking — flags **49 of 82** files, **14** of them not guarded scripts, so it was rejected. AST analysis was judged disproportionate for a test. Consequence stated plainly: a *revert* of a converted guard is caught by the exact count; a *newly written* hand-rolled guard in a new script is caught by nothing.
+
+**The durable lesson is about evidence, not guards.** Across nine audit rounds, auditors found several false statements in this test file's own prose, and the recurring shape was the same: **a claim about what the baseline tree contains, made from a grep of the working tree** — where the MR had already changed the thing being described. One such claim was confirmed by a second auditor and by my own brief before a third refused it and cited `git show`. When stating a fact about the baseline, read `origin/dev`, not the checkout. Relatedly, this file's bare anchors are merged-tree-relative and its `origin/dev` anchors are explicitly prefixed; I regressed a correct anchor by inferring the opposite convention from a prefixed citation.
+
+**Rejected.** (1) A `>=` floor for the census. (2) A whole-file regex in place of statement chunking (49/82 false positives). (3) AST analysis to close the both-sides-hoisted residual. (4) Converting the four `ci/gitlab/*.mjs` entry guards in the same MR — they already realpath both sides; split to **#609**. (5) Pinning the contract machinery's own state here — **#613**.
+
+**Related artifacts.** MR !28; #563, #609, #613; `scripts/lib/is-main-module.mjs`, `tests/unit/scripts/main-guard-alias.test.ts`, `ci/gitlab/refresh-contract.rb`; refs [[D-091]].
+
+---
+
+## D-403 — 2026-10-19 — MR !30 falsifies three of D-397's recorded facts, and one of them is now harmful advice
+
+**Decision.** [[D-397]] is superseded on three points by MR !30 (#601 / #596 / #586 / #564). D-397 is merged and `MEMORY.md` is append-only, so this entry supersedes it rather than editing it. **This entry must reach `dev` before MR !30 does** — the third point below becomes actively wrong the moment that MR lands, and a reader following D-397 as written would re-open the hole it closes.
+
+**1. The eight-heavy-jobs sentence is now inexact for one job.** D-397 records that the eight heavy jobs — `guards_build`, `typecheck`, `lint`, **`unit_tests`**, `cve_scan`, `contract_tests`, `gitlab_migration_validation`, `semgrep_source_analysis` — "run only when the diff touches a code path" via `.code_change_rules`. Since #601, `unit_tests` carries **its own agent-tree rule** for `.claude/**`, `.codex/**` and `.agents/**`. The other seven keep their bare `extends:`, but their **coverage narrows**: #601 moves those three globs *out of* the shared list, so all seven stop running on an agent-tree-only MR. Before #601 the shared list carried them and all eight ran — the change removes seven jobs' coverage, it does not add one job's.
+
+**2. "Because the class is currently empty" is falsified.** D-397 justified a gap on the grounds that the class of runtime-read Markdown outside the code trees was empty. It is not: the guard at `ci/gitlab/test-docs-only-classification.mjs` now acknowledges **22** reader→document rows, across **13** distinct reader files (`check-memory-decision-collision.ts` and `scripts/funes-memory.ts` account for 3 rows each, `tests/unit/scripts/funes-memory.test.ts` for 4). The conclusion stands either way — the class D-397 called empty is genuinely non-empty — but the figure counts rows, not readers.
+
+**3. The recorded mitigation is now harmful, and this is the point that matters.** `MEMORY.md`'s D-397 says *"the one-off mitigation — add the directory to `CODE_TREES` in both classifiers — is cheap and enforced by the parity guard once made."* **Do not do this for an agent tree.** Since #601, an **agent** tree in `CODE_TREES` skips every heavy job *except* `unit_tests`, so "fixing" one that way removes the **seven**-job coverage it was meant to add. (True of the three agent trees only — `CODE_TREES`' **first** entry, `apps/main/content/help/`, is matched by `apps/**/*` and still runs all eight — the array is `["apps/main/content/help/", ".claude/", ".agents/", ".codex/"]` in both copies (`ci/gitlab/verify-audit-markers.sh:44`, stable across both refs; the `.mjs` copy is cited **without** a line anchor on purpose — same reason as the semgrep anchor above: `CODE_TREES` is `:25` on `dev` and `:31` at !30's head, because !30 rewrites that file, so any number here is stale on one side of the merge this entry is sequenced around), so the non-agent entry leads rather than trails. Conflating `CODE_TREES` with `.code_change_rules` is precisely the error this paragraph warns against.) MR !30 therefore splits the constants: `CODE_TREES` is unchanged and still byte-pinned against the shell copy, and a new `HEAVY_JOB_TREES` drives the scan resolver and the guard's printed remediation. The split's premise is **machine-checked** — each `HEAVY_JOB_TREES` entry must be in `CODE_TREES` *and* matched by `.code_change_rules` — and a `d091-reviewer` audit confirmed the assertion fires in both directions, including on the exact collapse `const HEAVY_JOB_TREES = CODE_TREES;`. The printed remediation now names `HEAVY_JOB_TREES` and says explicitly **not** the agent trees.
+
+**#601's safety premise was checked independently, and holds.** Of the seven jobs that stop running for an agent-tree-only MR, **none validates `.claude/**` content**: the `semgrep_source_analysis` job scans only `apps packages scripts` (no line anchor on purpose — it is `:391` on `dev` and `:413` at !30's head, so any number here is stale on one side), `lint` and `typecheck` are workspace-recursive and reach nothing there, and nothing under the agent trees is byte-pinned. `audit_marker_gate` and `classification_guard` remain ungated on every MR. So routing the agent trees to `unit_tests` alone loses no coverage that existed.
+
+**Rejected.** (1) Editing D-397 in place — it is merged, and the record on `dev` is the one being protected ([[D-396]]). (2) Letting MR !30 merge first and correcting the log afterwards — that leaves harmful guidance live for exactly the window in which someone reading about the new split would consult D-397. (3) Collapsing `HEAVY_JOB_TREES` back into `CODE_TREES` for simplicity — the machine-checked assertion exists specifically to stop this, and fails with a message explaining why.
+
+**Residual, filed not fixed.** The `<md-directory-scan>` row binds to the directory a file **names**, not the one its scan **uses** — **#621**. A comment-stripper gap that re-opened the original hole for keyword-preceded regex literals was caught by audit and fixed in the MR.
+
+**Related artifacts.** MR !30; #601, #596, #586, #564, #621; `ci/gitlab/test-docs-only-classification.mjs`, `ci/gitlab/runtime-markdown-readers-baseline.txt`, `ci/gitlab/pipeline-contract.json`; refs [[D-397]] [[D-395]] [[D-396]] [[D-091]].
+
+---
+
+## D-401 — 2026-10-19 — RAG retrieval-log detail retention is 90–91 days, and the UTC-midnight bound is enforced in the function, not trusted to callers
+
+**Decision.** Every bound the retrieval-log retention cron derives is floored to a UTC midnight (`utcDayStart`, `apps/rag/src/lib/retention-window.ts`), making the detail-retention window **90–91 days rather than a rolling 90**. The repaired `public.aggregate_retrieval_log_pre_cutoff` **rejects** any `p_cutoff` that is not a UTC midnight, raising SQLSTATE `22023`, instead of flooring it internally.
+
+**Why.** A rolling `Date.now() - 90d` bound evaluated at a `15 3 * * *` cron straddles two UTC days. The opening day already carries last night's row, the collision is silently discarded by the aggregate's `ON CONFLICT DO NOTHING`, and the retention `DELETE` then retires that detail on the same bound — permanent loss of **3h15m of every UTC day**, 13.5% recorded against 86.5% destroyed. Flooring every bound to a UTC midnight closes it, and necessarily widens the window to 90–91 days: no alignment holding exactly 90 days preserves whole UTC days.
+
+Enforcement moved into the function because migrations are **append-only once merged**. "Every bound is a UTC midnight" was caller discipline plus a comment while the signature accepted any `TIMESTAMPTZ`, so a second caller added later — a backfill script, an admin tool — would re-open the loss with no diagnostic. The invariant is now enforced where it is defined.
+
+**Rejected.** (1) **`date_trunc` flooring inside the function** — it would aggregate a narrower window than the caller's `DELETE` retires, destroying detail that was never summarised; a rejection carries no such divergence risk. This is also why a *permanent narrowing of a shared RPC's accepted domain* was accepted: a future backfill hitting `22023` is a loud, recoverable failure, where silent flooring is not. (2) **Leaving it as caller discipline plus a comment** — a second caller re-opens the loss, and the file cannot be edited afterwards. (3) **Any other alignment holding exactly 90 days** — none preserves whole UTC days.
+
+**Known residual, filed not fixed.** The guard accepts `timestamptz 'infinity'`: `date_trunc('day','infinity')` returns `infinity`, so the `<>` test is false. Measured `ACCEPT rows=2` on PostgreSQL 17.10 by a `d091-reviewer` audit. Unreachable from the shipped caller — `bound.toISOString()` throws `RangeError` on a non-finite `Date` — so it was not folded into this append-only migration. **#617.**
+
+**Related artifacts.** MR !29 (merged as squash `7ac57cfb`), #562, #617; `apps/rag/supabase/migrations/20261019201736_retrieval_log_aggregate_occurred_at.sql:74-78`; `apps/rag/src/lib/retention-window.ts`; refs [[D-363]] [[D-288]] [[D-091]].
+
+---
+
+## D-402 — 2026-10-19 — The RAG retention cron throws on failure instead of returning `{ok:false}`, deliberately diverging from its sibling crons
+
+**Decision.** `retrieval-log-aggregate` **throws** on any failure path rather than returning `{ ok: false }`, and declares an `onFailure` hook logging a `PAGE PLATFORM ADMIN` line that names the lapsed retention obligation. Its sibling RAG crons keep the `{ ok: false }` shape; this is a deliberate local divergence, **not** adopted repo-wide.
+
+**Why.** Inngest records a *returned* value as a successful run. That is the exact mechanism by which **#562 survived**: a `42703` on every invocation since migration `0017`, every run reported green. For a **retention** cron a silent no-op is not a degraded result — the source table grows unbounded and the §6.12 obligation lapses unobserved. Throwing is retry-safe here: the RPC is `ON CONFLICT DO NOTHING` and the `DELETE` is bounded by the same instant.
+
+A throw alone is still only visible to someone opening run history — the same invisibility class as #562 itself, and as **#1273**, the sibling RAG cron that "never ran in prod for weeks". Hence the `onFailure` page, matching `tenant-registry-reconcile.ts:44-53`'s shape. RAG has no direct pager channel; this is the house convention for that.
+
+**Rejected.** Keeping `{ ok: false }` for consistency with the sibling crons — consistency here preserves precisely the failure mode that hid the bug for the entire life of the function. Not generalised to the siblings, which are not destructive-retention paths.
+
+**Caveat worth keeping.** This entry describes a decision whose observability half is currently inert: **no scheduled pipeline has ever run on GitLab** (zero `pipeline_schedules`, zero `source=schedule` pipelines — [[D-400]], #606), and the regression covering this handler executes in no CI job at all (**#618**). The `onFailure` page is correct and untriggered.
+
+**Related artifacts.** MR !29 (merged as squash `7ac57cfb`), #562, #618, #606; `apps/rag/src/inngest/retrieval-log-aggregate.ts`; refs [[D-400]] [[D-091]].
+
+---
+
+## D-400 — 2026-10-19 — Issue sweep: the backlog was two-thirds stale, so reconciliation replaced execution; five CI schedules are dormant; the grants snapshot covers ordinary tables only
+
+**Decision / event.** The 2026-10-19 sweep triaged all 162 sweepable issues (175 open, 13 dropped on never-triage labels) and then **inverted its own plan**. Phase 1.5 investigated the 8 highest-priority unsized issues — **#275, #276, #277, #278, #300, #321, #376, #442** — and **7 of the 8 were already fixed on `dev`** (#321 was half-fixed). #575's list of stale-open issues covers **111 of this sweep's 162**, including **28 of the 30** the plan had slated for execution. The plan was rebuilt around read-only verify-and-close over the stale set plus the handful of genuinely live issues. Measured at 2026-10-19 22:00Z, with the sweep still in flight (MRs !28–!31 open): **101 closed with cited commit + `file:line` evidence, 12 filed (#604–#615).**
+
+**Why.** Dispatching executors at 28 already-fixed issues would have spent a worktree, an MR, a CI run and two audits each to discover what a read-only check found in minutes. The hit rate held: of the three issues an agent examined in depth on the *non-stale* side (#558, #563, #395), **two were also already fixed**.
+
+**What #575 actually measured — stated precisely, because an earlier draft of this entry got it wrong.** #575's evidence is a `gh issue list --state open` run captured at **2026-09-07 02:13 UTC**, showing only **42** issues open on GitHub, against 112 recovered issues that are open here on recorded-OPEN evidence. It does **not** contain a 2026-07-07 capture date, and it makes no claim about a July fix batch. (`2026-07-09` does appear once in #575 — inside listed issue #370's title — which is not a claim about a fix batch either.) The first draft of this entry asserted "the migration captured issue state on 2026-07-07 and a large batch of fixes landed on 2026-07-09" and credited that to #575; a `pre-pr-reviewer` audit of MR !31 found `2026-07-07` appears nowhere in #575, and I confirmed that independently. The July framing came from this sweep's own reconciliation agents, several of which observed fixing commits dated 2026-07-09 — which is corroborating, not the same claim, and not #575's.
+
+**#575's list is not exhaustive — that is the durable lesson.** #558 and #395 were both closed as already-fixed and **neither was on it**. The 34 gated and 15 unsized issues this sweep set aside were excluded on *supervision and blockers*, never verified against `dev`. A pass over them will likely close more. Three is a small sample, so this is a lead, not a measured rate.
+
+**Every scheduled CI job has been dormant since the migration.** Measured: `pipeline_schedules` is empty and **zero `source=schedule` pipelines have ever run**. `.gitlab-ci.yml:4` admits five kinds — `nightly`, `contracts`, `dependencies`, `prod-drift`, `supabase-advisor` — each with a job gated on it. So the DB-gated suites (the ones `pnpm verify` cannot run locally) have **never executed on GitLab**, and neither has the prod RLS/grants/ledger drift check. Bears on #605, #535, #571 and #447; recorded on **#606**. Creating the schedules is an operator action with cost implications and was not taken.
+
+**The grants snapshot covers ordinary tables only.** `scripts/grants-snapshot.ts` filters `relkind='r'` and table DML privileges, so `FUNCTION` `EXECUTE` ACLs — and **views, materialized views, sequences and foreign tables** — are never captured. A brand-new grant on any of them nets zero snapshot delta, exactly as much as a re-asserted one. `docs/runbooks/migrations.md` item 1 now says so, and names `public.attribution_rollup` as the trap: a materialized view with real grants, absent from the snapshot, that reads like a table. Grants on all of these are covered by **no** repo-wide guard.
+
+**Rejected.** (1) The first wording for that runbook change — *"a GRANT that merely re-asserts an existing ACL produces no delta"* — rejected on review: the premise was wrong (the reason is the snapshot's scope, not `CREATE OR REPLACE` preserving the ACL), and keyed on "believed redundant" it would have generalised to **table** grants, excusing regeneration exactly where the #544/#546 class bites. (2) Demoting `fable`-tier issues to `opus` under a spent budget — excluded instead, since demotion ships an architecture call at a tier already judged insufficient, invisibly. (3) Dropping the ~210 advisor-flagged unused indexes alongside #395's four FK indexes — destructive, needs its own MR after a read-switchover per D-091 #13; split to #611.
+
+**A stored agent memory was corrected.** `reference_rag_migrations_psql.md` advised applying RAG migrations with `psql -f`. [[D-288]] forbids exactly that after raw psql desynced the prod ledger, and [[D-363]] repeats `supabase db push --db-url` for RAG. The note was written 2026-06-06 and went stale rather than ever being right.
+
+**Production runs five weeks behind its own database.** Production code is `2f3ca7dd` (release/0.9.4, 2026-07-29), read from the live health endpoint and corroborated by its field set matching that exact commit; the prod DB ledger is current through 2026-09-02. So D-383's revoke of `authenticated` SELECT on `email_log`/`email_suppressions` is live against the July build, unaudited — filed as **#614**. Separately, `scripts/check-production-version.sh` cannot pass against production today (it requires a `commitSource` field prod predates), so D-385's gate is inert until the next deploy.
+
+**In flight as of the 22:00Z measurement; !29 has since merged as squash `7ac57cfb`:** MR !28 (#563 symlink-safe entry guards), !29 (#562 retrieval-log aggregation), !30 (#601 agent-tree `unit_tests` rule, #596 runtime-Markdown guard, #586 ceiling, #564 counter diagnostics), !31 (this entry). D-397's "eight heavy jobs run only on `.code_change_rules` paths" becomes inexact for `unit_tests` only once !30 lands.
+
+**Audits earned their cost three times.** On !29, a rolling 03:15 UTC cutoff against a date-keyed `ON CONFLICT DO NOTHING` bucket would have permanently recorded **13.5% of each day and destroyed 86.5%** — and that MR converted a dormant 42703 into a live deletion path. On !28, the new shared helper was **not byte-pinned** while five pinned guards depended on it; the same class one level up went to **#613**. On !31, this entry's own closure count and its #575 attribution were both wrong.
+
+**Related artifacts.** MRs !28/!29/!30/!31; issues #604–#615 **as of the 22:00Z measurement above** — the sweep continued past it and the live range is wider (#616–#621 were filed afterwards); the wrap-up digest carries the final set; `docs/runbooks/migrations.md`, `docs/runbooks/pr-workflow.md`; refs [[D-397]] [[D-395]] [[D-288]] [[D-363]] [[D-383]] [[D-385]] [[D-091]].
+
+---
+
 ## D-399 — 2026-10-18 — The sweep ledger moves out of `.git/`, deletes only after a verified digest, and its re-entrancy rules are now ordered and total
 
 **Decision.** `/issue-sweep`'s ledger lives at `issue-sweep-ledger.json` in the **supervisor's primary checkout** root, gitignored, not in `.git/`. Wrap-up sets `phase: "wrap-up"`, writes a digest — the operator's verbatim approval, the closed and filed sets, every `instruction_updates` entry, the net-ledger line — commits it on a branch, and deletes the working ledger plus any `.git/` copy only once a four-point gate passes: the digest's *contents* verified, its commit **pushed or in an open MR**, the archive copy non-empty, and its counts matching **the forge queries re-run at that moment**. Any failure or doubt keeps the ledger. The re-entrancy guard reads both locations, root first, migrates an old one, and evaluates its rules **in a stated order, with a catch-all**. Operator ruling, from Harvey #1428 and atc#599.
