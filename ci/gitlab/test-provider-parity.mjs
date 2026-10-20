@@ -15,6 +15,8 @@ for (const dir of ["ci/gitlab", "scripts", "apps/main", "apps/rag"]) mkdirSync(p
 mkdirSync(bin);
 for (const file of ["assert-git-metadata.sh", "assert-protected-integration-ref.sh", "database-isolation.sh", "nightly-tests.sh", "owned-isolation-provenance.mjs", "prepare-test-db.sh", "prod-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
 cpSync(path.join(root, "scripts/check-critical-rag-db.ts"), path.join(repo, "scripts/check-critical-rag-db.ts"));
+mkdirSync(path.join(repo, "scripts/lib"), { recursive: true });
+cpSync(path.join(root, "scripts/lib/is-main-module.mjs"), path.join(repo, "scripts/lib/is-main-module.mjs"));
 cpSync(path.join(root, ".gitignore"), path.join(repo, ".gitignore"));
 writeFileSync(path.join(repo, "package.json"), '{"type":"module"}\n');
 const env = {

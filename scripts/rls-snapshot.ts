@@ -12,6 +12,7 @@
 // script can compare them without target-specific logic.
 
 import postgres from "postgres";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 export type Target = "main" | "rag";
 
@@ -159,7 +160,7 @@ export async function generateSnapshot(target: Target = "main"): Promise<string>
 }
 
 // Module-as-script: only run when invoked directly (allow generateSnapshot to be imported by the diff script).
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   let target: Target;
   try {
     target = parseTarget(process.argv.slice(2));

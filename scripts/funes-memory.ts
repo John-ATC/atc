@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 export const FUNES_VERSION = "1.3.0";
 
@@ -615,7 +616,7 @@ export function runCli(args: string[], options: RuntimeOptions = {}): void {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
+if (isMainModule(import.meta.url)) {
   try {
     runCli(process.argv.slice(2));
   } catch (error) {

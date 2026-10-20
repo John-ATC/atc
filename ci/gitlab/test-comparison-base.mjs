@@ -83,7 +83,8 @@ try {
 
   if (consumers) {
     symlinkSync(path.join(root, "node_modules"), path.join(repo, "node_modules"), "dir");
-    for (const file of ["check-policy-snapshot.ts", "check-migration-collision.ts", "check-memory-decision-collision.ts", "check-migration-ledger.ts", "lib/ci-comparison-base.ts", "lib/redact-secrets.ts"]) {
+    // lib/is-main-module.mjs: every guard below routes its main block through it (#563), so a fixture repo without it dies MODULE_NOT_FOUND before the assertion under test.
+    for (const file of ["check-policy-snapshot.ts", "check-migration-collision.ts", "check-memory-decision-collision.ts", "check-migration-ledger.ts", "lib/ci-comparison-base.ts", "lib/is-main-module.mjs", "lib/redact-secrets.ts"]) {
       mkdirSync(path.dirname(path.join(repo, "scripts", file)), { recursive: true });
       cpSync(path.join(root, "scripts", file), path.join(repo, "scripts", file));
     }

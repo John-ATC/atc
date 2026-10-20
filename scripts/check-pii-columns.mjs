@@ -21,6 +21,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve, relative, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASELINE_FILE = join(ROOT, "scripts/pii-columns-baseline.txt");
@@ -372,7 +373,7 @@ function selftest() {
   process.exit(ok === cases.length ? 0 : 1);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   if (process.argv.includes("--selftest")) selftest();
   else if (process.argv.includes("--schema")) reportMode(process.argv[process.argv.indexOf("--schema") + 1]);
   else guardMode();

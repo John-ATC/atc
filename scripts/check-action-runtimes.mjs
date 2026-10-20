@@ -2,7 +2,8 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const REQUIRED_ACTION_MAJORS = Object.freeze({
   "actions/cache": "v6",
@@ -50,7 +51,7 @@ export function findActionRuntimeErrors(root = workflowDirectory) {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url)) {
   const errors = findActionRuntimeErrors();
   if (errors.length > 0) {
     console.error(["Workflow action runtime guard failed:", ...errors].join("\n"));

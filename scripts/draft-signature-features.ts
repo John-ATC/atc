@@ -42,8 +42,8 @@
 
 import { readFileSync, appendFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { pathToFileURL } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 // Repo-local, gitignored — not the shared OS /tmp (CodeQL "insecure temporary
 // file": a predictable /tmp path is a tamper/symlink surface for SQL an
@@ -234,7 +234,7 @@ async function main(): Promise<void> {
   console.log(`[signature] REVIEW ${DRAFT_PATH}, then apply ${SQL_PATH} to main by hand.`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url)) {
   main().catch((err) => {
     console.error(err);
     process.exit(1);

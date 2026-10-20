@@ -41,6 +41,7 @@ import {
   substitutePlaceholders,
   type Substitutions,
 } from "./lib/substitute-placeholders";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), "..");
 const FIXTURES_ROOT = path.join(REPO_ROOT, "tests/contracts/fixtures");
@@ -333,7 +334,7 @@ async function main(): Promise<void> {
 
 // Only run when invoked directly (`tsx scripts/record-contracts.ts`);
 // importing the module for unit tests must NOT trigger the recorder or exit.
-if (process.argv[1] && import.meta.url === url.pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url)) {
   main().catch((err: unknown) => {
     console.error(redactSecrets(err));
     process.exit(1);

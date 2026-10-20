@@ -42,6 +42,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE_REF = comparisonBase("MIGRATION_COLLISION_BASE_REF", REPO_ROOT);
@@ -249,6 +250,6 @@ function main(): void {
 
 // Only run when invoked directly (`tsx scripts/check-migration-collision.ts`);
 // importing the module for unit tests must NOT trigger the repo scan or exit.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main();
 }

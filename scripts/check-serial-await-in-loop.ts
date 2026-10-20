@@ -39,6 +39,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASELINE_FILE = path.join(REPO_ROOT, "scripts/serial-await-baseline.txt");
@@ -334,6 +335,6 @@ function main(): void {
 }
 
 // Only run main() when invoked directly (not when imported by the unit test).
-if (process.argv[1] && path.resolve(process.argv[1]).includes("check-serial-await-in-loop")) {
+if (isMainModule(import.meta.url)) {
   main();
 }

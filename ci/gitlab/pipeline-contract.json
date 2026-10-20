@@ -1359,7 +1359,7 @@
       "path": "ci/gitlab/test-bootstrap-install-profile.mjs"
     },
     {
-      "sha256": "f2eb0abf46f01dd4e9fbaa280cd41fa0fed0241dc109d3d62ccbf375a281619c",
+      "sha256": "7d4a3c303ebcfa6aeb6d8e0943cd1b03697aa0f3493869cab6bc772a74b6d9a9",
       "path": "ci/gitlab/test-comparison-base.mjs"
     },
     {
@@ -1411,7 +1411,7 @@
       "path": "ci/gitlab/test-pg-restore-filter.sh"
     },
     {
-      "sha256": "4b9f875ddafd4af68502b71d586a8c9c24a6e303a19f9c07569e528c593b790e",
+      "sha256": "7d3f3f445dbac6b4d95fc86366b523cd18f37a1c22314426b9cd70c900d22281",
       "path": "ci/gitlab/test-provider-parity.mjs"
     },
     {
@@ -1451,19 +1451,19 @@
       "path": "renovate.json"
     },
     {
-      "sha256": "73ea2e66fe503f4d125550b0138521a8202e17063202cffc75100d435887f3e1",
+      "sha256": "1c643814ddf08f8c28aea29c0e4e31065d4c0fbbcd63aec8f3472ab284bc725a",
       "path": "scripts/check-critical-rag-db.ts"
     },
     {
-      "sha256": "0d4a1e8ca6a7c2636d43e7260e4c42586e24e5e2ecb22809da088d3342e20f74",
+      "sha256": "617bf382d4ceb7385b2cd228558a8a7e7052bd7f3ff3a3e1557b31111409556f",
       "path": "scripts/check-memory-decision-collision.ts"
     },
     {
-      "sha256": "881fcac93fa7e5677bdda4b6d5797ff1a15e3073ae8332641554bf4c26a75bec",
+      "sha256": "fba02c5d9fb524aea054d9cac84d0ef0a8bfce1588e88e2556ef54f6ff7955eb",
       "path": "scripts/check-migration-collision.ts"
     },
     {
-      "sha256": "99affcd7660bb25554ed802f0c20989100568fdd0336d596c94f6e0e03a0d4bf",
+      "sha256": "45d30e8aa556c270a4cd8bfa9f553125f7966e88ed26ee403f9ec20c53eaa13f",
       "path": "scripts/check-migration-ledger.ts"
     },
     {
@@ -1475,11 +1475,15 @@
       "path": "scripts/lib/ci-comparison-base.ts"
     },
     {
+      "sha256": "9fc74618f3fc0fc5c965d567bd68d7d44430cc501b12d83e05515f795b1085c0",
+      "path": "scripts/lib/is-main-module.mjs"
+    },
+    {
       "sha256": "90effa45c93c87e835cf11a062f5267392025659a69e715fff4456a71bb42ce3",
       "path": "scripts/post-audit-comment.sh"
     },
     {
-      "sha256": "48f53e0ea52b2fd8558b621b7715685122317cedf68861064349720560a44047",
+      "sha256": "6b6d424fb567784b2ce5ad766c0251a0eaf39974e93caa1f36800e3903f77ae8",
       "path": "scripts/record-contracts.ts"
     },
     {

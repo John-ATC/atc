@@ -29,6 +29,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCAN_DIRS = ["apps/main/src", "apps/rag/src"];
@@ -354,6 +355,6 @@ function main(): void {
 
 // Only scan the repo when run directly (`tsx scripts/check-d091-anti-patterns.ts`);
 // importing the module for unit tests must NOT trigger the full-repo walk/exit.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main();
 }

@@ -18,6 +18,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import postgres from "postgres";
+import { isMainModule } from "./lib/is-main-module.mjs";
 import { redactSecrets } from "./lib/redact-secrets";
 
 const FIXTURES_DIR = resolve(__dirname, "..", "test-data", "fixtures");
@@ -155,7 +156,7 @@ async function main(): Promise<void> {
 }
 
 // Only run main when invoked as a script (not when imported by tests).
-if (require.main === module) {
+if (isMainModule(import.meta.url)) {
   main().catch((err) => {
     console.error("[load-fixtures] crashed:", redactSecrets(err));
     process.exit(1);
