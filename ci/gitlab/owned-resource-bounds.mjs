@@ -28,15 +28,42 @@ export const resourcePolicy = Object.freeze({
 });
 
 class ResourceObservationError extends Error {
-  constructor(code) { super(code); this.code = code; }
+  constructor(code, diagnostic = null) { super(code); this.code = code; this.diagnostic = diagnostic; }
 }
-function fail(code) { throw new ResourceObservationError(code); }
-function requireValue(condition, code) { if (!condition) fail(code); }
-function numeric(value, positive = false) {
-  requireValue(typeof value === "string" && integer.test(value), "INVALID_NUMERIC_MEASUREMENT");
+function fail(code, diagnostic) { throw new ResourceObservationError(code, diagnostic); }
+function requireValue(condition, code, diagnostic) { if (!condition) fail(code, diagnostic); }
+function numeric(value, positive = false, diagnostic) {
+  requireValue(typeof value === "string" && integer.test(value), "INVALID_NUMERIC_MEASUREMENT", diagnostic);
   const number = Number(value);
-  requireValue(Number.isSafeInteger(number) && number >= (positive ? 1 : 0), "INVALID_NUMERIC_MEASUREMENT");
+  requireValue(Number.isSafeInteger(number) && number >= (positive ? 1 : 0), "INVALID_NUMERIC_MEASUREMENT", diagnostic);
   return number;
+}
+
+// Where a rejected counter row came from, as members of reviewed closed sets only. Counter names,
+// values and raw rows never enter a diagnostic; anything outside a set is stored as "unknown".
+// This classifies a rejection that already happened and decides nothing (#564).
+export const counterDiagnosticVocabulary = Object.freeze({
+  source: Object.freeze(["job", "service"]),
+  group: Object.freeze(["cpu_stat", "memory_events", "pids_events", "service_pid_parent"]),
+  subkind: Object.freeze(["invalid_identifier", "arity", "duplicate", "invalid_numeric", "required_missing", "group_unavailable"]),
+});
+const counterGroups = Object.freeze({ "cpu.stat": "cpu_stat", "memory.events": "memory_events", "pids.events": "pids_events" });
+function closedDiagnostic(value) {
+  const pick = (candidate, allowed) => allowed.includes(candidate) ? candidate : "unknown";
+  return { source: pick(value?.source, counterDiagnosticVocabulary.source), group: pick(value?.group, counterDiagnosticVocabulary.group),
+    subkind: pick(value?.subkind, counterDiagnosticVocabulary.subkind) };
+}
+function safeDiagnostic(error) {
+  return error instanceof ResourceObservationError && error.diagnostic ? closedDiagnostic(error.diagnostic) : null;
+}
+/** Log lines for a rejected snapshot; every interpolated value is a member of a closed set. */
+export function counterDiagnosticLines(snapshot) {
+  const line = (phase, diagnostic) => {
+    const { source, group, subkind } = closedDiagnostic(diagnostic);
+    return `DIAGNOSTIC: counter phase=${phase} source=${source} group=${group} subkind=${subkind}`;
+  };
+  return [...(snapshot?.diagnostic ? [line(snapshot.phase === "final" ? "final" : "baseline", snapshot.diagnostic)] : []),
+    ...(snapshot?.baselineDiagnostic ? [line("baseline", snapshot.baselineDiagnostic)] : [])];
 }
 function limited(value, pattern, code) {
   requireValue(typeof value === "string" && !/[\x00-\x1f\x7f]/.test(value) && pattern.test(value), code);
@@ -202,16 +229,21 @@ export function parseCgroupObservation(text, challenge, kind = "service") {
   const period = numeric(cpu[1], true);
   const counters = (field, required, allowedKeys) => {
     const result = {}, seen = new Set();
-    requireValue(fields.has(field), "COUNTERS_UNAVAILABLE");
+    const group = counterGroups[field] ?? "service_pid_parent";
+    const diagnose = subkind => ({ source: kind, group, subkind });
+    requireValue(fields.has(field), "COUNTERS_UNAVAILABLE", diagnose("group_unavailable"));
     for (const entry of fields.get(field)) {
       const pair = entry.split(/\s+/);
       // Kernel extensions include namespaced counters; only reviewed keys enter receipts.
-      requireValue(pair.length === 2 && pair[0].length <= 64 && /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/.test(pair[0]) && !seen.has(pair[0]), "INVALID_COUNTER");
+      // Three checks rather than one conjunction so each rejection says which, never what.
+      requireValue(pair.length === 2, "INVALID_COUNTER", diagnose("arity"));
+      requireValue(pair[0].length <= 64 && /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/.test(pair[0]), "INVALID_COUNTER", diagnose("invalid_identifier"));
+      requireValue(!seen.has(pair[0]), "INVALID_COUNTER", diagnose("duplicate"));
       seen.add(pair[0]);
-      const value = numeric(pair[1]);
+      const value = numeric(pair[1], false, diagnose("invalid_numeric"));
       if (allowedKeys.includes(pair[0])) result[pair[0]] = value;
     }
-    for (const key of required) requireValue(Object.hasOwn(result, key), "COUNTERS_UNAVAILABLE");
+    for (const key of required) requireValue(Object.hasOwn(result, key), "COUNTERS_UNAVAILABLE", diagnose("required_missing"));
     return result;
   };
   const pidLimit = key => one(key) === "max" ? { status: "unbounded" } : { status: "observed", value: numeric(one(key), true) };
@@ -568,10 +600,16 @@ export function createOwnedResourceBounds(context, effects = {}) {
   const output = path.join(context.root, "ci-receipts", context.run.startsWith("atc-e2e-") ? "owned-resource-bounds-e2e.json" : "owned-resource-bounds.json");
   let evidence = { schema: 1, binding: expected, policy: resourcePolicy, baseline: null, final: null,
     passed: false, runtimeAcceptance: false };
-  let baselineReadError;
+  let baselineReadError, baselineDiagnostic = null;
   if (context.resume) {
     try {
       const previous = readPrivateEvidence(output);
+      // A rejected baseline cannot resume, and the final capture rewrites this file; keep only its
+      // closed-set classification so the first failure stays diagnosable.
+      if (previous?.schema === 1 && same(previous.binding, expected)
+        && previous.baseline?.result?.passed === false && previous.baseline.diagnostic && typeof previous.baseline.diagnostic === "object") {
+        baselineDiagnostic = closedDiagnostic(previous.baseline.diagnostic);
+      }
       requireValue(previous.schema === 1 && same(previous.binding, expected) && previous.baseline?.result?.passed === true
         && previous.final === null, "BASELINE_BINDING_CHANGED");
       // Retain only the record this exact module emitted; an unrecognized shape cannot be healthy.
@@ -628,10 +666,15 @@ export function createOwnedResourceBounds(context, effects = {}) {
         && stillLive[0]?.Config?.Labels?.["atc.owned-isolation"] === expected.run, "WITNESS_CHANGED_DURING_OBSERVATION");
       snapshot.containers.find(value => value.id === witness.id).membership = "directly-measured-live-postgres-cgroup-parent";
       snapshot.observationStatus = "observed";
-    } catch (error) { snapshot.errors.push(safeError(error)); }
+    } catch (error) {
+      snapshot.errors.push(safeError(error));
+      const diagnostic = safeDiagnostic(error);
+      if (diagnostic) snapshot.diagnostic = diagnostic;
+    }
     snapshot.result = evaluateOwnedResourceBounds(snapshot, phase === "final" ? evidence.baseline : null);
     if (phase === "final" && evidence.baseline === null) {
       snapshot.errors.push("BASELINE_UNAVAILABLE", ...(baselineReadError ? [baselineReadError] : []));
+      if (baselineDiagnostic) snapshot.baselineDiagnostic = baselineDiagnostic;
       snapshot.result.errors.push(...snapshot.errors.filter(code => !snapshot.result.errors.includes(code)));
     }
     if (snapshot.errors.length) { snapshot.result.passed = false; snapshot.result.status = "rejected"; }
@@ -657,7 +700,11 @@ if (process.argv[1] && moduleUrl.href === pathToFileURL(realpathSync(process.arg
       ...options, env: { PATH: process.env.PATH, HOME: temporary, LANG: "C", DOCKER_HOST: endpoint, DOCKER_TLS_CERTDIR: "" },
     });
     const resource = createOwnedResourceBounds({ root, ...source, jobId, run, containers: [run], witnessImage: process.env.ATC_PGVECTOR_IMAGE, docker, resume: phase === "final" });
-    if (!resource.capture(phase).passed) fail("RESOURCE_CONTAINMENT_REJECTED");
+    const result = resource.capture(phase);
+    if (!result.passed) {
+      for (const line of counterDiagnosticLines(result.evidence)) console.error(line);
+      fail("RESOURCE_CONTAINMENT_REJECTED");
+    }
   } catch (error) {
     console.error(`ERROR: owned resource evidence rejected (${safeError(error)}).`);
     process.exitCode = 1;

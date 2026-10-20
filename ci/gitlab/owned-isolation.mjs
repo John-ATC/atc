@@ -11,7 +11,7 @@ import { startGateway } from "./owned-isolation-gateway.mjs";
 import { createOwnedFinalizer } from "./owned-isolation-lifecycle.mjs";
 import { atomicEvidence, createRuntimeEvidence, observeOwnedContainers } from "./runtime-evidence.mjs";
 import { initializeIsolationChecks } from "./isolation-checks.mjs";
-import { createOwnedResourceBounds } from "./owned-resource-bounds.mjs";
+import { counterDiagnosticLines, createOwnedResourceBounds } from "./owned-resource-bounds.mjs";
 
 const root = path.resolve(path.dirname(realpathSync(fileURLToPath(import.meta.url))), "../..");
 const evidence = createRuntimeEvidence(root, "owned-isolation");
@@ -101,7 +101,11 @@ async function httpOk(url) {
 function captureResources(phase) {
   evidence.begin(stage, `resource-${phase}`);
   try {
-    if (!resourceBounds?.capture(phase).passed) throw Object.assign(new Error("Actual resource containment unavailable."), { code: "RESOURCE_BOUNDS" });
+    const result = resourceBounds?.capture(phase);
+    if (!result?.passed) {
+      for (const line of counterDiagnosticLines(result?.evidence)) console.error(line);
+      throw Object.assign(new Error("Actual resource containment unavailable."), { code: "RESOURCE_BOUNDS" });
+    }
     evidence.end();
   } catch (error) {
     error.runtimeDiagnostic = evidence.end(error);

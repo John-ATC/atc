@@ -20,12 +20,18 @@ function job(name: string): string {
 
 describe("active GitLab mutable-state provenance", () => {
   it("retains real provider-neutral decisions and independent nightly and drift outcomes", () => {
+    // 150s is watchdog headroom, NOT a performance assertion and not a measurement-derived bound:
+    // 2.12x the worst spawn ever measured for #586 (70.8s, pre-fix script, host at load 29) and
+    // 2.71x the worst post-fix spawn (55.3s), rounded up so ordinary host contention cannot fail
+    // the suite. A null signal means the child was KILLED here by host starvation rather than
+    // failing an assertion, which the first expectation reports as such.
     const result = spawnSync(process.execPath, ["ci/gitlab/test-provider-parity.mjs"], {
-      cwd: root, encoding: "utf8", timeout: 60_000,
+      cwd: root, encoding: "utf8", timeout: 150_000,
     });
+    expect(result.signal, "test-provider-parity.mjs was killed at its ceiling (host starvation, not an assertion failure)").toBeNull();
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-  }, 65_000);
+  }, 155_000);
 
   it("rejects killed restore processes even after a tolerated diagnostic", () => {
     const result = spawnSync("bash", ["ci/gitlab/test-pg-restore-filter.sh"], {

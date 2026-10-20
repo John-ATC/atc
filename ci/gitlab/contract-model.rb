@@ -10,6 +10,10 @@ module ATCContract
                  "memory_guard" => :memory_changes }.freeze
   WEB = { "create-release" => "create_release_branch", "inngest-sync" => "inngest_sync", "contracts" => "contract_canary", "prod-drift" => "prod_drift", "supabase-advisor" => "supabase_advisor", "dependency-updates" => "dependency_updates", "dependency-controls-gap" => "dependency_controls_gap", "dependency-ignore-adapter" => "dependency_ignore_signal_blocked" }.freeze
   SCHEDULE = { "nightly" => "nightly_full_test", "contracts" => "contract_canary", "dependencies" => "dependency_updates", "prod-drift" => "prod_drift", "supabase-advisor" => "supabase_advisor" }.freeze
+  # unit_tests alone also runs when an agent tree changes (#601). Those trees stay "code" for the
+  # audit markers (D-395) but only unit_tests can find a defect in them (D-397), so they leave the
+  # shared allowlist and ride a rule of their own, which this model keys off a separate dimension.
+  AGENT_TREE_PATHS = %w[.claude/**/* .codex/**/* .agents/**/*].freeze
   RESERVED = %w[workflow stages default variables].freeze
 
   def self.condition(expression, context)
@@ -45,11 +49,18 @@ module ATCContract
     ci.fetch("default").merge(parent).merge(job)
   end
 
+  def self.change_key(rule, name)
+    paths = rule["changes"].is_a?(Hash) ? rule["changes"]["paths"] : nil
+    return CHANGE_KEY.fetch(name, :code_changes) unless paths == AGENT_TREE_PATHS
+    raise "agent-tree changes rule outside unit_tests: #{name}" unless name == "unit_tests"
+    :agent_changes
+  end
+
   def self.select(rules, context, name)
     rules.each do |rule|
       next if rule["if"] && !condition(rule["if"], context)
       if rule["changes"]
-        next unless context[CHANGE_KEY.fetch(name, :code_changes)]
+        next unless context[change_key(rule, name)]
       end
       return rule["when"] || "on_success"
     end
@@ -64,8 +75,8 @@ module ATCContract
     sources = %w[merge_request_event push web schedule api trigger pipeline parent_pipeline chat external external_pull_request_event ondemand_dast_scan ondemand_dast_validation security_orchestration_policy OTHER]
     branches = ["dev", "main", "feature/work", "release/1.2.3", "release/987.654.321", "release/no", "release/1.2.3-extra", ""]
     count = 0
-    sources.product(branches, WEB.keys + ["", "OTHER"], SCHEDULE.keys + ["", "OTHER"], ["true", "false", ""], ["true", "false", ""], [false, true], [false, true], [false, true], [false, true]).each do |source, branch, web, schedule, staging, protected_ref, rag, dependencies, code_ch, memory_ch|
-      c = { source: source, branch: branch, default: "dev", web: web, schedule: schedule, staging: staging, protected_ref: protected_ref, rag_changes: rag, dependency_changes: dependencies, code_changes: code_ch, memory_changes: memory_ch }
+    sources.product(branches, WEB.keys + ["", "OTHER"], SCHEDULE.keys + ["", "OTHER"], ["true", "false", ""], ["true", "false", ""], [false, true], [false, true], [false, true], [false, true], [false, true]).each do |source, branch, web, schedule, staging, protected_ref, rag, dependencies, code_ch, memory_ch, agent_ch|
+      c = { source: source, branch: branch, default: "dev", web: web, schedule: schedule, staging: staging, protected_ref: protected_ref, rag_changes: rag, dependency_changes: dependencies, code_changes: code_ch, memory_changes: memory_ch, agent_changes: agent_ch }
       release = branch.match?(%r{\Arelease/[0-9]+\.[0-9]+\.[0-9]+\z})
       code = source == "merge_request_event" || (source == "push" && (branch == "dev" || release))
       expected = {}
@@ -77,6 +88,7 @@ module ATCContract
           expected["audit_marker_gate"] = "on_success"
           expected["classification_guard"] = "on_success"
           CORE_CODE_GATED.each { |name| expected[name] = "on_success" } if code_ch
+          expected["unit_tests"] = "on_success" if agent_ch
           expected["memory_guard"] = "on_success" if memory_ch
         else
           # Push pipelines on dev and release/* stay unfiltered: `changes:` compares against

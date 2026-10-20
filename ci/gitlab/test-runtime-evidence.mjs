@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { createRuntimeEvidence, observeOwnedContainers } from "./runtime-evidence.mjs";
 import { createOwnedFinalizer } from "./owned-isolation-lifecycle.mjs";
+import { counterDiagnosticLines } from "./owned-resource-bounds.mjs";
 import { examinedCounts, runIsolationChecks } from "./isolation-checks.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -52,14 +53,26 @@ try {
   const captureSource = launcher.slice(launcher.indexOf("function captureResources("), launcher.indexOf("function startApp("));
   const contextSource = launcher.slice(launcher.indexOf("const lifecycle = createOwnedFinalizer("), launcher.indexOf('for (const signal of ["SIGINT"'));
   for (const phase of ["baseline", "final"]) {
-    const calls = [], resourceBounds = { capture(value) { calls.push(value); return { passed: false }; } };
+    const diagnostic = { source: "service", group: "cpu_stat", subkind: "arity" }, printed = [];
+    const calls = [], resourceBounds = { capture(value) { calls.push(value); return { passed: false, evidence: { phase: value, diagnostic } }; } };
     const resourceContext = { evidence, stage: "managed-postgres", resourceBounds, resources: { containers: [], children: [] }, delay: async () => {},
+      counterDiagnosticLines, console: { error: line => printed.push(line) },
       root: fixture, receiptOutput: "unused", status: {}, state: { successful: false }, docker() {}, run: "unused", log: undefined, temporary: undefined,
       observeOwnedContainers: () => [], createOwnedFinalizer: context => context };
     const wired = vm.runInNewContext(`${readySource}\n${captureSource}\n${contextSource}\n({ ready, lifecycle })`, resourceContext);
     if (phase === "baseline") await assert.rejects(wired.ready("managed-postgres", async () => true), error => error.code === "RESOURCE_BOUNDS");
     else assert.throws(() => wired.lifecycle.captureDiagnostics(), error => error.code === "RESOURCE_BOUNDS");
     assert.deepEqual(calls, [phase], "Both production resource gates must collect through the owned helper."); controls++;
+    assert.deepEqual(printed, [`DIAGNOSTIC: counter phase=${phase} source=service group=cpu_stat subkind=arity`],
+      "The owned database consumer must print the closed-set counter classification of a rejected capture."); controls++;
+    // Removing only the classification projection keeps the rejection but must be noticed.
+    const unprojected = captureSource.replace("for (const line of counterDiagnosticLines(result?.evidence)) console.error(line);", "");
+    assert.notEqual(unprojected, captureSource);
+    const silent = [];
+    const silentWired = vm.runInNewContext(`${readySource}\n${unprojected}\n${contextSource}\n({ ready, lifecycle })`, { ...resourceContext, console: { error: line => silent.push(line) } });
+    if (phase === "baseline") await assert.rejects(silentWired.ready("managed-postgres", async () => true), error => error.code === "RESOURCE_BOUNDS");
+    else assert.throws(() => silentWired.lifecycle.captureDiagnostics(), error => error.code === "RESOURCE_BOUNDS");
+    assert.deepEqual(silent, [], "Without the projection nothing is printed, which the assertion above detects."); controls++;
     const revertedSource = phase === "baseline" ? readySource.replace('if (label === "managed-postgres") captureResources("baseline");', '') : contextSource.replace('if (resourceBounds) captureResources("final");', '');
     assert.notEqual(revertedSource, phase === "baseline" ? readySource : contextSource);
     const reverted = vm.runInNewContext(`${phase === "baseline" ? revertedSource : readySource}\n${captureSource}\n${phase === "final" ? revertedSource : contextSource}\n({ ready, lifecycle })`, { ...resourceContext });
