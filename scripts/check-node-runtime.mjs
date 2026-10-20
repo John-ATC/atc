@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { pathToFileURL } from "node:url";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const REQUIRED_NODE_MAJOR = 24;
 
@@ -14,7 +14,7 @@ export function getNodeRuntimeError(version, execPath) {
   ].join("\n");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url)) {
   const error = getNodeRuntimeError(process.version, process.execPath);
   if (error) {
     console.error(error);

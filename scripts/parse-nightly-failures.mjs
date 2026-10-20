@@ -17,6 +17,7 @@
 // given output files for the workflow to `cat` into the issue body.
 
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 // Not reusing scripts/lib/redact-secrets.ts here: that helper takes an
 // Error/unknown and returns `[redacted]`-bracketed text for internal CI-log
@@ -120,6 +121,6 @@ function main() {
   writeFileSync(unhandledOut, redact(unhandledSection));
 }
 
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main();
 }

@@ -48,6 +48,7 @@ import { fileURLToPath } from "node:url";
 // vitest both accept the extension, so the one spelling serves all three. That is
 // what lets memory_guard run on owned-light without `pnpm install` — see #597.
 import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base.ts";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE_REF = comparisonBase("MEMORY_COLLISION_BASE_REF", REPO_ROOT);
@@ -221,6 +222,6 @@ function main(): void {
 
 // Only run when invoked directly (`tsx scripts/check-memory-decision-collision.ts`);
 // importing the module for unit tests must NOT trigger git calls or exit.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main();
 }

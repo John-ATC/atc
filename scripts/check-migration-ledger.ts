@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { redactSecrets } from "./lib/redact-secrets";
 import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE_REF = comparisonBase("MIGRATION_LEDGER_BASE_REF", REPO_ROOT);
@@ -197,7 +198,7 @@ async function main(): Promise<void> {
 
 // Only run when invoked directly (`tsx scripts/check-migration-ledger.ts`);
 // importing the module for unit tests must NOT trigger argv parsing or a DB call.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main().catch((err) => {
     console.error("check-migration-ledger: unexpected error:", redactSecrets(err));
     process.exit(1);

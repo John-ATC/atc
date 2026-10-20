@@ -17,6 +17,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { generateSnapshot } from "./grants-snapshot";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 type Target = "main" | "rag";
 const ALL_TARGETS: readonly Target[] = ["main", "rag"];
@@ -198,6 +199,6 @@ async function main() {
 
 // Module-as-script: only run when invoked directly, so decideOutcome can be
 // imported by the unit test without triggering a DB connection / process.exit.
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main();
 }

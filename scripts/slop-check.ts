@@ -18,6 +18,7 @@
 
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const BASE_REF = process.env.SLOP_CHECK_BASE_REF ?? "origin/dev";
 const SCAN_EXT = [".ts", ".tsx", ".js", ".jsx"];
@@ -204,6 +205,6 @@ function main(): void {
 // #1795 — guard so importing this module for unit tests (scanFile/emitMarkdown)
 // doesn't also run main()'s git subprocess calls. Mirrors the same guard in
 // scripts/check-d091-anti-patterns.ts.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main();
 }

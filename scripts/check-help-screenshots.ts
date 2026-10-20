@@ -22,6 +22,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { SHOTS, type Shot } from "./help-screenshots/manifest";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const DOCS_DIR = path.join("apps", "main", "content", "help");
 const IMG_ROOT = path.join("apps", "main", "public", "help");
@@ -144,6 +145,6 @@ function main(): void {
 
 // Only run when invoked directly (`tsx scripts/check-help-screenshots.ts`);
 // importing the module for unit tests must NOT trigger the repo scan or exit.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main();
 }

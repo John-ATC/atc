@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "fs";
 import { join, relative } from "path";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"] as const;
 type HttpMethod = (typeof HTTP_METHODS)[number];
@@ -88,7 +89,7 @@ export function enumerateRoutes(apiRoot: string): RouteEntry[] {
 }
 
 // When run directly, print JSON manifest
-if (process.argv[1] === import.meta.filename) {
+if (isMainModule(import.meta.url)) {
   const apiRoot = join(process.cwd(), "apps", "main", "src", "app", "api");
   const routes = enumerateRoutes(apiRoot);
   console.log(JSON.stringify(routes, null, 2));

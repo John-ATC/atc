@@ -14,7 +14,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_DIRS = ["apps/main/.next", "apps/rag/.next"];
@@ -94,6 +95,6 @@ function main(): void {
   console.log(`Bundle secret scan passed: ${scanned} build dir(s) scanned, no service_role JWT in output.`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url)) {
   main();
 }

@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { redactSecrets } from "./lib/redact-secrets";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 type Target = "main" | "rag";
 type ObjectKind =
@@ -788,7 +789,7 @@ async function main(): Promise<void> {
   if (drift) process.exit(1);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   main().catch((error) => {
     console.error("check-ledger-objects failed:", redactSecrets(error));
     process.exit(1);
