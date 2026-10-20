@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -21,7 +21,7 @@ cpSync(path.join(root, ".gitignore"), path.join(repo, ".gitignore"));
 writeFileSync(path.join(repo, "package.json"), '{"type":"module"}\n');
 const env = {
   PATH: `${bin}:${process.env.PATH}`, HOME: path.join(temp, "home"),
-  REAL_TSX_LOADER: tsx, TRACE_FILE: path.join(temp, "trace.jsonl"),
+  REAL_TSX_LOADER: tsx, REAL_NODE: process.execPath, TRACE_FILE: path.join(temp, "trace.jsonl"),
   ATC_SUPABASE_CLI_VERSION: "2.50.5", CI_PIPELINE_SOURCE: "schedule", ATC_SCHEDULE_KIND: "nightly",
   CI_COMMIT_REF_PROTECTED: "true", CI_COMMIT_BRANCH: "trunk", CI_DEFAULT_BRANCH: "trunk",
   SUPABASE_TEST_DB_URL: "postgresql://test.invalid/main", SUPABASE_RAG_TEST_DB_URL: "postgresql://test.invalid/rag",
@@ -40,19 +40,8 @@ try {
   run("git", ["init", "-q"]); run("git", ["config", "user.name", "Fixture"]); run("git", ["config", "user.email", "fixture@example.invalid"]);
   run("git", ["add", "."]); run("git", ["commit", "-qm", "Safe local consumer fixture"]);
   env.CI_COMMIT_SHA = run("git", ["rev-parse", "HEAD"]);
-  writeFileSync(path.join(bin, "pnpm"), `#!${process.execPath}
-const fs=require('node:fs'),{spawnSync}=require('node:child_process');
-const args=process.argv.slice(2);
-fs.appendFileSync(process.env.TRACE_FILE,JSON.stringify({args,cwd:process.cwd(),resetTarget:process.env.RESET_TARGET_DB_URL,confirmation:process.env.CONFIRM_TEST_DB_RESET})+'\\n');
-if(args[0]==='tsx' && args[1]==='scripts/check-critical-rag-db.ts'){
- if(process.env.PREFLIGHT_MUTATION==='empty') process.exit(0);
- const r=spawnSync(process.execPath,['--import',process.env.REAL_TSX_LOADER,...args.slice(1)],{env:process.env,stdio:'inherit'});
- if(r.status!==0)process.exit(r.status??1);
- if(process.env.PREFLIGHT_MUTATION==='false')fs.writeFileSync(process.env.CRITICAL_DB_OUTPUT,'run_main_rls=true\\nrun_rag_scope=false\\n');
- if(process.env.PREFLIGHT_MUTATION==='duplicate')fs.appendFileSync(process.env.CRITICAL_DB_OUTPUT,'run_rag_scope=true\\n');
-}else if(args[0]==='tsx' && args[1]==='scripts/seed-tier2-test.ts' && process.env.SEED_FAILURE==='true') process.exit(37);
-if(process.env.FAIL_MATCH && args.join(' ').includes(process.env.FAIL_MATCH))process.exit(29);
-`, { mode: 0o755 });
+  cpSync(path.join(root, "ci/gitlab/test-provider-parity-pnpm.sh"), path.join(bin, "pnpm"));
+  chmodSync(path.join(bin, "pnpm"), 0o755);
 
   // The real preflight CLI must retain decisions for both providers, without DB access.
   const main = { SUPABASE_DB_URL: env.SUPABASE_TEST_DB_URL, SUPABASE_RAG_DB_URL: env.SUPABASE_RAG_TEST_DB_URL };
@@ -71,6 +60,24 @@ if(process.env.FAIL_MATCH && args.join(' ').includes(process.env.FAIL_MATCH))pro
     run("bash", ["ci/gitlab/database-isolation.sh", mode], mode === "focused" ? { CI_PIPELINE_SOURCE: "push" } : {});
     const calls = trace().map(row => row.args.join(" "));
     assert.equal(calls[0], "tsx scripts/check-critical-rag-db.ts");
+    // WHERE a call runs is part of the isolation, not decoration: `supabase db push` applies the
+    // migrations of whichever workspace its cwd holds, so a push launched from the wrong directory
+    // would push main's migrations at the RAG database with every argument still looking correct.
+    // Tie each push's directory to the database URL it targets; everything else is root orchestration.
+    for (const row of trace()) {
+      const push = row.args.includes("db") && row.args.includes("push");
+      // Read the URL after its own flag rather than as the last argument: appending any later flag
+      // to the push would otherwise compare the cwd against the wrong workspace and report a
+      // correct directory as wrong, which sends the reader looking at the isolation, not the flag.
+      let expected = repo;
+      if (push) {
+        assert.ok(row.args.includes("--db-url"), `pnpm ${row.args.join(" ")} has no --db-url to tie its cwd to`);
+        const dbUrl = row.args[row.args.indexOf("--db-url") + 1];
+        assert.ok(dbUrl, `pnpm ${row.args.join(" ")} ends at --db-url with no URL after it`);
+        expected = path.join(repo, "apps", dbUrl.endsWith("/rag") ? "rag" : "main");
+      }
+      assert.equal(row.cwd, expected, `pnpm ${row.args.join(" ")} ran in ${row.cwd}`);
+    }
     assert.equal(readFileSync(path.join(repo, "ci-receipts/isolation-preflight.env"), "utf8"), "run_main_rls=true\nrun_rag_scope=true\n");
     assert.equal(readFileSync(path.join(repo, "ci-receipts/database.sha"), "utf8"), `${env.CI_COMMIT_SHA}\n`);
     const resets = trace().filter(row => row.args[0] === "db:reset:ci");

@@ -7,12 +7,13 @@ import { pathToFileURL } from "node:url";
 import { images } from "./owned-isolation-config.mjs";
 
 const modulePath = process.env.ATC_RESOURCE_PROOF_MODULE || path.join(import.meta.dirname, "owned-resource-bounds.mjs");
-const { createOwnedResourceBounds, parseCgroupObservation, evaluateOwnedResourceBounds, resourcePolicy, cgroupProbeScript } = await import(pathToFileURL(modulePath).href);
+const { createOwnedResourceBounds, parseCgroupObservation, evaluateOwnedResourceBounds, resourcePolicy, cgroupProbeScript, counterDiagnosticLines, counterDiagnosticVocabulary } = await import(pathToFileURL(modulePath).href);
 const fixture = mkdtempSync(path.join(tmpdir(), "atc-resource-proof-"));
 const binding = { commit: "a".repeat(40), tree: "b".repeat(40), jobId: "1234", run: "atc-isolation-1234-abcdef123456" };
 const id = "c".repeat(64);
 const secret = "PRIVATE_SENTINEL_MUST_NEVER_APPEAR";
 let cases = 0;
+let reversionCount = 0;
 let sequence = 0;
 const outerServiceId = "a".repeat(64);
 function parentRaw() {
@@ -360,6 +361,155 @@ try {
   for (const field of ["memory.events", "pids.events", "cpu.stat"])
     rejection({ service: (value, state) => state.phase === "final" ? value + `${field}=extra_counter 0\n${field}=extra_counter 1\n` : value }, "final");
 
+  // Diagnostic classification (#564). Every rejection above keeps its code and stays a rejection;
+  // these controls prove it now also says WHICH source/group/subkind, as closed-set values only,
+  // at the parser, the collector, the saved artifact and the saved-baseline resume.
+  const groupOf = { "memory.events": "memory_events", "pids.events": "pids_events", "cpu.stat": "cpu_stat" };
+  const requiredOf = { "memory.events": "max", "pids.events": "max", "cpu.stat": "usage_usec" };
+  const without = (text, prefix) => text.split("\n").filter(row => !row.startsWith(prefix)).join("\n");
+  // [subkind, expected code, mutation of an otherwise-valid observation]
+  const injections = field => [
+    ["invalid_identifier", "INVALID_COUNTER", text => text + `${field}=CORE 0\n`],
+    ["invalid_identifier", "INVALID_COUNTER", text => text + `${field}=${"a".repeat(65)} 0\n`],
+    ["arity", "INVALID_COUNTER", text => text + `${field}=extra_counter\n`],
+    ["arity", "INVALID_COUNTER", text => text + `${field}=extra_counter 0 extra\n`],
+    ["duplicate", "INVALID_COUNTER", text => text + `${field}=extra_counter 0\n${field}=extra_counter 0\n`],
+    ["duplicate", "INVALID_COUNTER", text => text + `${field}=extra_counter 0\n${field}=extra_counter 1\n`],
+    ["duplicate", "INVALID_COUNTER", text => text + `${field}=${requiredOf[field]} 0\n`],
+    ["invalid_numeric", "INVALID_NUMERIC_MEASUREMENT", text => text + `${field}=extra_counter -1\n`],
+    // The group stays present (one ignorable row) but lacks a mandatory key.
+    ["required_missing", "COUNTERS_UNAVAILABLE", text => without(text, `${field}=${requiredOf[field]} `) + `${field}=extra_counter 0\n`],
+    ["group_unavailable", "COUNTERS_UNAVAILABLE", text => without(text, `${field}=`)],
+  ];
+  const classification = (kind, field, subkind) => ({ source: kind, group: groupOf[field], subkind });
+  for (const kind of ["job", "service"]) {
+    for (const field of Object.keys(groupOf)) {
+      for (const [subkind, code, mutate] of injections(field)) {
+        assert.throws(() => parseCgroupObservation(mutate(raw(challenge, kind)), challenge, kind), error => {
+          assert.equal(error.code, code, "Classification must not change the rejection code.");
+          assert.deepEqual(error.diagnostic, classification(kind, field, subkind));
+          return true;
+        }, `${kind} ${field} ${subkind}`); cases++;
+        // Through the real collector, in both phases, and into the private artifact.
+        for (const phase of ["baseline", "final"]) {
+          const run = setup({ [kind]: (value, state) => state.phase === phase ? mutate(value) : value });
+          if (phase === "final") { assert.equal(run.resource.capture("baseline").passed, true); run.state.phase = "final"; }
+          const result = run.resource.capture(phase);
+          assert.equal(result.passed, false, `${kind} ${field} ${subkind} ${phase} must stay rejected`);
+          assert.ok(result.evidence.errors.includes(code));
+          assert.deepEqual(result.evidence.diagnostic, classification(kind, field, subkind));
+          const saved = JSON.parse(readFileSync(run.resource.output, "utf8"));
+          assert.deepEqual(saved[phase].diagnostic, classification(kind, field, subkind));
+          assert.equal(saved[phase].phase, phase);
+          assert.deepEqual(saved.binding, binding, "The classification stays attached to the run/job/source binding.");
+          assert.equal(saved.passed, false); cases++;
+        }
+      }
+    }
+  }
+  for (const [mutate, subkind] of [
+    [text => text + "parent.pids.events=max 0\n", "duplicate"],
+    [text => without(text, "parent.child.pids.events="), "group_unavailable"],
+    [text => text + "parent.cgroup.stat=nr_extra -1\n", "invalid_numeric"],
+  ]) {
+    assert.throws(() => parseCgroupObservation(mutate(raw(challenge, "job")), challenge, "job"),
+      error => error.diagnostic?.group === "service_pid_parent" && error.diagnostic.subkind === subkind && error.diagnostic.source === "job"); cases++;
+  }
+  // The explanation is closed-set only: hostile names, values, control bytes and size leave no trace.
+  const hostile = [`${secret.toLowerCase()}`, "CORE\u0000 0", `a ${secret}`, `x ${"z".repeat(40)}`, `${"y".repeat(70000)} 0`];
+  const traces = new RegExp(`${secret}|${secret.toLowerCase()}|CORE|yyyyy|zzzzz`);
+  for (const row of hostile) {
+    const text = raw(challenge, "service") + `cpu.stat=${row}\n`;
+    let thrown;
+    try { parseCgroupObservation(text, challenge); } catch (error) { thrown = error; }
+    assert.ok(thrown, "Hostile counter rows must still be rejected.");
+    assert.doesNotMatch(JSON.stringify({ code: thrown.code, diagnostic: thrown.diagnostic, message: thrown.message }), traces);
+    const run = setup({ service: value => value + `cpu.stat=${row}\n` });
+    const result = run.resource.capture("baseline");
+    assert.equal(result.passed, false);
+    const saved = readFileSync(run.resource.output, "utf8");
+    assert.doesNotMatch(saved + counterDiagnosticLines(result.evidence).join("\n"), traces);
+    cases++;
+  }
+  assert.equal(setup({ service: value => value + `cpu.stat=${"y".repeat(70000)} 0\n` }).resource.capture("baseline").evidence.diagnostic, undefined,
+    "An oversized observation fails before any counter is classified; no dimension is guessed.");
+  // A failure that is not a counter row carries no counter diagnostic at all.
+  assert.equal(setup({ service: value => value.replace("memory.max=2147483648", "memory.max=garbage") }).resource.capture("baseline").evidence.diagnostic, undefined);
+  assert.deepEqual(counterDiagnosticVocabulary, { source: ["job", "service"], group: ["cpu_stat", "memory_events", "pids_events", "service_pid_parent"],
+    subkind: ["invalid_identifier", "arity", "duplicate", "invalid_numeric", "required_missing", "group_unavailable"] }); cases++;
+  assert.deepEqual(counterDiagnosticLines({ phase: "final", diagnostic: { source: "service", group: "cpu_stat", subkind: "arity" },
+    baselineDiagnostic: { source: "job", group: "memory_events", subkind: "duplicate" } }), [
+    "DIAGNOSTIC: counter phase=final source=service group=cpu_stat subkind=arity",
+    "DIAGNOSTIC: counter phase=baseline source=job group=memory_events subkind=duplicate"]);
+  assert.deepEqual(counterDiagnosticLines({ phase: secret, diagnostic: { source: secret, group: { toString: () => secret }, subkind: ["arity"] } }),
+    ["DIAGNOSTIC: counter phase=baseline source=unknown group=unknown subkind=unknown"], "Unknown values map to a documented enum without reflection.");
+  assert.deepEqual(counterDiagnosticLines(undefined), []); assert.deepEqual(counterDiagnosticLines({ phase: "final" }), []); cases++;
+
+  // Saved-baseline resume (the E2E producer): a rejected baseline cannot resume, and the final capture
+  // rewrites the receipt, so its classification must be carried forward rather than lost.
+  for (const kind of ["job", "service"]) {
+    const rejectedBaseline = setup({ [kind]: (value, state) => state.phase === "baseline" ? value + "cpu.stat=extra_counter\n" : value });
+    assert.equal(rejectedBaseline.resource.capture("baseline").passed, false);
+    rejectedBaseline.state.phase = "final";
+    const expectedBaseline = { source: kind, group: "cpu_stat", subkind: "arity" };
+    const resumed = createOwnedResourceBounds({ ...rejectedBaseline.context, resume: true }, rejectedBaseline.effect);
+    const finalResult = resumed.capture("final");
+    assert.equal(finalResult.passed, false, "A rejected baseline stays a rejection after resume.");
+    const saved = JSON.parse(readFileSync(resumed.output, "utf8"));
+    assert.equal(saved.baseline, null);
+    assert.deepEqual(saved.final.baselineDiagnostic, expectedBaseline);
+    assert.equal(saved.final.diagnostic, undefined, "A healthy final collection must not invent a counter diagnostic.");
+    assert.ok(saved.final.errors.includes("BASELINE_UNAVAILABLE"));
+    assert.deepEqual(counterDiagnosticLines(finalResult.evidence), [`DIAGNOSTIC: counter phase=baseline source=${kind} group=cpu_stat subkind=arity`]);
+    // Both phases rejecting (the shape of the hosted failure) keeps both explanations.
+    const bothBad = setup({ [kind]: value => value + "memory.events=CORE 0\n" });
+    assert.equal(bothBad.resource.capture("baseline").passed, false);
+    bothBad.state.phase = "final";
+    const bothResumed = createOwnedResourceBounds({ ...bothBad.context, resume: true }, bothBad.effect);
+    const both = bothResumed.capture("final");
+    assert.equal(both.passed, false);
+    assert.deepEqual(both.evidence.diagnostic, { source: kind, group: "memory_events", subkind: "invalid_identifier" });
+    assert.deepEqual(both.evidence.baselineDiagnostic, { source: kind, group: "memory_events", subkind: "invalid_identifier" }); cases++;
+    // A saved classification is data, not trust: hostile or out-of-set values collapse to "unknown".
+    for (const forged of [{ source: secret, group: "cpu_stat\n", subkind: { toString: () => secret }, extra: secret }, { source: "job" }]) {
+      const tamperedDiagnostic = setup({ [kind]: (value, state) => state.phase === "baseline" ? value + "cpu.stat=extra_counter\n" : value });
+      tamperedDiagnostic.resource.capture("baseline");
+      const document = JSON.parse(readFileSync(tamperedDiagnostic.resource.output, "utf8"));
+      document.baseline.diagnostic = forged;
+      writeFileSync(tamperedDiagnostic.resource.output, JSON.stringify(document), { mode: 0o600 });
+      tamperedDiagnostic.state.phase = "final";
+      const reloaded = createOwnedResourceBounds({ ...tamperedDiagnostic.context, resume: true }, tamperedDiagnostic.effect);
+      assert.equal(reloaded.capture("final").passed, false);
+      const reloadedSaved = readFileSync(reloaded.output, "utf8");
+      assert.equal(reloadedSaved.includes(secret), false, "A forged saved classification must not be reflected.");
+      assert.deepEqual(JSON.parse(reloadedSaved).final.baselineDiagnostic, { source: forged.source === "job" ? "job" : "unknown", group: "unknown", subkind: "unknown" }); cases++;
+    }
+    // Not an object, another run's receipt, or a PASSED baseline carrying the field: nothing is retained.
+    for (const [label, change] of [["string", document => { document.baseline.diagnostic = secret; }],
+      ["other run", document => { document.binding.run = "atc-isolation-1234-fedcba654321"; }],
+      ["passed baseline", document => { document.baseline.result.passed = true; document.baseline.diagnostic = { source: "job", group: "cpu_stat", subkind: "arity" }; }]]) {
+      const forgedResume = setup({ [kind]: (value, state) => state.phase === "baseline" ? value + "cpu.stat=extra_counter\n" : value });
+      forgedResume.resource.capture("baseline");
+      const document = JSON.parse(readFileSync(forgedResume.resource.output, "utf8"));
+      change(document);
+      writeFileSync(forgedResume.resource.output, JSON.stringify(document), { mode: 0o600 });
+      forgedResume.state.phase = "final";
+      const reloaded = createOwnedResourceBounds({ ...forgedResume.context, resume: true }, forgedResume.effect);
+      assert.equal(reloaded.capture("final").passed, false, label);
+      assert.equal(JSON.parse(readFileSync(reloaded.output, "utf8")).final.baselineDiagnostic, undefined, `${label}: nothing may be retained`); cases++;
+    }
+    // A forged field on a baseline that really PASSED is outside the closed rehydration schema.
+    const passed = setup();
+    assert.equal(passed.resource.capture("baseline").passed, true);
+    const passedDocument = JSON.parse(readFileSync(passed.resource.output, "utf8"));
+    passedDocument.baseline.diagnostic = { source: kind, group: "cpu_stat", subkind: "arity" };
+    writeFileSync(passed.resource.output, JSON.stringify(passedDocument), { mode: 0o600 });
+    passed.state.phase = "final";
+    const refused = createOwnedResourceBounds({ ...passed.context, resume: true }, passed.effect);
+    assert.equal(refused.capture("final").passed, false);
+    assert.ok(refused.evidence.final.errors.includes("UNRECOGNIZED_BASELINE_FIELD")); cases++;
+  }
+
   for (const [from, to] of [
     ["memory.max=2147483648", "memory.max=max"], ["memory.max=2147483648", "memory.max=2147483649"],
     ["memory.max=2147483648", "memory.max=0"], ["memory.max=2147483648", "memory.max=garbage"],
@@ -631,6 +781,11 @@ try {
   const isolationSource = readFileSync(process.env.ATC_OWNED_ISOLATION_SOURCE ?? path.join(import.meta.dirname, "owned-isolation.mjs"), "utf8");
   const launch = '"--cpus", "1", "--pids-limit", "128", "--security-opt", "no-new-privileges:true",';
   assert.ok(isolationSource.includes(launch), "Every ordinary owned service must request the exact 128-PID child limit.");
+  // The E2E CLI must surface the classification of a rejected capture (#564). Its capture path needs a
+  // live Docker daemon and cgroup, so this pins the production call site; the database consumer is
+  // exercised for real in test-runtime-evidence.mjs.
+  assert.ok(readFileSync(modulePath, "utf8").includes("for (const line of counterDiagnosticLines(result.evidence)) console.error(line);"),
+    "The E2E resource CLI must print the counter classification of a rejected capture.");
   if (!process.env.ATC_RESOURCE_PROOF_MODULE) {
     const source = readFileSync(modulePath, "utf8");
     const reversions = [
@@ -651,6 +806,12 @@ try {
       ["ignore-extra-descendants", 'parent?.cgroupStat?.nr_descendants === 1', 'true'],
       ["skip-ancestor-continuity", 'requireProof(["device", "inode", "filesystem", "mount"].every(key => same(parent?.[key], previous?.[key]))\n      && ["name", "device", "inode", "filesystem"].every(key => same(child?.[key], previous?.descendant?.[key])), "SERVICE_PID_ANCESTOR_CHANGED");', 'requireProof(true, "SERVICE_PID_ANCESTOR_CHANGED");'],
       ["reuse-ancestor-baseline-at-completion", 'snapshot.job = parseCgroupObservation(io.local(jobChallenge), jobChallenge, "job");', 'snapshot.job = phase === "final" ? evidence.baseline.job : parseCgroupObservation(io.local(jobChallenge), jobChallenge, "job");'],
+      ["drop-diagnostic-propagation", '      if (diagnostic) snapshot.diagnostic = diagnostic;\n', ''],
+      ["drop-baseline-diagnostic-retention", '      if (baselineDiagnostic) snapshot.baselineDiagnostic = baselineDiagnostic;\n', ''],
+      ["drop-cli-counter-diagnostic", '      for (const line of counterDiagnosticLines(result.evidence)) console.error(line);\n', ''],
+      ["merge-arity-into-identifier-diagnostic", 'diagnose("arity")', 'diagnose("invalid_identifier")'],
+      ["lose-numeric-diagnostic", 'numeric(pair[1], false, diagnose("invalid_numeric"))', 'numeric(pair[1])'],
+      ["reflect-unknown-diagnostic-input", 'allowed.includes(candidate) ? candidate : "unknown"', 'candidate'],
       ["reject-live-kernel-counter", '/^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$/', '/^[a-z_]+$/'],
       ["ignore-duplicate-unretained-counter", '!seen.has(pair[0])', '!Object.hasOwn(result, pair[0])'],
       ["skip-symlink-cli", 'pathToFileURL(realpathSync(process.argv[1])).href', 'pathToFileURL(path.resolve(process.argv[1])).href'],
@@ -666,6 +827,7 @@ try {
       ["coerce-null-pids-to-zero", "pids: host.PidsLimit ?? null", "pids: host.PidsLimit ?? 0"],
       ["remove-ordinary-exact-pids-guard", '&& requested.nanoCpus === 1e9 && requested.pids === 128, "CHILD_REQUEST_CHANGED");', '&& requested.nanoCpus === 1e9, "CHILD_REQUEST_CHANGED");'],
     ];
+    reversionCount = reversions.length;
     for (const [name, old, replacement] of reversions) {
       assert.ok(source.includes(old), `Reversion must change production behavior: ${name}`);
       const filename = path.join(fixture, name + ".mjs");
@@ -690,5 +852,5 @@ try {
     assert.equal(launchResult.error, undefined, "The launch-flag control must fail an assertion, not its harness.");
     assert.match(launchResult.stderr, /AssertionError/);
   }
-  console.log(`OK: measured shared-parent collection; ${cases} controls and 31 production reversions.`);
+  console.log(`OK: measured shared-parent collection; ${cases} controls and ${reversionCount} production reversions.`);
 } finally { rmSync(fixture, { recursive: true, force: true }); }

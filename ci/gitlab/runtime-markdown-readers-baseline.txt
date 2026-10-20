@@ -1,0 +1,64 @@
+# Acknowledged readers of Markdown that a doc-only merge request would not run the heavy jobs for
+# (#596; guard: section 4 of ci/gitlab/test-docs-only-classification.mjs, run by classification_guard).
+# One "<code file> :: <document>" row per line. "<md-directory-scan:<dir> x<n>>" means the file names
+# a directory and filters it by `.md`: a static scan cannot resolve that to a document, so the row
+# names instead the HEAVY_JOB_TREES directory the file spells out IN CODE (comments are stripped
+# first, or a doc-comment mention would satisfy it on its own) and <n>, how many `.md`-matching
+# expressions the file holds. Repoint the scan and the row becomes <md-directory-scan:unresolved …>;
+# add a second scan and <n> changes — including when the refactor is benign (splitting a scan in
+# two, dropping a `/\.md$/` slug strip), which forces an edit here although WHERE the file reads has
+# not moved. That churn is the price of the binding; without <n>, one reviewed row silently covers a
+# second, unreviewed scan. Either way no row below acknowledges it. The list is exact: a
+# new reader fails the guard until it is reviewed and added here, and a row that stops matching must go.
+# Prefer moving the document under a HEAVY_JOB_TREES directory over growing this file — NOT under
+# .claude/.codex/.agents, which since #601 skip every job but unit_tests.
+#
+# REAL runtime readers of root MEMORY*.md. memory_guard runs check:memory-decision-collision on any
+# MEMORY edit, so scripts/check-memory-decision-collision.ts stays exercised. funes-memory.ts is a
+# tool, not a gate, and nothing in CI runs it against the real files.
+scripts/check-memory-decision-collision.ts :: MEMORY-INDEX-ARCHIVE.md
+scripts/check-memory-decision-collision.ts :: MEMORY-INDEX.md
+scripts/check-memory-decision-collision.ts :: MEMORY.md
+scripts/funes-memory.ts :: MEMORY-INDEX-ARCHIVE.md
+scripts/funes-memory.ts :: MEMORY-INDEX.md
+scripts/funes-memory.ts :: MEMORY.md
+# The hook reads MEMORY.md whole and diffs it against `git show origin/dev:MEMORY.md`, so a format
+# change CAN break it — but it is a local PreToolUse guard, never a CI consumer, so no pipeline
+# outcome depends on it, and it fails closed and loud for the operator who hit it.
+.claude/hooks/block-spec-memory-edits.mjs :: MEMORY.md
+# Reads only the first line of the real MEMORY.md to build a prepend; no content change can break it.
+tests/unit/hooks/block-spec-memory-edits.test.ts :: MEMORY.md
+#
+# REAL runtime reader of agent-tree Markdown. #601 took .claude/.codex/.agents out of
+# *code_change_paths, so an MR editing only .claude/agents/pre-pr-reviewer.md runs unit_tests and
+# SKIPS typecheck, lint, guards_build and every integration suite. This reader is covered only
+# because it is a unit test, and unit_tests carries the agent trees in a rule of its own. A reader
+# of agent-tree Markdown that runs in any other job would be a live hole — do not add one here
+# without moving the job's rules first.
+tests/unit/config/codex-project-config.test.ts :: .claude/agents/pre-pr-reviewer.md
+#
+# Heuristic false positives: the document is named but not read from the real tree.
+# Temp-directory fixtures that write their own MEMORY*.md / SESSION.md / README.md:
+tests/fixtures/load-fixtures-self-test.test.ts :: README.md
+tests/unit/scripts/funes-memory.test.ts :: MEMORY-INDEX-ARCHIVE.md
+tests/unit/scripts/funes-memory.test.ts :: MEMORY-INDEX.md
+tests/unit/scripts/funes-memory.test.ts :: MEMORY.md
+tests/unit/scripts/funes-memory.test.ts :: SESSION.md
+# A path the harness WRITES into a throwaway repo to prove verify-audit-markers.sh demands both
+# audits for it. It never reads the real file, so its content cannot break the harness — which is
+# just as well, since gitlab_migration_validation extends .code_change_rules and an MR touching
+# only that file would not run it.
+ci/gitlab/test-audit-roundtrip.mjs :: .claude/agents/d091-reviewer.md
+# "CLAUDE.md" / "AGENTS.md" are replaceAll() operands on a .claude/agents file (a CODE_TREES path), not reads.
+tests/unit/config/codex-project-config.test.ts :: AGENTS.md
+tests/unit/config/codex-project-config.test.ts :: CLAUDE.md
+# Paths inside generated report text / a negative assertion.
+scripts/eval/ocr-deck-plans/compare-and-report.ts :: reports/ocr-eval-rubric.md
+tests/unit/hooks/lint-changed-file.test.ts :: docs/runbooks/pr-workflow.md
+#
+# Directory scans of apps/main/content/help, a HEAVY_JOB_TREES directory matched by apps/**/*. The
+# directory and the expression count are part of the row, so moving one of these scans off the help
+# tree, or adding another, fails the guard.
+apps/main/scripts/sync-help-docs-to-rag.ts :: <md-directory-scan:apps/main/content/help x2>
+apps/main/src/lib/help-ai/docs-loader.ts :: <md-directory-scan:apps/main/content/help x1>
+scripts/check-help-screenshots.ts :: <md-directory-scan:apps/main/content/help x1>

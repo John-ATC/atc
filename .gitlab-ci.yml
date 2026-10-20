@@ -71,16 +71,26 @@ variables:
 # Push pipelines on dev and release/* keep the unfiltered rules: `changes:` compares against
 # the previous commit there, which is not reliable, and those pipelines gate deploys.
 #
+# The agent trees (.claude/, .codex/, .agents/) are deliberately NOT in this list (#601). D-395's
+# "code" (needs human-substitute review) and D-397's "code" (needs the mechanical suite) are
+# different questions: those trees still require both audit markers, but only unit_tests can
+# find a defect in them (tests read .claude/agents and .claude/hooks), so unit_tests carries
+# them in its own rule below. test-docs-only-classification.mjs asserts BOTH halves — exempt
+# here, present there — because asserting only the first turns the exception into a silent hole.
+#
 # Residual, deliberate: the D-395 predicate treats any *.md as a document regardless of
 # directory, so Markdown loaded at runtime from a NEW top-level directory would skip these
 # jobs. Existing runtime-loaded Markdown (apps/main/content/help/**) is covered because
 # apps/**/* matches first. Adding such a location means adding it to CODE_TREES in BOTH
-# ci/gitlab/verify-audit-markers.sh and ci/gitlab/test-docs-only-classification.mjs.
+# ci/gitlab/verify-audit-markers.sh and ci/gitlab/test-docs-only-classification.mjs. That residual is
+# policed (#596): section 4 of the latter, run by the ungated classification_guard, fails when code
+# reads such a Markdown file and the reader is not acknowledged in
+# ci/gitlab/runtime-markdown-readers-baseline.txt.
 .code_change_rules:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
-        paths:
+        paths: &code_change_paths
           # GitLab matches these with FNM_PATHNAME|FNM_DOTMATCH|FNM_EXTGLOB
           # (lib/gitlab/ci/build/rules/rule/clause/changes.rb). DOTMATCH is load-bearing:
           # it is why "apps/**/*" covers apps/main/.env.example and the other six tracked
@@ -95,9 +105,6 @@ variables:
           - "ci/**/*"
           - "supabase/**/*"
           - ".github/**/*"
-          - ".claude/**/*"
-          - ".codex/**/*"
-          - ".agents/**/*"
           # Root-level globs: under FNM_PATHNAME `*` does not cross "/", so these match
           # root files only. The four below replace 23 enumerated entries (52 patterns -> 33),
           # which mattered because GitLab caps `changes: paths:` at 50 — exceeding it makes
@@ -211,8 +218,23 @@ lint:
   script:
     - pnpm -r lint
 
+# Own rules rather than `extends: .code_change_rules`: GitLab replaces `rules:` wholesale, so this
+# is the shared allowlist (aliased, never copied) plus the agent-tree rule. The remaining three
+# rules mirror .code_change_rules' push rules.
 unit_tests:
-  extends: .code_change_rules
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        paths:
+          - ".claude/**/*"
+          - ".codex/**/*"
+          - ".agents/**/*"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        paths: *code_change_paths
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
+    - when: never
   stage: verify
   script:
     - node ci/gitlab/test-bootstrap-install-profile.mjs

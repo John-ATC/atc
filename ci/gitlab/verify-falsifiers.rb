@@ -10,6 +10,7 @@ verifier = File.join(root, "ci/gitlab/verify.rb")
 abort "ERROR: positive production contract failed" unless system("ruby", verifier)
 mutations = {
   "unit disabled first match" => ->(ci) { ci["unit_tests"]["rules"] = [{ "when" => "never" }] + ci[".code_rules"]["rules"] },
+  "unit agent-tree rule removed" => ->(ci) { ci["unit_tests"]["rules"].shift },
   "unit manual" => ->(ci) { ci["unit_tests"]["rules"] = [{ "when" => "manual" }] },
   "inherited allowed failure" => ->(ci) { ci[".code_rules"]["allow_failure"] = true },
   "rule allowed failure" => ->(ci) { ci[".code_rules"]["rules"][0]["allow_failure"] = true },
