@@ -2,7 +2,7 @@
 description: Haiku-triaged issue sweep — categorize, prioritize, and group ALL open executable issues, present the full execution plan as tables for operator approval, then investigate unsized issues and record the finding on the issue, execute batches at a resolved model+effort, verify acceptance criteria before merge, fold remainders back into the same sweep, and auto-merge.
 ---
 
-<!-- sync-token: 8 — bump in BOTH copies (this file and ~/.claude/commands/issue-sweep.md) with every shared-lesson change -->
+<!-- sync-token: 9 — bump in BOTH copies (this file and ~/.claude/commands/issue-sweep.md) with every shared-lesson change -->
 
 # /issue-sweep — triage, plan, execute
 
@@ -152,8 +152,9 @@ git fetch --prune origin
 ## Phase 1 — Triage (Haiku fan-out)
 
 1. **Drop the never-triage labels at fetch time** — these issues do not reach a triage
-   subagent, get no model label, and get no plan row. The operator has already ruled on
-   them; re-classifying them every sweep burns tokens and re-litigates a settled call.
+   subagent, get no tier label, and get no plan row, on the premise that a human already
+   ruled on them; re-classifying them every sweep burns tokens and re-litigates a settled
+   call. Fetch the kept set first:
 
    ```bash
    NEVER='["deferred","needs-human-fix","blocked","wontfix","duplicate","invalid"]'
@@ -163,6 +164,63 @@ git fetch --prune origin
          | select((.labels - $never) == .labels)]'
    ```
 
+   **Now check the premise behind that drop — it is a claim about who wrote a label, and it
+   is checkable.** `deferred` means *a human decided we are not going to work on this*
+   (operator ruling 2026-10-17); automation that concludes something is unworkable uses
+   **`blocked`**, never `deferred`. So an automated `deferred` is void, not merely suspect.
+
+   MEASURED on GitLab Harvey 2026-10-17: **38 `deferred` adds across 37 open issues** — one
+   issue carried two — all written by a single automated pass on 2026-10-13 between 22:17
+   and 22:32Z, 13 of them inside the 22:30 minute. Those 37 were invisible to every sweep on
+   a ruling nobody had made, and one (Harvey#707) had its blocker measured gone twice with
+   nothing moving, because the label suppressing it was never re-read. *Measured: the counts,
+   the window, and the per-minute clustering. Inferred from them, not separately measured:
+   that each add sat beside the migration import's own markers.*
+
+   List the dropped issues by inverting the same filter, and take the first five — API order
+   is newest-created first, so this is a **slice, not a random sample**; for a drop set
+   under ten, read them all:
+
+   ```bash
+   glab api --paginate "projects/:id/issues?state=opened&per_page=100" \
+     | jq -s '[.[][] | select(.labels | index("deferred")) | .iid]
+              | (if length < 10 then . else .[0:5] end)'
+   ```
+
+   Note this selects on **`deferred` specifically**, not the whole never-triage union: the
+   timestamp check below asks about `deferred` adds, so a slice of `blocked` issues would
+   return nothing and report nothing. Repeat for another label by swapping both.
+
+   For each one, get its `deferred` add timestamps:
+
+   ```bash
+   glab api --paginate "projects/:id/issues/<iid>/resource_label_events?per_page=100" \
+     | jq -s -r '[.[][]] | .[] | select(.action=="add" and .label.name=="deferred") | .created_at'
+   ```
+
+   And count how many label **adds** share a timestamp on that issue:
+
+   ```bash
+   glab api --paginate "projects/:id/issues/<iid>/resource_label_events?per_page=100" \
+     | jq -s -r '[.[][] | select(.action=="add")] | group_by(.created_at)
+                 | map({at: .[0].created_at, n: length}) | max_by(.n)'
+   ```
+
+   (`--paginate` concatenates JSON arrays rather than newline-separating them, which is why
+   both use `jq -s`. Splitting that output on newlines parses almost nothing and fails
+   silently.)
+
+   **3+ adds in one millisecond is a heuristic for a bulk write, not a proof** — a human
+   saving a multi-select in the label picker can land several labels in one request too. **The
+   stronger signal is cross-issue clustering**, and no single command computes it: compare the
+   timestamps you collected across the sampled issues. One issue's labels arriving together
+   means little; the whole drop set arriving inside one window means nobody chose it.
+
+   If the sample is bulk-written, say so in the plan header with the count and let the
+   operator rule, instead of silently inheriting the suppression. A never-triage drop is the
+   only state that never appears in the excluded list the operator reads, which is exactly
+   why it is the one worth verifying.
+
    **Confirm the fetch was complete before triaging.** Un-paginated list calls truncate
    silently (`glab issue list` defaults to 30 per page; the API caps at 100) — the same
    failure the wrap-up counting rule exists for. `--paginate` above walks every page;
@@ -171,7 +229,9 @@ git fetch --prune origin
    and refuse to triage on a mismatch. Report the true open total in the plan header.
 
    Report only the count of dropped issues in the plan header (e.g. "14 open issues
-   skipped: deferred/needs-human-fix"). Do not enumerate them — the label IS the record.
+   skipped: deferred/needs-human-fix"), **with the provenance spot-check beside it**: a drop
+   set whose labels were bulk-written is a suppression nobody chose, and the plan header is
+   the only place it surfaces. Do not enumerate them — the label IS the record.
    Adding a label here is how the operator retires an issue from sweeps permanently.
 2. Set aside from the *remaining* issues (surfaced in the plan's "excluded" section with
    reasons, never executed — these still get triaged, they just don't get worked):
@@ -394,8 +454,25 @@ When a batch's root cause lands in a supervised path the operator didn't pre-app
 
 For each executor MR, in plan-priority order:
 
-1. Launch the audits. On a doc-only MR that is `pre-pr-reviewer` alone (D-395); otherwise launch `d091-reviewer` and `pre-pr-reviewer` **in parallel** (single message, two Agent calls; audit model per `docs/runbooks/pr-workflow.md`) — they run concurrently with CI. Each agent posts its own hash-bound note with `scripts/post-audit-comment.sh --gitlab <MR_URL> <marker> <report>` — pass the explicit MR URL (`glab api projects/:id/merge_requests/<iid> | jq -r .web_url`) in its prompt; detail in `docs/runbooks/pr-workflow.md`. Meanwhile wait for the MR's **head pipeline**: poll `glab api projects/:id/merge_requests/<iid> | jq '{p: .head_pipeline.status, id: .head_pipeline.id, sha, m: .detailed_merge_status}'` until `p` is terminal **and `head_pipeline.sha` equals the MR's current `sha`**, rather than trusting a single `glab ci status --wait` — a push or rebase starts a new pipeline moments after the one you sampled. Merge-ready = `p == "success"` AND `m == "mergeable"`. `audit_marker_gate` fails until both notes exist; notes don't trigger pipelines, so after both agents post, retry that one job if it ran earlier (`glab api -X POST projects/:id/jobs/<job-id>/retry`; find the job id via `projects/:id/pipelines/<id>/jobs`). Vercel rate-limited deploys are not a blocker (standing rule).
-2. Findings → dispatch a fix agent at `max(batch tier, sonnet)`, effort `high` on the branch, re-verify, let CI go green, re-run **both** auditors in parallel (a diff-changing commit stales both markers). Fix-agent and auditor prompts must name the branch's existing worktree by ABSOLUTE path (the executor's worktree usually survives and already has the branch checked out — a second worktree can't check out the same branch) and repeat the worktree-casing warning from `sweep-executor.md` safeguard 6. **Fix agents apply every audit finding that passes the executor inline-fix criteria in the CURRENT MR** — a finding becomes a follow-up issue only when it hits a real blocker (supervised path, migration, operator decision, different subsystem). "Non-blocking" describes when it must land, not where.
+1. Launch the audits. On a doc-only MR that is `pre-pr-reviewer` alone (D-395); otherwise launch `d091-reviewer` and `pre-pr-reviewer` **in parallel** (single message, two Agent calls; audit model per `docs/runbooks/pr-workflow.md`) — they run concurrently with CI. Each agent posts its own hash-bound note with `scripts/post-audit-comment.sh --gitlab <MR_URL> <marker>:v1 <report>` — pass the explicit MR URL (`glab api projects/:id/merge_requests/<iid> | jq -r .web_url`) in its prompt; detail in `docs/runbooks/pr-workflow.md`. Meanwhile wait for the MR's **head pipeline**: poll `glab api projects/:id/merge_requests/<iid> | jq '{p: .head_pipeline.status, id: .head_pipeline.id, sha, m: .detailed_merge_status}'` until `p` is terminal **and `head_pipeline.sha` equals the MR's current `sha`**, rather than trusting a single `glab ci status --wait` — a push or rebase starts a new pipeline moments after the one you sampled. Merge-ready = `p == "success"` AND `m == "mergeable"`. `audit_marker_gate` fails until both notes exist; notes don't trigger pipelines, so after both agents post, retry that one job if it ran earlier (`glab api -X POST projects/:id/jobs/<job-id>/retry`; find the job id via `projects/:id/pipelines/<id>/jobs`). Vercel rate-limited deploys are not a blocker (standing rule).
+2. Findings → dispatch a fix agent at `max(batch tier, sonnet)`, effort `high` on the branch, re-verify, let CI go green, re-run **both** auditors in parallel (a diff-changing commit stales both markers). **Fix agents** reuse the branch's existing worktree, named by ABSOLUTE path (the executor's worktree usually survives and already has the branch checked out — and a second worktree *cannot* check out the same branch). **Auditors get a clone each instead**, per the isolation rule below: they run concurrently, and two of them in one tree is the collision that rule exists for. Repeat the worktree-casing warning from `sweep-executor.md` safeguard 6 in every such prompt. **Fix agents apply every audit finding that passes the executor inline-fix criteria in the CURRENT MR** — a finding becomes a follow-up issue only when it hits a real blocker (supervised path, migration, operator decision, different subsystem). "Non-blocking" describes when it must land, not where.
+
+**Two writers must never share a worktree — and the audit agents are writers.** Step 1 says launch the auditors in parallel; do not put them in the fix agent's worktree. An auditor falsifies a finding by *mutating the thing* — reverting a guard, repointing a scan, deleting a predicate — so it writes to the tree it is reviewing. Measured 2026-10-20: both auditors in one worktree left three tracked files as self-referential symlinks for ~3 minutes, and the other agent's marker post was refused by the clean-checkout guard. The findings survived only because that agent had built its harness from `git archive <head>`. Same day, an auditor reported deleting a tracked `.gitkeep` in its own clone while testing `.gitignore` patterns, and restoring the blob before posting — reported, not witnessed, though the file is tracked and the account is consistent. In a clone that recovery is local; that a shared tree would have complicated it is inference, not measurement.
+
+**Give each auditor its own CLONE. Measured 2026-10-20 — a worktree each does not work, a clone each does:**
+
+- `git worktree add <path> <branch>` **refuses** a branch already checked out: *"is already used by worktree at …"*. A `--detach` worktree avoids that but reports an empty `git branch --show-current`, and `ci/gitlab/post-audit-comment.sh:33` requires that to equal the MR's `source_branch` — so a detached auditor can review but **cannot post its marker**.
+- `git clone --branch <branch> <primary-checkout> <scratch>` satisfies **all three** things that guard checks: `rev-parse HEAD` equals the MR head, `branch --show-current` equals the source branch, and `status --porcelain` is empty. It also carries `ci/gitlab/audit-diff-hash.sh` and the merge-base — **but only if the primary checkout already has the MR's base SHA, so `git fetch` the primary before cloning**, or the diff-hash step fails inside the clone. Note the clone has `origin/dev` but **no local `dev` ref**: use `origin/dev...HEAD`, not `dev...HEAD`. Measured at `ef4bafd2` and again at `e931d401` (atc!33): both markers posted at both heads (notes 4055117664 / 4055118502, then 4055146222 / 4055146344). That a clone was what satisfied the guard is from the dispatch record, not from the notes — a primary checkout and a detached worktree leave the same trace.
+- **Dispatch the posting command as `scripts/post-audit-comment.sh --gitlab <MR_URL> <marker>:v1 <report>`.** That wrapper is the only entry point that accepts `--gitlab`; `ci/gitlab/post-audit-comment.sh` is the implementation it execs, and called directly it rejects both `--gitlab` and a bare `d091-audit` / `prepr-audit` without the `:v1` suffix. Measured 2026-10-20: a dispatch prompt named the `ci/gitlab/` path with a bare marker, and the auditor spent an attempt discovering the wrapper. The trap is citing `ci/gitlab/post-audit-comment.sh:33` for the *guard* and then reusing that path as the *command*; step 1 above carries the full form, `:v1` included, so copy it from there.
+
+A clone each removes the shared-tree hazards entirely, so prefer it. **If you do share a checkout, know what you are accepting** — even a share disciplined enough to stop the agents writing over each other leaves everything below, and the posting guard refuses on any of them:
+
+- **Tools write without being asked.** The `supabase/.temp/` entry in `.gitignore` exists because a CLI version-check directory refused two audit markers in the 2026-10-20 sweep. Other build caches plausibly behave the same way, though only `supabase/.temp` was observed doing it here.
+- **Read-only git commands are not read-only to the filesystem.** `git status` and `git diff` refresh `.git/index`; two agents running them at once can collide on `index.lock` and fail spuriously.
+- **Hooks and sibling sessions write to the checkout too**, and neither reads your dispatch prompt.
+- "Forbidden to write" is an instruction, not enforcement. It held for one observed pair of auditors on a Markdown diff; that is one data point, not a guarantee.
+
+Either way, **a mutation harness takes its baseline from the object database, never the worktree** — `git archive <head>` into a scratch dir, or the clone above. That is immunity by construction rather than by care: a mutation written into a clone cannot reach the source of truth, whereas an agent mutating even its *own* worktree still has a baseline moving under it. Neither agent's own instructions require this yet; tracked in atc#625, which the clone finding downgrades from a blocker to a convenience.
 
 **Shared-checkout hygiene:** after every executor or fix-agent completes, run `git -C <primary checkout> status --porcelain`. If an agent left droppings and its MR already carries the same content, restore the checkout (`git checkout -- <files>`, remove untracked duplicates — verify against the MR branch first). If the agent is STILL RUNNING, message it to relocate its work to its worktree — never race a live agent with your own cleanup.
 3. **Acceptance verification — independent, before the merge.** The executor's "completed" is a claim, not evidence. Dispatch ONE `subagent_type: "acceptance-verifier"` agent per MR (never the executor that did the work, never a fix agent from this MR) at **`max(batch tier, opus)`, effort `high`** — a floor, not the batch's tier (operator ruling 2026-10-16). Verification is the highest-yield step in this pipeline and the one CI cannot do for you: it is read-only, it runs once per MR, and it is the last thing standing between a confident `completed` and a wrong merge. Routing it at the batch's own tier pairs the most valuable check with the weakest reader on a `haiku` batch, and gave fix agents a floor the verifier did not have. It is given: each intended-to-close issue body verbatim, the MR number (`!<iid>`), and the executor's `completed[].criteria`. Its method, evidence bar, and return shape live in `.claude/agents/acceptance-verifier.md`. **Criteria that came from Phase 1.5 are verified against the investigation comment's INFERRED list, and only because the operator adopted it at the plan gate** — the verdict says so in as many words, so a later reader can tell an operator's requirement from a machine's proposal that aged into one. An issue investigated but never covered by an approval has provisional criteria and is not verifiable against them: park it rather than grade it. Then, per issue:
@@ -403,6 +480,8 @@ For each executor MR, in plan-priority order:
    - **partial** → split it exactly as the executor rule says (remainder issue filed, cross-linked, `remainder: #<new>` beside the `Closes`) BEFORE merging. Never merge a partial without its remainder issue.
    - **unmet, or evidence that doesn't hold up** → drop it from the close-set (remove its `Closes` line), leave the issue OPEN with a comment naming the failed criterion and what was checked, and re-queue it for a fold-in round (Phase 4). If it was already closed — by `closed_stale` or a merge that beat you — **reopen it** with that same comment.
    Record the verdicts in the ledger's batch `note`; a batch reaches `verified` only when every intended-to-close issue has one. Apply the same treatment to every `closed_stale` entry: verify the cited commit/MR actually satisfies the criteria before letting that close stand, and reopen if it doesn't.
+   **A check that cannot fail is worse than no check, and they are common.** Four in one sweep: a guard whose binding resolved 1 of 3 rows because a JSDoc comment satisfied it; a self-test that passed whether comment-stripping worked, was broken, or was deleted; a platform test that passed *vacuously* where the aliased path does not exist, with no skip and no stated reason; and a mutation matrix whose six "failures" were `ERR_MODULE_NOT_FOUND` rather than assertions. Two were caught by the agent that wrote them, by asking why the failure *reasons* were empty. So when a verdict rests on a test or a mutation proof, require that it was **falsified** — the assertion observed failing with the behaviour removed, and the reason read, not just the exit code. A green run and a vacuous run are indistinguishable from the outside.
+
 4. **Pre-merge close-set check.** Query `glab api projects/:id/merge_requests/<iid>/closes_issues | jq '[.[].iid]'` and diff it against the batch's intended close-set **as amended by step 3**. Autoclose is disabled on this project, so that endpoint (what GitLab's keyword parser sees) may be empty or partial: it is a stray-keyword lint, not the source of truth. An extra issue in the set means a stray closing keyword somewhere — find and neutralize it (edit the MR description / rewrite the phrase) before merging; a missing issue means an absent `Closes` line — add it. The authoritative close-set is the ledger's verified set; step 6 closes exactly that. Never verify the close-set by reading prose.
 5. Squash-merge once the head pipeline is green and the MR is `mergeable`: `glab mr merge <iid> --squash --remove-source-branch --auto-merge=false --yes --sha <head-sha> --squash-message "<MR title + intended Closes #<n> lines>"` (`--sha` refuses the merge if the branch moved since you checked; `--auto-merge=false` merges now instead of queueing). Build the message explicitly — never let a commit-message autofill carry a stray keyword onto `dev`. If the merge is blocked because an earlier sweep MR landed: a clean `glab mr rebase <iid>` you may do yourself (it changes the head and stales both audit markers — see below); actual conflicts go to a fix agent at `max(batch tier, sonnet)` / effort `high` with `isolation: "worktree"` — **the supervisor never hand-edits code.** Then re-run `pnpm verify`, wait for CI, merge.
 6. **After the merge, close the verified close-set explicitly — nothing closes by itself.** For each issue verified `met` in step 3 (and each `partial` whose remainder issue exists): `glab issue note <n> -m "Fixed by !<iid> (<merge sha>); acceptance criteria verified: <file:line / test evidence>"` then `glab issue close <n>`; confirm with `glab api projects/:id/issues/<n> | jq -r .state` == `closed`. Close ONLY the verified set — never an issue merely because the MR text mentioned it. If anything step 3 dropped from the close-set got closed by another path (a human, autoclose re-enabled), **reopen it immediately** (`glab issue reopen <n>` plus a comment). For every `split` entry (executor's or step 3's), confirm the remainder issue exists, is OPEN, and is cross-linked from the original's close trail — a `Closes` on a partial without its remainder issue is silent scope loss, treat it as a finding to fix before moving on.
@@ -465,6 +544,13 @@ Failures don't block the sweep: a batch that can't complete is reported in the f
   catches a retained ledger would be reasoning from a value nothing maintains. That branch keys on the batch
   states for exactly this reason; setting `phase` here keeps the label honest rather than load-bearing.
 - **Derive counts from the forge, never from a hand-kept tally.** `glab api --paginate "projects/:id/issues?state=closed&updated_after=<YYYY-MM-DD>T00:00:00Z" | jq -s '[.[][]|select(.closed_at|startswith("<YYYY-MM-DD>"))]|length'` and the matching `created_after` query are authoritative and cannot drift; a ledger tally can and does — a supervisor reported "23 closed / 10 filed" against an actual 22 and 14. **An un-paginated list silently truncates** (`--per-page`/limit): the same question returned 16, then 18, then 22 as the limit rose, each looking like a real measurement. Always `--paginate`, or read `X-Total` (`glab api … -i`). Keep in the ledger only what the forge cannot answer — batch-to-agent mapping, operator rulings, sequencing constraints, verdicts — and query everything else at the moment you report it.
+- **Never cite a line anchor that two valid refs disagree about.** A dated entry absorbs a stale *figure* — it says when it was measured. It cannot absorb a stale *line number*, because the file moves underneath it. Three documents hit this in one sweep. The examples below name SHAs rather than a branch, because naming a branch reproduces the bug:
+  - `semgrep scan` in `.gitlab-ci.yml` — `:391` at `5cbf2633^`, `:413` at `3227867b`.
+  - `CODE_TREES` in `ci/gitlab/test-docs-only-classification.mjs` — `:25` at `5cbf2633^`, `:31` at `3227867b` (the head of the MR the entry was sequenced around). **Name the file as well as the line:** `ci/gitlab/verify-audit-markers.sh` *also* defines `CODE_TREES`, at `:44` on both refs, so an example that gives only a number lets a reader check the wrong file and see agreement.
+  - A `scripts/grants-snapshot.ts` citation that shifted by one when an unrelated MR added an import above it.
+
+  `origin/dev` has since absorbed `5cbf2633`, so the first two now agree there — which is precisely why the examples name SHAs. Cite a line **only when both refs agree**; otherwise name the file and the expected content, or give the ref explicitly (`<sha>^:path:line`). The same applies to a tracked-file count: attribute it to the ref it was measured at, since the number grows as files land.
+
 - **The sweep is not finished while any ledger batch is neither `merged` nor `parked`, or while Phase 4 has eligible candidates and hasn't hit a stop condition.** Reconcile the ledger against `glab mr list --label auto-triaged` (open by default) first — an MR the ledger doesn't account for is a bookkeeping bug to fix, not noise.
 - **Acceptance re-check on the whole close-set.** Every issue this sweep closed — merged-MR closes, `closed_stale`, and fold-in closes — must have a recorded verifier verdict of `met` (or `partial` with a live remainder issue). Anything closed without one: verify it now against the merged diff, and **reopen it with a comment** if it doesn't hold. An issue closed on an unverified claim is worse than one left open — the next sweep won't look at it again.
 - **Reconcile the expected close-set against reality — mechanically, from the ledger and executor summaries, never from memory of the transcript.** Expected = the union of every merged MR's intended `Closes` set, every `closed_stale`, and every `split` original. For each, `glab api projects/:id/issues/<n> | jq -r .state` must report `closed`: one still open means the explicit close in finalization step 6 was missed (close it now with the evidence comment naming the MR) or the work didn't actually land (investigate before closing anything). For each `split` pair, the remainder issue must be OPEN and cross-linked both ways. Report the reconciliation result in the checkpoint — "all N verified closed" or the exceptions.
