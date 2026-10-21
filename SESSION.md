@@ -1,78 +1,85 @@
-# Session state — last updated 2026-10-20 17:10 EDT
+# Session state — last updated 2026-10-21 01:14 EDT
 
 ## Just completed
 
-- **Issue sweep finished and wrapped up.** 113 issues closed with cited evidence, 24 filed
-  (#604–#627), net 89 fewer open. 26 of 27 batches merged; 1 parked by operator ruling.
-- **Five MRs merged:** !28 (`fab29c08`, #563 symlink-safe entry guards for 36 script CLIs),
-  !29 (`7ac57cfb`, #562 retrieval-log aggregation), !30 (`5cbf2633`, #601/#596/#586/#564
-  CI classification + guards), !31 (`70cdabe7`, D-400…D-404 + two runbook corrections),
-  !32 (this digest + session state).
-- **One live-database change:** RAG migration `20261019201736_retrieval_log_aggregate_occurred_at`
-  applied to the live RAG DB **pre-merge** per D-363, via `supabase db push` (never psql,
-  per D-288). Verified read-only after: ledger row present, `uses_occurred_at=true`,
-  `still_uses_created_at=false`.
-- **Four issues closed as *partially met* and split before their MR merged:** #562→#618,
-  #563→#623, #601→#626, #564→#627.
-- **The durable record is `docs/sweeps/2026-10-19-issue-sweep.md`.** Read that, not this
-  file, for what the sweep did and why.
+- **MR !33 merged** (squash `c233664f`, merge `ce5003dc`). The repo copy of `/issue-sweep`
+  is now at `sync-token: 9`. It has the never-triage provenance check ported from the
+  portable copy and hardened: paginated `jq -s` calls on `:id`, a drop-set slice filtered
+  to `deferred`, the bulk-write rule hedged as a heuristic, and measured vs inferred
+  claims marked. It also adds three lessons from the 2026-10-20 sweep:
+  - auditors get a clone each;
+  - a check that cannot fail is worse than no check;
+  - never cite a line anchor two valid refs disagree about.
+
+  `.gitignore` now covers `supabase/.temp/` and `apps/*/supabase/.temp/`.
+- **The MR took four audit rounds.** Every round found a real dangling pointer, and three
+  of the four were introduced by the pass fixing the previous one. Round 4 was clean on
+  both auditors.
+- **Portable copy synced** to `sync-token: 9` in `~/.claude` (`d3268ad`). The committed
+  copy had been at **token 3**, so tokens 4–8 were committed first, separately and
+  exactly as found (`69f413d`). Also committed there: `RTK.md` (`bf955ef`), and a
+  `.gitignore` exclusion for `skills/synced/` (`919c04f`), which holds the claude.ai
+  skill cache, 13 MB, app-managed and licensed. `~/.claude` is clean and **not pushed**;
+  its `origin` is the suspended GitHub account.
+- **#626 closed.** All four criteria are observed. Criterion 3 comes from
+  `audit_marker_gate` on pipeline `2969945589` (at `b656c6a4`, an agent-tree-only diff),
+  which demanded both `d091-audit:v1` and `prepr-audit:v1`. Raw log:
+  `~/.cache/claude-raw-logs/atc/2026-10-21-p2969945589-audit_marker_gate.log`.
+- **Filed:**
+  - #628: `CLAUDE.md:319` still documents a bare `<marker>`, which the posting script
+    rejects.
+  - #629: the classification test probes one synthetic path per agent tree, so a
+    narrowed `.claude/agents/*` re-add would pass it.
+- **#619 progress noted:** criteria 2 and 3 are met; 1 and 4 remain.
+- **Issue archive refreshed:**
+  - `atc-issues-state-20261021T051229Z.ndjson` (629 rows);
+  - notes for #619, #626, #628, #629 in `atc-sweep-followups-20261021T051317Z-*.ndjson`.
+- **D-399 wrap-up is complete:** the ledger is deleted, the agent worktrees are removed,
+  and no node_modules links are broken.
 
 ## In flight
 
-Nothing in flight. The working ledger `issue-sweep-ledger.json` (repository root of the
-**primary checkout**, gitignored) is deleted once D-399's four-point gate passes; if it is
-still present, the gate had not completed and the remaining steps are below.
+Nothing in flight — clean checkpoint once this SESSION.md MR merges.
 
 ## Next step
 
-Finish D-399's wrap-up, in order. Skip any step whose evidence already exists.
+No sweep work pending. Candidates, highest value first:
 
-1. **Four-point durability gate**, all four required before deleting anything:
-   - digest *contents* verified (not just that the file exists);
-   - its commit **pushed or in an open MR** — satisfied: !32 is merged;
-   - the archive copy non-empty —
-     `~/.codex/issue-backups/gitlab.com/harvieux-enterprises-group/atc/`;
-   - counts matching **forge queries re-run at that moment**. Use
-     `jq -s '[.[][] | .iid]'` on `glab api --paginate` output — splitting on newlines
-     silently parses almost nothing and has twice reported every issue as unreconciled.
-2. **Delete `issue-sweep-ledger.json`** from the primary checkout root, and
-   `.git/issue-sweep-ledger.json.migrated` if present.
-3. **Remove the four agent worktrees** under `.claude/worktrees/`:
-   `agent-a41b9dc9d8187e237`, `agent-a5ace5c04eed15c94`, `agent-acae3892c162b4e41`,
-   `audit-docs-31`. Check each is clean and its branch merged or gone first; leave any
-   holding unpushed work and say so.
-4. **Re-verify the primary checkout's toolchain afterwards.** Removing a worktree can leave
-   pnpm with dangling symlinks, and the failure presents as a broken toolchain rather than
-   a broken link. `CI=true pnpm install` repairs it in seconds.
+1. **#629.** Small CI-test fix with a falsification criterion. Pinned file, so it needs
+   the contract refresh.
+2. **#628.** One-line `CLAUDE.md` edit. Needs operator approval.
+3. **#625.** Teach both audit agents to baseline from the object DB rather than the
+   worktree. The clone-each rule removes the shared-tree hazard, but neither agent's own
+   instructions require an object-DB baseline yet.
 
 ## Blocked on user
 
-Nothing blocking. Four issues carry decisions only the operator can make, each recorded on
-the issue itself:
-
-- **#583** — parked. Two premises measured false (`apps/rag/db/rls-exceptions.txt` does not
-  exist; `db/rls-exceptions.txt` has 27 entries covering 13 of the 20 named tables) and one
-  criterion is unsatisfiable (`database_isolation` is `when: never` except manual on
-  protected pushes). A three-way re-scope is proposed on the issue.
-- **#426**, **#456**, **#529** — partial; each needs an operator decision recorded.
+- **#628.** Root `CLAUDE.md` edits need explicit approval.
+- **#619 criteria 1 and 4.** Rule on the canonical arrangement of the two skill copies,
+  and decide whether the sync-token stays an honour-system marker or becomes a hash of
+  the shared sections.
+- **#583** stays parked; a three-way re-scope is proposed on the issue.
+- **#426, #456, #529** are partial, and each needs an operator decision recorded.
 
 ## Open questions
 
-- **#586** stays open on purpose: acceptance is a disjunction and neither branch is met.
-  Declining to post the spawn table to satisfy branch 2, because 150s is explicitly
-  watchdog headroom, not a measurement-derived bound.
-- **#605** should be **closed** — no action needed. The production pipeline applies
-  migrations before the code deploy, so it self-resolves on the next `release/*` promotion.
-- **#625** — parallel audit agents share one worktree, and a harness writing through a
-  mirror mutates its own baseline. Per-worktree allocation fixes the marker collision but
-  **not** the moving baseline; the harness must take its baseline from the object DB.
-  No fix decided, so nothing logged to MEMORY.
-- **#619** — both `/issue-sweep` copies read `sync-token: 8` while the repo copy lacks the
-  never-triage provenance check, so the drift detector reports agreement. MR **!13** is the
-  stranded vehicle for that port, at token 7 — older than `dev`.
-- **#359**, **#441** — verified still live with `file:line` evidence; deferred by ruling.
-- **Known flake on this machine:** `tests/unit/workflows/gitlab-ci-provenance.test.ts:27`
-  fails `expected null to be +0` (process killed at the 60s ceiling) when `pnpm verify` runs
-  above ~2.3× cores. Five occurrences this session; passes 6/6 isolated. The operator has
-  approved chaining the push to an isolated re-run of that one file **when the branch
-  provably cannot cause the failure**.
+- **#605** needs no action. The production pipeline applies migrations before the code
+  deploy, so it should resolve on the next `release/*` promotion. Close it only once the
+  migration is observed applied in prod, not before.
+- **#586** stays open on purpose. Neither branch of its disjunctive criterion is met, and
+  150s is watchdog headroom, not a measured bound.
+- **#359, #441** are verified still live and deferred by ruling.
+- **Audit-dispatch traps, both measured 2026-10-20.** Both are now documented in
+  `.claude/commands/issue-sweep.md`.
+  - Post markers with `scripts/post-audit-comment.sh --gitlab <url> <marker>:v1 <report>`.
+    Calling `ci/gitlab/post-audit-comment.sh` directly fails on `--gitlab` and on a bare
+    marker.
+  - Clone each auditor with `git clone --branch`. A worktree each is refused, and a
+    `--detach` worktree fails the branch-name guard.
+- **Known flake on this machine.** `tests/unit/workflows/gitlab-ci-provenance.test.ts:27`
+  gets killed at its 60s ceiling when `pnpm verify` runs above ~2.3× cores. The operator
+  has approved chaining the push to an isolated re-run of that file when the branch
+  provably cannot cause the failure.
+- **Runner queue.** MR pipelines can sit `pending` for 30+ minutes behind the single
+  shared group runner. Poll in the background with a long window rather than treating it
+  as a hang.
