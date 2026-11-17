@@ -69,7 +69,7 @@ export type TenantEventType = z.infer<typeof TenantEventTypeSchema>;
 
 export const TenantEventSchema = z.object({
   event_type: TenantEventTypeSchema,
-  tenant_id: z.string().uuid(),
+  tenant_id: z.string().guid(),
   source_revision: z.number().int().nonnegative(),
   payload: z.object({
     status: z.string(),
@@ -100,9 +100,9 @@ export type PlatformEventType = PlatformEvent["event_type"];
 export type PlatformSettingsEventPayload = PlatformEvent["payload"];
 
 export const ChunkFeedbackEventSchema = z.object({
-  message_id: z.string().uuid().nullable(),
+  message_id: z.string().guid().nullable(),
   signal_direction: z.enum(["up", "down"]),
   raw_weight: z.number().min(0).max(10),
-  chunk_ids: z.array(z.string().uuid()).min(1).max(20),
+  chunk_ids: z.array(z.string().guid()).min(1).max(20),
 });
 export type ChunkFeedbackEvent = z.infer<typeof ChunkFeedbackEventSchema>;

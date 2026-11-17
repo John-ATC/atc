@@ -11,16 +11,16 @@ import { respondToAuthError } from "@/lib/auth/respond";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 
 const MemoryPatchSchema = z.object({
-  preferences: z.record(z.unknown()).nullable().optional(),
-  travel_history: z.record(z.unknown()).nullable().optional(),
+  preferences: z.record(z.string(), z.unknown()).nullable().optional(),
+  travel_history: z.record(z.string(), z.unknown()).nullable().optional(),
   family_composition: z.array(z.unknown()).nullable().optional(),
-  accessibility_needs: z.record(z.unknown()).nullable().optional(),
-  dietary_restrictions: z.record(z.unknown()).nullable().optional(),
+  accessibility_needs: z.record(z.string(), z.unknown()).nullable().optional(),
+  dietary_restrictions: z.record(z.string(), z.unknown()).nullable().optional(),
   loyalty_programs: z.array(z.unknown()).nullable().optional(),
-  important_dates: z.record(z.unknown()).nullable().optional(),
+  important_dates: z.record(z.string(), z.unknown()).nullable().optional(),
   notes_freeform: z.string().nullable().optional(),
   rapport_tone_level: z.number().int().min(1).max(5).nullable().optional(),
-  rapport_signals: z.record(z.unknown()).nullable().optional(),
+  rapport_signals: z.record(z.string(), z.unknown()).nullable().optional(),
 }).strict();
 
 export async function GET(req: Request): Promise<Response> {

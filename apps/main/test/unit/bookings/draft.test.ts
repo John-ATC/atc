@@ -98,7 +98,7 @@ describe("POST /api/bookings/draft", () => {
     expect(mocks.insertSingle).not.toHaveBeenCalled();
   });
 
-  it("rejects a primary_contact_id that isn't a uuid (zod string().uuid())", async () => {
+  it("rejects a primary_contact_id that isn't a uuid (zod string().guid())", async () => {
     const res = await POST(postReq({ primary_contact_id: "not-a-uuid" }));
     expect(res.status).toBe(400);
   });

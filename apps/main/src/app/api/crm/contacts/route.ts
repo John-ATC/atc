@@ -26,13 +26,13 @@ const ContactCreateSchema = z.object({
   gender: z.string().optional(),
   nationality: z.string().optional(),
   passport_expiry: z.string().optional(),
-  loyalty_programs: z.record(z.unknown()).optional(),
+  loyalty_programs: z.record(z.string(), z.unknown()).optional(),
   dietary_restrictions: z.string().optional(),
   accessibility_needs: z.string().optional(),
   source: z.string().optional(),
   source_reference: z.string().optional(),
   pipeline_stage_key: z.string().optional(),
-  user_id: z.string().uuid().optional(),
+  user_id: z.string().guid().optional(),
   // §35.7.1 — manual source (required at contact creation per spec; the
   // UI enforces requiredness, the API treats it as optional to preserve
   // existing callers and falls back to 'Other' if absent).

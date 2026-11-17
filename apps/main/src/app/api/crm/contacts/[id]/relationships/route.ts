@@ -7,7 +7,7 @@ import { respondToAuthError } from "@/lib/auth/respond";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 
 const RelationshipCreateSchema = z.object({
-  to_contact_id: z.string().uuid(),
+  to_contact_id: z.string().guid(),
   relationship_type: z.string().min(1),
   notes: z.string().optional(),
   source: z.enum(["manual", "ai_inferred"]).optional(),

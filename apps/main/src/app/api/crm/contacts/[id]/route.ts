@@ -19,7 +19,7 @@ const ContactPatchSchema = z.object({
   gender: z.string().optional(),
   nationality: z.string().optional(),
   passport_expiry: z.string().optional(),
-  loyalty_programs: z.record(z.unknown()).optional(),
+  loyalty_programs: z.record(z.string(), z.unknown()).optional(),
   dietary_restrictions: z.string().optional(),
   accessibility_needs: z.string().optional(),
   source: z.string().optional(),

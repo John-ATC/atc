@@ -23,7 +23,7 @@ const LineItemCreateSchema = z.object({
   commission_rate: z.number().min(0).max(1).optional(),
   currency: z.string().optional(),
   status: z.enum(LINE_ITEM_STATUSES).optional(),
-  item_details: z.record(z.unknown()).optional(),
+  item_details: z.record(z.string(), z.unknown()).optional(),
   include_in_itinerary: z.boolean().optional(),
 });
 

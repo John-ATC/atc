@@ -19,7 +19,7 @@ import { selectRepresentativeOption } from "@/lib/quotes/representative-option";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 
 const Body = z.object({
-  quote_id: z.string().uuid(),
+  quote_id: z.string().guid(),
   message: z.string().min(1).max(2000),
   // Optional: a few recent turns the client tracked locally, lets the
   // co-pilot stay coherent across questions without server-side history.

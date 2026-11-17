@@ -25,7 +25,7 @@ export const SERVICE_JWT_ISSUER = "atc-main" as const;
 export const SERVICE_JWT_AUDIENCE = "atc-rag" as const;
 
 export const ServiceJwtClaimsSchema = z.object({
-  tenant_id: z.string().uuid(),
+  tenant_id: z.string().guid(),
   scope: z.enum(["read", "write"]),
   // Identifies the calling service so the receiver can apply per-service
   // authorization (e.g. platform-admin endpoints check for "platform-admin").

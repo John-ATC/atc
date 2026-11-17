@@ -9,7 +9,7 @@
 
 import { z } from "zod";
 
-const UUID = z.string().uuid();
+const UUID = z.string().guid();
 
 // ── Request ─────────────────────────────────────────────────────────────
 

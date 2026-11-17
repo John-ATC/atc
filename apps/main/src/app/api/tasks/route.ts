@@ -12,17 +12,17 @@ import { dbErrorResponse } from "@/lib/api/db-error-response";
 
 const TaskCreateSchema = z
   .object({
-    contact_id: z.string().uuid().optional(),
-    quote_id: z.string().uuid().optional(),
-    booking_id: z.string().uuid().optional(),
-    conversation_id: z.string().uuid().optional(),
+    contact_id: z.string().guid().optional(),
+    quote_id: z.string().guid().optional(),
+    booking_id: z.string().guid().optional(),
+    conversation_id: z.string().guid().optional(),
     title: z.string().min(1),
     description: z.string().optional(),
     task_type: z.enum(["call", "email", "text", "meeting", "follow_up", "review", "document", "custom"]),
     priority: z.enum(TASK_PRIORITIES).optional(),
     due_at: z.string().datetime().optional(),
     due_is_all_day: z.boolean().optional(),
-    assigned_to_user_id: z.string().uuid().optional(),
+    assigned_to_user_id: z.string().guid().optional(),
     reminder_offsets_minutes: z.array(z.number().int().nonnegative()).optional(),
   })
   .refine(

@@ -17,7 +17,7 @@ import { dbErrorResponse } from "@/lib/api/db-error-response";
 import { resolveQuoteKind, NO_HOST_INTEGRATION_ADAPTER } from "@/lib/quotes/kind-resolver";
 
 const QuoteCreateSchema = z.object({
-  contact_id: z.string().uuid(),
+  contact_id: z.string().guid(),
   // Container-level fields (§38.2.2):
   customer_facing_intro: z.string().optional(),
   show_recommendation: z.boolean().optional(),

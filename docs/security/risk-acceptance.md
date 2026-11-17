@@ -2,7 +2,7 @@
 
 ## Overview
 
-The CI pipeline runs `npm audit` on every PR and push. Critical CVEs fail the build. High CVEs produce a warning annotation. Low and moderate findings are informational only.
+The CI pipeline runs `pnpm audit` on every MR and push. Critical CVEs fail `cve_scan`. High CVEs fail `dependency_review` on MRs that change dependencies. Low and moderate findings are informational only.
 
 If a high-severity CVE cannot be fixed (no patch available, breaking upgrade, false positive), it can be formally suppressed by following this process.
 
@@ -37,7 +37,7 @@ Always prefer fixing over suppressing.
 
 3. **PR approval:** requires a security reviewer (defined in CODEOWNERS).
 
-4. **After merge:** the `cve-scan` CI job reads `cve-suppressions.md` and excludes matching CVE IDs from the high-severity warning step.
+4. **After merge:** the suppression takes effect through `auditConfig.ignoreGhsas` in `pnpm-workspace.yaml`, added in the same MR. `cve_scan` (`pnpm audit --audit-level=critical`) and `dependency_review` (`pnpm audit --audit-level=high`, on dependency-changing MRs) both honour it. `cve-suppressions.md` is the ledger.
 
 ## Suppression Expiry
 

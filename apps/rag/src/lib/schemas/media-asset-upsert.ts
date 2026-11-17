@@ -8,7 +8,7 @@ export const MediaAssetUpsertSchema = z.object({
   entity_type: z.enum(["ship", "port", "deck", "cruise_line"]),
   entity_id: z.string().min(1).max(200),
   scope: z.enum(["global", "tenant"]),
-  tenant_id: z.string().uuid().optional(),
+  tenant_id: z.string().guid().optional(),
   image_url: safeUrl,
   source_page_url: safeUrl,
   attribution: z.string().min(1),

@@ -22,7 +22,7 @@ import { safeAwaitRequired } from "@/lib/db/safe-mutation";
 
 const BodySchema = z
   .object({
-    primary_contact_id: z.string().uuid().optional(),
+    primary_contact_id: z.string().guid().optional(),
   })
   .strict();
 

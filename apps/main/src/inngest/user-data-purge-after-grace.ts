@@ -26,8 +26,8 @@ const RECIPIENT_PAGE_SIZE = 1000;
 // #742: validate the event payload with Zod so a crafted event (compromised
 // signing key) cannot skip the 30-day grace period by providing a past purge_at.
 const PurgePayloadSchema = z.object({
-  auth_user_id: z.string().uuid(),
-  user_id: z.string().uuid(),
+  auth_user_id: z.string().guid(),
+  user_id: z.string().guid(),
   deleted_at: z.string().datetime(),
   purge_at: z.string().datetime(),
 }).refine(
