@@ -1260,7 +1260,7 @@
       "path": "ci/gitlab/bootstrap.sh"
     },
     {
-      "sha256": "731d15b5c174048f1f62227e0e8e6102468d6a6e0c9f339803ddecdf8c2f0c5a",
+      "sha256": "e0f9b2ab8460eebd545e7ae85c509a00a01788fe4b1d3e0d473cd7574239772e",
       "path": "ci/gitlab/check-audit-notes.mjs"
     },
     {
@@ -1368,7 +1368,7 @@
       "path": "ci/gitlab/owned-resource-bounds.mjs"
     },
     {
-      "sha256": "0c181ea0e287a0e09899e22718038b17a977ee297317431cdf18dc341bb150e3",
+      "sha256": "e6587778b8a447118cfb9d7bda1ecd9ec36b1ef682b01de8b93d3769bbcdfe86",
       "path": "ci/gitlab/post-audit-comment.sh"
     },
     {
@@ -1404,7 +1404,7 @@
       "path": "ci/gitlab/semgrep.yml"
     },
     {
-      "sha256": "47b07e59f60cd25435bc977761605648a3fe9cdd1781749fcb9d4959aa633801",
+      "sha256": "c5d9736da865d239b3daa756cfea69d983300c851535f3f64db7f708a4d9a4f6",
       "path": "ci/gitlab/test-audit-roundtrip.mjs"
     },
     {
@@ -1432,7 +1432,7 @@
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
-      "sha256": "a30ad5898c60adc65bdaf78f05d0e8ede4ac6282ec58d97c648f36bb0a772cfb",
+      "sha256": "d91a2c5a037380b194263e18af6324aab06d9da4d6d13c1b3aa5c47c87138135",
       "path": "ci/gitlab/test-git-metadata.mjs"
     },
     {
@@ -1536,7 +1536,7 @@
       "path": "scripts/lib/is-main-module.mjs"
     },
     {
-      "sha256": "90effa45c93c87e835cf11a062f5267392025659a69e715fff4456a71bb42ce3",
+      "sha256": "429084affe2958d63baa223b8ee033bf8a93e2be06026f0d43bb1878caa641ef",
       "path": "scripts/post-audit-comment.sh"
     },
     {

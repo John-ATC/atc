@@ -3,13 +3,37 @@ set -euo pipefail
 bash "$(dirname "${BASH_SOURCE[0]}")/assert-git-metadata.sh"
 
 mode=post
-if [[ ${1:-} == --check ]]; then mode=check; shift; fi
-mr_url=${1:?usage: post-audit-comment.sh [--check] HTTPS_MR_URL [MARKER REPORT_FILE]}
+case ${1:-} in --check) mode=check; shift ;; --dismiss) mode=dismiss; shift ;; esac
+mr_url=${1:?usage: post-audit-comment.sh [--check] HTTPS_MR_URL [MARKER REPORT_FILE] | --dismiss HTTPS_MR_URL NOTE_ID FINDING REASON}
 marker=${2:-}
 report=${3:-}
 if [[ "$mode" == post ]]; then
   case "$marker" in d091-audit:v1|prepr-audit:v1) ;; *) echo 'ERROR: unsupported audit marker.' >&2; exit 1 ;; esac
   test -f "$report"
+  # The gate reads must-fix from the marker, so it is derived here from the report's own
+  # findings rather than typed by the auditor: the Status line must agree with the 🚨 count.
+  must_fix=$(node -e '
+    const lines=require("node:fs").readFileSync(process.argv[1],"utf8").split(/\r?\n/);
+    const status=lines.filter(l=>l.startsWith("**Status**:"));
+    const m=status.length===1 && status[0].match(/^\*\*Status\*\*: (?:clean\b|([1-9][0-9]*) must-fix\b)/);
+    if(!m) throw new Error("Report needs exactly one standalone \"**Status**: clean | N must-fix\" line");
+    if(lines.some(l=>l.includes("🚨") && !l.startsWith("- 🚨"))) throw new Error("Every 🚨 finding must be its own line starting \"- 🚨\"");
+    const declared=Number(m[1]??0), blockers=lines.filter(l=>l.startsWith("- 🚨")).length;
+    if(declared!==blockers) throw new Error(`Status declares ${declared} must-fix but the report lists ${blockers} 🚨 findings`);
+    console.log(blockers);
+  ' "$report")
+fi
+if [[ "$mode" == dismiss ]]; then
+  note_id=$marker
+  finding=$report
+  reason=${4:-}
+  [[ "$note_id" =~ ^[1-9][0-9]*$ && "$finding" =~ ^[1-9][0-9]*$ ]] || { echo 'ERROR: dismissal needs a numeric note id and finding number.' >&2; exit 1; }
+  # Same grammar the gate enforces: "pre-existing: … #N …" or "false positive: …", 10+ non-space characters.
+  node -e '
+    const r=process.argv[1], m=r.match(/^(pre-existing|false positive): (.*)$/);
+    if(!m || m[2].replace(/\s/g,"").length<10 || (m[1]==="pre-existing" && !/#[1-9][0-9]*\b/.test(m[2])))
+      throw new Error("Reason must be one line: \"pre-existing: <why>, tracked in #N\" or \"false positive: <why>\" (10+ characters after the prefix)");
+  ' "$reason"
 fi
 
 identity=$(node -e '
@@ -51,8 +75,20 @@ if [[ "$mode" == check ]]; then
   node ci/gitlab/check-audit-notes.mjs "$tmp/notes.ndjson" "$hash" "$head"
   exit
 fi
-printf '<!-- %s diff:%s head:%s -->\n' "$marker" "$hash" "$head" >"$tmp/body"
-cat "$report" >>"$tmp/body"
+if [[ "$mode" == dismiss ]]; then
+  # Only a must-fix finding of a marker bound to the CURRENT revision can be dismissed.
+  glab api --hostname "$host" "${endpoint}/notes/${note_id}" >"$tmp/target.json"
+  node -e '
+    const [file,hash,head,k]=process.argv.slice(1), lines=String(JSON.parse(require("node:fs").readFileSync(file,"utf8")).body??"").split(/\r?\n/);
+    const m=lines.map(l=>l.match(new RegExp(`^<!-- (?:d091|prepr)-audit:v1 diff:${hash} head:${head} must-fix:([0-9]+) -->$`))).find(Boolean);
+    if(!m) throw new Error("Note is not an audit marker for the current MR revision");
+    if(Number(k)>Number(m[1])) throw new Error(`Note lists only ${m[1]} must-fix findings`);
+  ' "$tmp/target.json" "$hash" "$head" "$finding"
+  printf '<!-- audit-dismiss:v1 note:%s finding:%s -->\nReason: %s' "$note_id" "$finding" "$reason" >"$tmp/body"
+else
+  printf '<!-- %s diff:%s head:%s must-fix:%s -->\n' "$marker" "$hash" "$head" "$must_fix" >"$tmp/body"
+  cat "$report" >>"$tmp/body"
+fi
 # GitLab removes terminal line feeds from notes; submit that form so readback stays exact.
 node -e '
   const fs=require("node:fs"), body=fs.readFileSync(process.argv[1],"utf8").replace(/\n+$/, "");

@@ -119,7 +119,7 @@ try {
   assert.equal(result.status, 1); assert.match(result.stderr, /native Git graft metadata is forbidden/);
   rmSync(grafts);
   const hash = good("bash", ["ci/gitlab/audit-diff-hash.sh"], env);
-  writeFileSync(notes, JSON.stringify(["d091-audit:v1", "prepr-audit:v1"].map((prefix, id) => ({ id, body: `<!-- ${prefix} diff:${hash} head:${head} -->\nFixture review.` }))));
+  writeFileSync(notes, JSON.stringify(["d091-audit:v1", "prepr-audit:v1"].map((prefix, id) => ({ id, created_at: "2026-11-16T00:00:00.000Z", updated_at: "2026-11-16T00:00:00.000Z", body: `<!-- ${prefix} diff:${hash} head:${head} must-fix:0 -->\nFixture review.\n\n**Status**: clean` }))));
   good("bash", gate, env);
   good("bash", ["ci/gitlab/verify-revision.sh", head], env);
 

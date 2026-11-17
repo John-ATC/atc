@@ -6,8 +6,26 @@ CLAUDE.md ("Git, commits, pushes, and MRs") carries the ordered workflow and the
 
 `audit_marker_gate` runs in every MR pipeline (`ci/gitlab/verify-audit-markers.sh`). It refuses to pass unless the MR's notes contain BOTH marker lines bound to the exact current diff and head:
 
-- `<!-- d091-audit:v1 diff:<sha256> head:<head-sha> -->`
-- `<!-- prepr-audit:v1 diff:<sha256> head:<head-sha> -->`
+- `<!-- d091-audit:v1 diff:<sha256> head:<head-sha> must-fix:<N> -->`
+- `<!-- prepr-audit:v1 diff:<sha256> head:<head-sha> must-fix:<N> -->`
+
+**A current marker is not a pass (#631).** The gate also fails while any must-fix finding in **any** current marker note is open, and a later clean re-post at the same revision does not outvote an earlier blocking one. A finding is closed in one of two ways:
+
+- **Fixed:** commit the fix. The new head stales the note, and the re-audit no longer lists the finding.
+- **Dismissed with a reason:**
+
+  ```bash
+  scripts/post-audit-comment.sh --dismiss "$MR_URL" <marker-note-id> <finding-number> "pre-existing: <why>, tracked in #N"
+  scripts/post-audit-comment.sh --dismiss "$MR_URL" <marker-note-id> <finding-number> "false positive: <why>"
+  ```
+
+  `<finding-number>` is the finding's position among that note's 🚨 lines, counting from 1. The script refuses a note that is not bound to the MR's current revision, and refuses a number past the note's count. It posts `<!-- audit-dismiss:v1 note:<id> finding:<k> -->` followed by one `Reason:` line, which the gate reads. The gate accepts only those two forms, each with 10 or more non-space characters after the prefix. A `pre-existing` reason must name its tracking issue. A finding that is merely inconvenient does not qualify. **List every dismissal for the operator when you report the merge.** The author of the flagged change is the one dismissing, and that list is how the operator sees it.
+
+**Never edit or delete an audit or dismissal note.** The gate fails while ANY audit or dismissal note on the MR has been edited (`updated_at` ≠ `created_at`), including one whose marker was edited onto another revision. Deleting a note leaves no trace that the notes API can show. An edit cannot be undone, and a fresh note does not clear it, so an edited audit note blocks the MR until the operator decides what to do. GitLab's own system notes are ignored.
+
+`N` is never typed by an auditor. The posting script derives it from the report: it needs exactly one standalone `**Status**: clean …` or `**Status**: N must-fix` line, and it refuses to post when that number disagrees with the count of `- 🚨` lines. The gate repeats the cross-check against the posted note body. Only 🚨 (BLOCKER) findings are must-fix; ⚠️ and ℹ️ are advisory.
+
+**Note authors are not restricted (decided 2026-11-16, #631).** The project is private and has a single member, and every marker, dismissal and comment is posted through that same operator account's `glab` session. An author filter would therefore exclude nobody. The gate's integrity rests on the diff and head binding, plus the must-fix cross-check. Revisit this if the project gains members, becomes public, or gets a dedicated bot account for the auditors.
 
 The hash is `ci/gitlab/audit-diff-hash.sh`: a raw binary, full-index Git diff from the MR diff base to its source head — the same recipe for the producer and the gate, single-sourced in that script. Timestamps are irrelevant; only the exact diff+head match counts. Bot-authored application and CI changes require both audits; author names confer no exemption.
 
@@ -29,12 +47,22 @@ The notes are **summaries** (scope, finding one-liners, standalone `Status` line
 ## What stales an audit (and what doesn't)
 
 - **Any changed source head or diff invalidates BOTH audits** — including a rebase or merge-from-dev whose effective diff is unchanged (the GitLab markers bind the head SHA, unlike the old GitHub hash-only markers). Re-run both agents after any new commit on the branch.
-- **Check before you re-dispatch:** `scripts/post-audit-comment.sh --gitlab --check "$MR_URL"` recomputes the current hash and reports current/stale/missing per marker without posting. Only dispatch fresh agents on a reported stale/missing.
-- **Re-runs after small fix-commits are "rebind re-audits":** the agents re-review the delta since their last clean audit, sanity-check it against the full MR, and re-post. Use the `sonnet` tier for re-runs (see Model selection).
+- **Check before you re-dispatch:** `scripts/post-audit-comment.sh --gitlab --check "$MR_URL"` runs the gate's own check against the MR's current revision without posting. It prints the required markers that are missing, meaning absent or bound to an older revision, plus every open must-fix finding, or else a pass line. Dispatch fresh agents only when a marker is missing. An open must-fix finding is cleared by a fix commit, which needs a new round anyway, or by `--dismiss`, never by re-running the agents at the same head. (`--check` still demands both markers on a doc-only MR, #630.)
+- **Re-runs after small fix-commits are "rebind re-audits":** the agents re-review the delta since their last audit, sanity-check it against the full MR, apply the no-repeat rule in "Review rounds", and re-post. Use the `sonnet` tier for re-runs (see Model selection).
+
+## Review rounds (#637)
+
+A **round** is one audit of the MR's diff: both required reviewers at one head. A fix commit changes the diff and starts a new round. A re-audit forced only by a rebase onto `dev`, with no new commit of the MR's own, is recorded (it is a new head) but does not count as a round.
+
+- **Cap: three rounds.** If round 3 still reports must-fix findings, stop. Do not launch a fourth automatic round. Report to the operator with the open findings, one line each with file:line, and with what was tried. The operator decides whether to fix, dismiss or split. A round forced only by a rebase, with no new commit of the MR's own, does not count toward the cap, but it is still recorded.
+- **Batch every fix into one push per round.** Wait for both reviewers and the pipeline before fixing, as in `CLAUDE.md` step 5.
+- **No repeats.** On a re-run, each reviewer reads its own earlier notes and every `audit-dismiss:v1` note on the MR. A dismissed finding is never re-raised unless the code it points at changed. A must-fix finding that is still unfixed and undismissed is carried forward as a single 🚨 line marked `(carried from round N)`, so the gate still counts it. Advisory findings already posted are not repeated.
+- **One finding per defect class.** When the same defect appears in several places, it is one finding that names every instance (`a.ts:12, b.ts:40, c.ts:7`), so the fix covers the whole class at once. It counts as one must-fix.
+- **Counting.** `scripts/review-rounds.sh "$MR_URL"` prints `rounds`, the number of distinct audited diffs, and `heads`, the number of distinct audited heads. A fix commit changes the diff and so adds a round. A rebase that leaves the effective diff unchanged adds only a head, so `heads - rounds` is roughly the rebase-only re-audits. A rebase over files that a sibling merge also touched does change the diff, so it counts as a round here even though the cap ignores it. The script works on merged MRs too, so rounds can be tallied per MR over a date range.
 
 ## Re-triggering the gate after the agents post
 
-Notes do **not** trigger pipelines, so an `audit_marker_gate` job that ran before the markers existed stays red until retried. After both agents post, retry that one job for the same pipeline:
+Notes do **not** trigger pipelines, so an `audit_marker_gate` job that ran before the markers existed, or before a dismissal was posted, stays red until retried. If it is red because of an open must-fix finding, a retry alone does nothing. Fix or dismiss the finding first. After both agents post, retry that one job for the same pipeline:
 
 ```bash
 glab api "projects/:id/pipelines/<pipeline-id>/jobs?per_page=50"   # find audit_marker_gate's job id
@@ -109,7 +137,9 @@ Both agents support a **local (pre-MR) review**: they produce and return the ful
 ## Hard rules
 
 - Don't run the audit agents in MR mode before the MR exists — the posting script requires the explicit MR URL and a clean checkout at its head (local mode is the sanctioned pre-MR path; it posts nothing).
-- Don't manually post the `<!-- d091-audit:v1 -->` / `<!-- prepr-audit:v1 -->` marker notes — let the agents do it via the script.
+- Don't manually post the `<!-- d091-audit:v1 -->` / `<!-- prepr-audit:v1 -->` marker notes — let the agents do it via the script. Dismissals go through `--dismiss` only, never a hand-typed `audit-dismiss:v1` note.
+- Don't start a fourth review round; report to the operator instead (see "Review rounds").
+- Don't edit or delete an audit or dismissal note.
 - Don't merge an MR with a failing or pending pipeline.
 - Don't bypass protected-branch rules, force-push to `dev`/`main`/`release/*`, merge into `main`, or open/merge `release/*` MRs.
 
@@ -119,7 +149,7 @@ Both agents support a **local (pre-MR) review**: they produce and return the ful
 
 > The GitHub account `jharvieux` was suspended ~2026-09-30 and the repo moved to GitLab. Everything below describes the dead GitHub setup — `gh` commands no longer work, `pr-audit-section-check` no longer exists, and GitHub PR numbers are NOT GitLab MR IIDs. Kept for interpreting archived PR history and MEMORY entries only.
 
-- The `pr-audit-section-check` workflow gated merges on `<!-- d091-audit:v1 diff:<hash> -->` markers (hash-only — no head binding; `update-branch` without a diff change did NOT stale an audit, unlike GitLab). Posting went through `scripts/post-audit-comment.sh <pr-number> <marker> <report>` against the GitHub files API; `--check <pr-number>` reported marker freshness.
+- The `pr-audit-section-check` workflow gated merges on `<!-- d091-audit:v1 diff:<hash> -->` markers (hash-only — no head binding; `update-branch` without a diff change did NOT stale an audit, unlike GitLab). Posting went through `scripts/post-audit-comment.sh` with the PR number, a marker prefix and a report file, against the GitHub files API; `--check <pr-number>` reported marker freshness.
 - GitHub's closing-keyword parser was negation-blind ("does not close #N" closed #N) and read squash-commit autofill — the source of the keyword-free referencing rule above. GitLab's disabled autoclose makes the trap inert, but the referencing rule stands.
 - Merge trains: `gh pr update-branch` exactly once before merge; `BEHIND` was harmless (files-API diff pinned to the old merge-base); GHAS bot PR comments had to be dispositioned before every merge (`gh api repos/{o}/{r}/pulls/<n>/comments`).
 - Green-but-blocked merges were diagnosed with REST (`gh api -X PUT .../pulls/<n>/merge`), which named the exact unmet requirement — typical causes were a cancelled required check from a superseded concurrency-group run (`gh run rerun`) or a wedged queued CodeQL status.

@@ -48,7 +48,9 @@ For each MR, classify:
 
 - **Mergeable + pipeline fully green** → squash-merge (`glab mr merge <iid> --squash --remove-source-branch --yes`), then close its issues manually with evidence. No judgement needed.
 - **Behind dev** → rebase exactly once, immediately before its turn to merge (`glab mr rebase <iid>`); a rebase changes the head and stales both audit markers, so check `scripts/post-audit-comment.sh --gitlab --check "$MR_URL"` and re-dispatch the audit agents if stale. Never rebase queued MRs proactively.
-- **`audit_marker_gate` red, everything else green** → markers missing or stale. If Claude-authored, dispatch the audit agents, then retry the gate job (`glab api -X POST projects/:id/jobs/<job-id>/retry`). If human-authored, surface.
+- **`audit_marker_gate` red, everything else green** → read the job log. It names the cause:
+  - **Markers missing or stale.** If the MR is Claude-authored, dispatch the audit agents, then retry the gate job (`glab api -X POST projects/:id/jobs/<job-id>/retry`). If it is human-authored, surface it.
+  - **A current note has an open must-fix finding.** Re-dispatching the agents cannot clear this. Fix the finding and push, or dismiss it with a reason (`scripts/post-audit-comment.sh --dismiss`). Then retry the job. Once three review rounds have run, surface it to the operator instead (`docs/runbooks/pr-workflow.md`, "Review rounds").
 - **Pipeline blocked on a manual job** → play it only if it's a test/validation job; deploy and release jobs are the operator's.
 - **Merge conflict** — if the conflict is one we know how to resolve (event-registry additions, ai-batch-flush additions, route registrations, service-role-allowlist.js additions — additive lists; `ci/gitlab/pipeline-contract.json` — regenerate, never hand-merge), rebase + resolve + push. Otherwise surface as "needs your call."
 - **Renovate MRs** (`dependency_updates` output) — audit-exempt version bumps; merge when green unless flagged break-risk (vite/vitest/esbuild — see MEMORY), which get "verify carefully," never blind-merged.
