@@ -50,6 +50,29 @@ The notes are **summaries** (scope, finding one-liners, standalone `Status` line
 - **Check before you re-dispatch:** `scripts/post-audit-comment.sh --gitlab --check "$MR_URL"` runs the gate's own check against the MR's current revision without posting. It prints the required markers that are missing, meaning absent or bound to an older revision, plus every open must-fix finding, or else a pass line. Dispatch fresh agents only when a marker is missing. An open must-fix finding is cleared by a fix commit, which needs a new round anyway, or by `--dismiss`, never by re-running the agents at the same head. (`--check` still demands both markers on a doc-only MR, #630.)
 - **Re-runs after small fix-commits are "rebind re-audits":** the agents re-review the delta since their last audit, sanity-check it against the full MR, apply the no-repeat rule in "Review rounds", and re-post. Use the `sonnet` tier for re-runs (see Model selection).
 
+## Operator-protected paths (#632)
+
+`.gitlab/CODEOWNERS` lists the files that always need the operator, whatever the risk tier says:
+
+- the env schemas and `.env.example` files (the §28.22 `NEXT_PUBLIC_*` discipline);
+- `scripts/staging-fixups.sql`;
+- the secret-rotation and Stripe price runbooks;
+- the list itself, and the checker and gate script that enforce it.
+
+GitLab's code-owner approval is a paid feature, and the operator and the agents share one account. So enforcement is `ci/gitlab/check-protected-paths.sh`, which `audit_marker_gate` runs on every MR.
+
+- **When the gate fails.** An MR that changes a listed path fails until a commit on its branch carries `Operator-Approved-Path: <path> <blob sha at head>`, or `<path> deleted`. The gate's error prints the exact line to add.
+  - The trailer approves **that content**. Any later edit to the file needs a fresh approval, so add the trailer as the last step, in its own commit.
+  - Add it **only after the operator has approved that content in the conversation**, and say so in the MR description.
+  - It is a forcing step and an audit trail, not a lock: an agent can type it.
+- **Which list counts.** Both the base and the head versions of the list count, so an MR cannot unprotect a path in the same change that edits it.
+- **Entries.** Every entry must be an exact `/path/to/file`. Each list is checked against its own side, so an entry in the head list must exist at head. A deletion or rename of a protected file must therefore drop or update its entry in the same MR. Any of these fails the gate rather than protecting nothing:
+  - a glob, a directory, or a typo;
+  - a range with no list at all;
+  - a second list at `CODEOWNERS` or `docs/CODEOWNERS`, which GitLab would read first.
+- **Which checker runs.** The **base** revision's `check-protected-paths.sh` judges each MR, so a mistaken edit to the checker cannot approve itself. Only the MR that introduced the checker used its own copy.
+- **Residual.** A branch can still rewrite `.gitlab-ci.yml` so the gate never runs. That comes with same-project CI (D-408).
+
 ## Review rounds (#637)
 
 A **round** is one audit of the MR's diff: both required reviewers at one head. A fix commit changes the diff and starts a new round. A re-audit forced only by a rebase onto `dev`, with no new commit of the MR's own, is recorded (it is a new head) but does not count as a round.
@@ -106,10 +129,10 @@ Related fixture trap: `ci/gitlab/test-comparison-base.mjs` replays the default `
 
 ## Merge queues (multiple MRs queued in sequence)
 
-The GitHub-era #1671 findings carry over in GitLab terms:
+**GitLab enforces the rebase (#634, since 2026-11-17).** The project's merge method is *merge commit with semi-linear history* (`merge_method: rebase_merge`). GitLab refuses to merge an MR whose branch is not on the tip of `dev`, so two MRs that each passed can no longer land a combination nobody tested. Squash-merge is expected to work unchanged under this method. Its first use, merging !40, confirms or refutes that; see #634's closing note. Before this setting, merge `bbe1b4bf` landed a branch whose parent `eed9d299` was not `dev`'s tip `c7701739`, and the runbook rule alone did not prevent it.
 
-1. **Rebase an MR exactly once: immediately before merging it.** A queued MR sitting behind dev costs nothing while it waits; every extra rebase is a full pipeline re-run AND stales both audit markers (head change).
-2. **Process the queue strictly in sequence:** merge A → rebase B → re-audit B if `--gitlab --check` says stale (a head change always does) → merge B → ...
+1. **Rebase an MR exactly once: immediately before merging it** (`glab mr rebase <iid>`). A queued MR sitting behind dev costs nothing while it waits. Every extra rebase is a full pipeline re-run AND stales both audit markers, because the head changes. A re-audit forced only by a rebase is a new round, but it does not count toward the three-round cap ("Review rounds").
+2. **Process the queue strictly in sequence:** merge A → **read `dev`'s push pipeline for A's merge commit and wait for it to finish** → rebase B → re-audit B (a head change always stales its markers) → merge B → ... **If `dev`'s pipeline is red, stop merging.** Find the cause, fix it on its own MR (or file an issue if it is a pre-existing flake, and say so), and only then continue the queue. A green MR pipeline tested the branch; only the push pipeline tests what `dev` actually became. Find it with `glab api "projects/:id/pipelines?ref=dev&sha=<merge-sha>"`.
 3. **Same-file sibling overlap legitimately re-audits** — a sibling merge touching this MR's files genuinely changes its diff content; that re-audit once caught a reintroduced bug (#1671 finding 2).
 4. **MRs that touch contract-pinned files conflict with each other on `ci/gitlab/pipeline-contract.json`** — run them serially, never in parallel branches.
 

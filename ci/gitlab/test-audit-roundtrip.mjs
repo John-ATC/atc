@@ -11,7 +11,14 @@ const repo = path.join(temp, "repo");
 const bin = path.join(temp, "bin");
 mkdirSync(repo); mkdirSync(bin); mkdirSync(path.join(repo, "ci/gitlab"), { recursive: true });
 mkdirSync(path.join(repo, "scripts"));
-for (const file of ["assert-git-metadata.sh", "post-audit-comment.sh", "require-vars.sh", "audit-diff-hash.sh", "verify-audit-markers.sh", "check-audit-notes.mjs"]) {
+mkdirSync(path.join(repo, ".gitlab"));
+// Every list entry must name a real file, so the fixture keeps its own list and protected file.
+writeFileSync(path.join(repo, ".gitlab/CODEOWNERS"), "# Protected files (a full-line comment).\n/.gitlab/CODEOWNERS @owner\n/apps/main/src/lib/env.ts @owner # env schema\n/apps/main/src/lib/env#x.ts @owner\n");
+mkdirSync(path.join(repo, "apps/main/src/lib"), { recursive: true });
+writeFileSync(path.join(repo, "apps/main/src/lib/env.ts"), "export {};\n");
+// A real file with "#" in its name: only a whitespace-led "#" may start an inline comment.
+writeFileSync(path.join(repo, "apps/main/src/lib/env#x.ts"), "export {};\n");
+for (const file of ["assert-git-metadata.sh", "post-audit-comment.sh", "require-vars.sh", "audit-diff-hash.sh", "verify-audit-markers.sh", "check-audit-notes.mjs", "check-protected-paths.sh"]) {
   cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
 }
 cpSync(path.join(root, "scripts/post-audit-comment.sh"), path.join(repo, "scripts/post-audit-comment.sh"));
@@ -357,5 +364,127 @@ process.stdout.write(JSON.stringify(value));
     assert.match(res.stderr, /missing exact-diff\/head GitLab MR audits: d091-audit:v1, prepr-audit:v1/,
       `${file} must demand BOTH audits: it is code, not documentation.`);
   }
-  console.log("OK: must-fix findings fail the gate until each is dismissed with a reason, and an inconsistent report is never posted; actual GitLab producer/gate agree across 8,000 paths and page 2; submitted bodies survive provider LF normalization, production-only rollback and altered body/id responses fail; stale, split, missing, moved-head, bot-author and source-to-docs rename bypass controls fail; docs-only changes require the pre-pr audit but not d091, while help content, agent instructions under .claude/.codex/.agents, and executables or extensionless files under docs/ require both.");
+  // #632: an operator-protected path fails the gate until a commit trailer names that exact path.
+  const postBoth = () => {
+    run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
+    run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
+  };
+  const atHead = (from) => {
+    const to = run("git", ["rev-parse", "HEAD"]);
+    env = { ...env, CI_COMMIT_SHA: to, CI_MERGE_REQUEST_DIFF_BASE_SHA: from };
+    writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...mr, sha: to, diff_refs: { base_sha: from, head_sha: to } }));
+    writeFileSync(path.join(temp, "notes.json"), "[]");
+  };
+  const protectedBase = run("git", ["rev-parse", "HEAD"]);
+  const approve = (file, blob) => run("git", ["commit", "-q", "--allow-empty", "-m", "Operator approval", "-m", `Operator-Approved-Path: ${file} ${blob}`]);
+  writeFileSync(path.join(repo, "apps/main/src/lib/env.ts"), "export const NEXT_PUBLIC_NEW = 1;\n");
+  run("git", ["commit", "-qam", "Expose a new public variable"]);
+  const approvedBlob = run("git", ["rev-parse", "HEAD:apps/main/src/lib/env.ts"]);
+  atHead(protectedBase); postBoth();
+  const unapproved = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(unapproved.status, 1, "A change to an operator-protected path must fail the gate without approval.");
+  assert.match(unapproved.stderr, new RegExp(`apps/main/src/lib/env\\.ts is operator-protected.*Operator-Approved-Path: apps/main/src/lib/env\\.ts ${approvedBlob}`));
+  approve("apps/rag/src/lib/env.ts", approvedBlob);
+  atHead(protectedBase); postBoth();
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"], false);
+  approve("apps/main/src/lib/env.ts", "0".repeat(40));
+  atHead(protectedBase); postBoth();
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"], false);
+  approve("apps/main/src/lib/env.ts", approvedBlob);
+  atHead(protectedBase); postBoth();
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  // An edit after approval changes the content the approval named, so it needs a fresh one.
+  writeFileSync(path.join(repo, "apps/main/src/lib/env.ts"), "export const NEXT_PUBLIC_NEW = 1;\nexport const NEXT_PUBLIC_EVIL = 2;\n");
+  run("git", ["commit", "-qam", "Fix-round edit after approval"]);
+  atHead(protectedBase); postBoth();
+  const editedAfter = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(editedAfter.status, 1, "Changing a protected file after its approval must fail the gate.");
+  assert.match(editedAfter.stderr, /env\.ts is operator-protected/);
+  run("git", ["reset", "-q", "--hard", "HEAD~1"]);
+  // The "#"-named entry is a real protected file, not a truncated comment.
+  {
+    const before = run("git", ["rev-parse", "HEAD"]);
+    writeFileSync(path.join(repo, "apps/main/src/lib/env#x.ts"), "export const changed = true;\n");
+    run("git", ["commit", "-qam", "Change the #-named protected file"]);
+    atHead(protectedBase); postBoth();
+    const hashNamed = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(hashNamed.status, 1, "A protected file whose name contains # must still need approval.");
+    assert.match(hashNamed.stderr, /env#x\.ts is operator-protected/);
+    run("git", ["reset", "-q", "--hard", before]);
+  }
+  // A second list where GitLab would look first would change what it displays.
+  for (const shadow of ["CODEOWNERS", "docs/CODEOWNERS"]) {
+    const before = run("git", ["rev-parse", "HEAD"]);
+    mkdirSync(path.join(repo, path.dirname(shadow)), { recursive: true });
+    writeFileSync(path.join(repo, shadow), "/apps/main/src/lib/env.ts @owner\n");
+    run("git", ["add", shadow]); run("git", ["commit", "-qm", `Add ${shadow}`]);
+    atHead(protectedBase); postBoth();
+    const shadowed = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(shadowed.status, 1, `${shadow} must fail the gate: it would shadow .gitlab/CODEOWNERS.`);
+    assert.match(shadowed.stderr, /would shadow \.gitlab\/CODEOWNERS/);
+    run("git", ["reset", "-q", "--hard", before]);
+  }
+  // The base revision's checker judges the MR: a branch that loosens its own copy is still caught.
+  {
+    const before = run("git", ["rev-parse", "HEAD"]);
+    const checkerPath = path.join(repo, "ci/gitlab/check-protected-paths.sh");
+    writeFileSync(checkerPath, readFileSync(checkerPath, "utf8").replace('patterns.has("/"+f)', "false"));
+    writeFileSync(path.join(repo, "apps/main/src/lib/env.ts"), "export const NEXT_PUBLIC_LEAK = 1;\n");
+    run("git", ["commit", "-qam", "Loosen the checker and change env.ts"]);
+    atHead(before); postBoth();
+    const loosened = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(loosened.status, 1, "A branch's own loosened checker must not judge it.");
+    assert.match(loosened.stderr, /env\.ts is operator-protected/);
+    // Only an MR whose base has no checker (the one introducing it) falls back to its own copy.
+    run("git", ["reset", "-q", "--hard", before]);
+    run("git", ["rm", "-q", "ci/gitlab/check-protected-paths.sh"]); run("git", ["commit", "-qm", "Base without a checker"]);
+    const noChecker = run("git", ["rev-parse", "HEAD"]);
+    run("git", ["checkout", "-q", before, "--", "ci/gitlab/check-protected-paths.sh"]);
+    writeFileSync(path.join(repo, "apps/main/src/lib/env.ts"), "export const NEXT_PUBLIC_BOOT = 1;\n");
+    run("git", ["add", "-A"]); run("git", ["commit", "-qm", "Introduce the checker with an unapproved change"]);
+    atHead(noChecker); postBoth();
+    const bootstrap = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(bootstrap.status, 1, "Without a base checker the head checker must still run.");
+    assert.match(bootstrap.stderr, /env\.ts is operator-protected/);
+    run("git", ["reset", "-q", "--hard", before]);
+  }
+  // An approved deletion that leaves its entry behind would wedge every later MR; it fails here.
+  {
+    const before = run("git", ["rev-parse", "HEAD"]);
+    run("git", ["rm", "-q", "apps/main/src/lib/env.ts"]); run("git", ["commit", "-qm", "Delete a protected file"]);
+    approve("apps/main/src/lib/env.ts", "deleted");
+    atHead(before); postBoth();
+    const orphaned = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(orphaned.status, 1, "Deleting a protected file without dropping its entry must fail.");
+    assert.match(orphaned.stderr, /names no file at the head revision/);
+    run("git", ["reset", "-q", "--hard", before]);
+  }
+  // Deleting the list is itself a protected change: the base side's list still counts.
+  const listBase = run("git", ["rev-parse", "HEAD"]);
+  run("git", ["rm", "-q", ".gitlab/CODEOWNERS"]); run("git", ["commit", "-qm", "Drop the protected-path list"]);
+  atHead(listBase); postBoth();
+  const listDeleted = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(listDeleted.status, 1, "Deleting .gitlab/CODEOWNERS must need operator approval.");
+  assert.match(listDeleted.stderr, /\.gitlab\/CODEOWNERS is operator-protected/);
+  // With no list on either side there is nothing to enforce, which must fail rather than pass.
+  const noList = run("git", ["rev-parse", "HEAD"]);
+  writeFileSync(path.join(repo, "unlisted.ts"), "export {};\n");
+  run("git", ["add", "unlisted.ts"]); run("git", ["commit", "-qm", "Change with no list anywhere"]);
+  atHead(noList); postBoth();
+  const listless = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(listless.status, 1, "A range with no protected-path list on either side must fail closed.");
+  assert.match(listless.stderr, /No protected paths found/);
+  // A pattern the checker does not understand fails closed rather than protecting nothing.
+  // Entries that would protect nothing fail closed: a glob, a directory with or without its
+  // slash, and a missing file.
+  for (const [pattern, message] of [["/apps/**/env.ts", /Unsupported CODEOWNERS pattern/], ["/apps/main/", /Unsupported CODEOWNERS pattern/], ["/apps/main", /names no file at the head revision/], ["/apps/main/src/lib/missing.ts", /names no file at the head revision/]]) {
+    run("git", ["reset", "-q", "--hard", listBase]);
+    writeFileSync(path.join(repo, ".gitlab/CODEOWNERS"), `${pattern} @owner\n`);
+    run("git", ["commit", "-qam", `Use ${pattern}`]);
+    atHead(listBase); postBoth();
+    const unsupported = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(unsupported.status, 1, `The CODEOWNERS entry ${pattern} must fail closed.`);
+    assert.match(unsupported.stderr, message);
+  }
+  console.log("OK: the base checker judges each MR; operator-protected paths need an Operator-Approved-Path trailer naming their exact final content; a deletion that keeps its entry, an edit after approval, a shadowing list, an entry naming no file, an unsupported pattern or a deleted list fails closed; must-fix findings fail the gate until each is dismissed with a reason, and an inconsistent report is never posted; actual GitLab producer/gate agree across 8,000 paths and page 2; submitted bodies survive provider LF normalization, production-only rollback and altered body/id responses fail; stale, split, missing, moved-head, bot-author and source-to-docs rename bypass controls fail; docs-only changes require the pre-pr audit but not d091, while help content, agent instructions under .claude/.codex/.agents, and executables or extensionless files under docs/ require both.");
 } finally { rmSync(temp, { recursive: true, force: true }); }

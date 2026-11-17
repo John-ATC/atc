@@ -29,6 +29,9 @@ try {
   mkdirSync(repo); mkdirSync(bin);
   writeFileSync(path.join(temp, "package.json"), '{"type":"commonjs"}\n');
   cpSync(path.join(root, "ci"), path.join(repo, "ci"), { recursive: true });
+  // audit_marker_gate also runs check-protected-paths.sh, which fails closed without the list (#632).
+  mkdirSync(path.join(repo, ".gitlab"));
+  writeFileSync(path.join(repo, ".gitlab/CODEOWNERS"), "/.gitlab/CODEOWNERS @owner\n");
   const helper = path.join(root, "ci/gitlab/assert-git-metadata.sh");
   good("bash", [helper], { ...clean, GIT_DEPTH: "0", GIT_STRATEGY: "fetch" }, root);
   const sentinel = path.join(temp, "unexpected-consumer");

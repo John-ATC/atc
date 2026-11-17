@@ -1,0 +1,27 @@
+# Paths that always need the operator, whatever the risk tier says (#632).
+#
+# Enforcement is ci/gitlab/check-protected-paths.sh, run by audit_marker_gate on every
+# merge request: a change to a path below fails until a commit on the branch carries
+#   Operator-Approved-Path: <exact repo-relative path> <blob sha at head, or "deleted">
+# added only after the operator approved that exact content in the conversation. GitLab's
+# required code-owner approval is a paid feature (and the operator and the agents share one
+# account), so GitLab at most displays this file; that it does is unverified (#632).
+#
+# Only exact files (/path/to/file) that exist on one side of the MR are accepted; any other
+# entry fails the gate rather than protecting nothing.
+/.gitlab/CODEOWNERS @jharvieux
+# The checker and the gate that runs it: an edit to either needs approval, and the base
+# revision's checker (not the branch's) judges every MR. A branch can still rewrite
+# .gitlab-ci.yml itself; that residual comes with same-project CI (D-408).
+/ci/gitlab/check-protected-paths.sh @jharvieux
+/ci/gitlab/verify-audit-markers.sh @jharvieux
+/scripts/staging-fixups.sql @jharvieux
+# §28.22 NEXT_PUBLIC_* discipline — any change to the env schema or its
+# .env.example needs operator review so a new NEXT_PUBLIC_* var can't slip
+# in without scrutiny on what it exposes to the browser.
+/apps/main/src/lib/env.ts @jharvieux
+/apps/rag/src/lib/env.ts @jharvieux
+/apps/main/.env.example @jharvieux
+/apps/rag/.env.example @jharvieux
+/docs/runbooks/secret-rotation.md @jharvieux
+/docs/runbooks/stripe-price-ids.md @jharvieux

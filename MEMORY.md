@@ -4,6 +4,45 @@ Newest entries on top.
 
 ---
 
+## D-408 — 2026-11-17 — Protected paths: a content-bound approval trailer, judged by the base revision's checker; merges require a rebased branch
+
+**Decision.**
+- **#632, protected paths.** The code-owner list moves from the dead `.github/CODEOWNERS` to `.gitlab/CODEOWNERS`, the single source. `audit_marker_gate` runs the **base revision's** `ci/gitlab/check-protected-paths.sh`; only the MR that introduces the checker falls back to its own copy. The gate fails while a listed path changes without a branch commit trailer `Operator-Approved-Path: <path> <blob sha at head|deleted>`. That trailer is added only after the operator approves that exact content in the conversation, and any later edit needs a fresh approval.
+  - The base and head lists both count, and each is checked against its own side. An entry naming no file at its revision fails, so a deletion or rename must drop or update its entry in the same MR.
+  - Only exact files are accepted.
+  - A second list at `CODEOWNERS` or `docs/CODEOWNERS`, which GitLab reads first, fails the gate.
+  - The checker and `verify-audit-markers.sh` are on the list.
+  - The old `/.github/workflows/` entry is dropped: GitLab does not run those workflows.
+- **#634, rebased merges.** The project's merge method becomes *merge commit with semi-linear history* (`rebase_merge`), set via the API just before this MR merges. After each merge, the supervisor reads `dev`'s push pipeline on the merge commit before merging the next MR, and stops on red. A re-audit forced only by a rebase is recorded but is not a review round.
+
+**Why.**
+- **Protection had been inert since the GitLab move.** GitLab never read `.github/CODEOWNERS`, and code-owner approval is a paid feature. The operator ruled 2026-11-16 that a commit trailer, added after in-chat approval, is enough: the operator and the agents share one account, so no free-tier mechanism can tell them apart.
+- **Running inside `audit_marker_gate`**, rather than as a new job, avoids the pinned-pipeline, `verify.rb`, job-census and falsifier churn a new job brings.
+- **The !40 d091 audits forced five hardenings, each reproduced before it was fixed:**
+  - **Entries naming no file.** A slashless directory, a typo, or a `#` truncation each protected nothing while GitLab could still display them.
+  - **Path-only approvals.** A fix round, an `--amend`, or a merged side branch could change the env schema after approval.
+  - **A branch-judged checker.** A one-character slip in the branch's own checker approved an unapproved `env.ts` change. Listing the checker alone did not stop that; running the base copy does.
+  - **Stale entries.** An approved deletion that kept its entry would have wedged every later MR.
+  - **A shadowing list.** A second list at the root or in `docs/` would change what GitLab displays.
+- **Residual: a branch can still rewrite `.gitlab-ci.yml`** so the gate never runs, or so it runs a different script. That comes with same-project CI. The base-checker rule guards against honest mistakes, not deliberate bypass.
+- **Mutation proof.** 17 single-check mutations of the checker and its wiring are each killed by `ci/gitlab/test-audit-roundtrip.mjs`.
+- **Rebased merges.** Two green MRs could combine into a broken `dev`: merge `bbe1b4bf` landed a branch whose parent was not `dev`'s tip. The runbook's rebase-once rule was procedure only. The operator chose to enforce it with the setting (2026-11-16).
+
+**Rejected.**
+- *GitLab code-owner approval:* paid, and it cannot tell the operator from an agent on one account.
+- *A label the operator applies in the UI:* agents hold the same token, so it adds friction without security.
+- *Path-only approval:* it leaves a window after approval for further edits.
+- *Judging each MR with the branch's own checker:* a mistaken edit approves itself.
+- *Validating an entry against either side:* a stale entry wedges `dev`.
+- *Directory and glob patterns:* none are needed, and an untested matcher branch is exactly where a protected file slips through.
+- *Keeping the plain merge method and only checking afterwards:* that finds a broken `dev` after the fact instead of preventing it.
+
+**Correction to D-407.** D-407's index line says "the cap was exercised on its own MR", and one bullet in its body opens with "The review cap was exercised on this MR". The cap's stop condition (round 3 still reporting must-fix) never fired. Round 3 of !39 was clean, and round 4 was an extra round the operator chose, as the rest of that bullet says. D-407 merged before this wording was caught, so the correction lives here, append-only.
+
+**Related artifacts.** MR !40; `.gitlab/CODEOWNERS`, `ci/gitlab/check-protected-paths.sh`, `ci/gitlab/verify-audit-markers.sh`, `ci/gitlab/test-audit-roundtrip.mjs`, `ci/gitlab/test-git-metadata.mjs`, `docs/runbooks/pr-workflow.md` ("Operator-protected paths", "Merge queues"), `CLAUDE.md`, `AGENTS.md`, `docs/runbooks/triage.md`. Issues #632 and #634. Refs [[D-407]], [[D-395]].
+
+---
+
 ## D-407 — 2026-11-17 — The audit gate reads the must-fix count; review stops after three rounds
 
 **Decision.** `audit_marker_gate` fails while any 🚨 must-fix finding in ANY current marker note is neither fixed nor dismissed.

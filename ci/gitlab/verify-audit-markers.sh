@@ -21,6 +21,19 @@ printf '%s' "$mr_json" | node -e '
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# Operator-protected paths (#632) are checked first but reported alongside the audit result.
+# The base revision's checker judges the MR, so a branch cannot loosen the check that judges it
+# (by mistake: a branch can still rewrite .gitlab-ci.yml, D-408). Only the MR that introduces
+# the checker has no base copy, and it falls back to its own.
+checker=ci/gitlab/check-protected-paths.sh
+if git cat-file -e "$CI_MERGE_REQUEST_DIFF_BASE_SHA:$checker" 2>/dev/null; then
+  mkdir "$tmp/base-checker"
+  git show "$CI_MERGE_REQUEST_DIFF_BASE_SHA:$checker" >"$tmp/base-checker/check-protected-paths.sh"
+  git show "$CI_MERGE_REQUEST_DIFF_BASE_SHA:ci/gitlab/assert-git-metadata.sh" >"$tmp/base-checker/assert-git-metadata.sh"
+  checker="$tmp/base-checker/check-protected-paths.sh"
+fi
+protected_status=0
+bash "$checker" || protected_status=$?
 git diff --no-renames --name-only -z "$CI_MERGE_REQUEST_DIFF_BASE_SHA...$CI_COMMIT_SHA" >"$tmp/paths"
 # Which audits an MR needs depends on what it changes, so "documentation" must mean what a
 # file IS, not what it is named. Non-documents that hide behind doc-ish paths:
@@ -72,3 +85,4 @@ while :; do
   page=$((page + 1))
 done
 node ci/gitlab/check-audit-notes.mjs "$tmp/notes.ndjson" "$diff_hash" "$CI_COMMIT_SHA" "$required"
+exit "$protected_status"
