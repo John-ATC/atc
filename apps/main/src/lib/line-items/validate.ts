@@ -15,7 +15,7 @@ export type ValidationResult = { ok: true } | { ok: false; errors: string[] };
 
 // #2034 — per-type allowlist of permitted item_details keys, sourced verbatim
 // from §40.3.1–§40.3.6 ("item_details JSONB Shape by item_type"). item_details
-// is accepted as free-form JSON (z.record(z.unknown())) at the API boundary, so
+// is accepted as free-form JSON (z.record(z.string(), z.unknown())) at the API boundary, so
 // this allowlist blocks arbitrary UNDOCUMENTED keys — passenger names, DOB,
 // passport numbers smuggled onto any type — from landing in the blob and evading
 // the CCPA data map. It is NOT the PII boundary for documented fields: several

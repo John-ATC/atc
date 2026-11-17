@@ -14,7 +14,7 @@ const TaskPatchSchema = z.object({
   priority: z.enum(TASK_PRIORITIES).optional(),
   due_at: z.string().datetime().nullable().optional(),
   snoozed_until: z.string().datetime().nullable().optional(),
-  assigned_to_user_id: z.string().uuid().nullable().optional(),
+  assigned_to_user_id: z.string().guid().nullable().optional(),
 });
 
 export async function PATCH(

@@ -21,7 +21,7 @@ import { respondToAuthError } from "@/lib/auth/respond";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 
 const BodySchema = z.object({
-  anonymous_session_id: z.string().uuid(),
+  anonymous_session_id: z.string().guid(),
 }).strict();
 
 const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000;

@@ -3,7 +3,7 @@
 import { z } from "zod";
 
 export const CreateWatchSchema = z.object({
-  booking_id: z.string().uuid().nullable().optional(),
+  booking_id: z.string().guid().nullable().optional(),
   cruise_line: z.string().min(1),
   ship: z.string().min(1),
   sail_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

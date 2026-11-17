@@ -22,7 +22,9 @@ export function isValidEmail(value: string): boolean {
   return emailSchema.safeParse(value).success;
 }
 
-export const uuidSchema = z.string().uuid();
+// guid(), not uuid(): zod 4's uuid() also enforces RFC 4122 version/variant bits, which
+// seeded and sentinel IDs (e.g. 00000000-…-0001) lack. zod 3's uuid() accepted them (#638).
+export const uuidSchema = z.string().guid();
 
 /** True for a canonical 8-4-4-4-12 hex UUID (case-insensitive). */
 export function isUuid(value: string): boolean {

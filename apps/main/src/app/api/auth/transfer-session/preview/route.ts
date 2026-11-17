@@ -21,7 +21,7 @@ import { assertPermission } from "@/lib/auth/assert-permission";
 import { respondToAuthError } from "@/lib/auth/respond";
 import { createServiceRoleClient } from "@/lib/db/service-role-client";
 
-const QuerySchema = z.object({ session: z.string().uuid() });
+const QuerySchema = z.object({ session: z.string().guid() });
 
 const PREVIEW_LIMIT = 3;
 const PREVIEW_MAX_LEN = 120;

@@ -32,7 +32,7 @@ import { ANON_SESSION_COOKIE } from "@/lib/chat/anon-session-cookie";
 
 const BodySchema = z
   .object({
-    anonymous_session_id: z.string().uuid(),
+    anonymous_session_id: z.string().guid(),
     action: z.enum(["commit", "discard"]),
   })
   .strict();

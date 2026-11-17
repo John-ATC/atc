@@ -23,7 +23,7 @@ export const ReferenceIngestRequestSchema = z.object({
   // BP37 §33.6.2 — UUIDs of rag_media_assets rows the new chunk references.
   // Validated for existence + scope compatibility (global chunk → global assets only,
   // tenant chunk → tenant assets of the same tenant).
-  related_asset_ids: z.array(z.string().uuid()).optional().default([]),
+  related_asset_ids: z.array(z.string().guid()).optional().default([]),
 });
 
 export type ReferenceIngestRequest = z.infer<typeof ReferenceIngestRequestSchema>;

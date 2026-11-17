@@ -46,7 +46,7 @@ export async function GET(req: Request): Promise<Response> {
 
 const BodySchema = z.object({
   adapter_id: z.string().min(1),
-  credentials_json: z.record(z.unknown()),
+  credentials_json: z.record(z.string(), z.unknown()),
 });
 
 export async function POST(req: Request): Promise<Response> {

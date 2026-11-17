@@ -31,6 +31,14 @@ describe("isUuid (#2010)", () => {
     expect(isUuid("A1B2C3D4-E5F6-7890-ABCD-EF1234567890")).toBe(true);
   });
 
+  it("accepts IDs without RFC 4122 version/variant bits, as zod 3 did (#638)", () => {
+    // Seeded tenants, the RAG sentinel tenant and fixtures use these shapes; zod 4's
+    // uuid() would reject them and turn real requests into 400s.
+    for (const id of ["00000000-0000-0000-0000-000000000001", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "00000000-0000-0000-0000-000000000000"]) {
+      expect(isUuid(id)).toBe(true);
+    }
+  });
+
   it("rejects non-UUID strings the prior UUID_RE also rejected", () => {
     for (const bad of ["not-a-uuid", "a1b2c3d4e5f67890abcdef1234567890", "", "123"]) {
       expect(isUuid(bad)).toBe(false);

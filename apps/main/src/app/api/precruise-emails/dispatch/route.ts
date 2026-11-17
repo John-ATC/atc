@@ -17,16 +17,16 @@ const PhaseSchema = z.enum(["t_90", "t_30", "t_7", "t_1"]);
 const DispatchSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("send_now"),
-    booking_id: z.string().uuid(),
+    booking_id: z.string().guid(),
     phase: PhaseSchema,
-    expected_contact_id: z.string().uuid(),
+    expected_contact_id: z.string().guid(),
     expected_contact_email: z.string().email(),
   }),
   z.object({
     action: z.literal("schedule"),
-    booking_id: z.string().uuid(),
+    booking_id: z.string().guid(),
     phase: PhaseSchema,
-    expected_contact_id: z.string().uuid(),
+    expected_contact_id: z.string().guid(),
     expected_contact_email: z.string().email(),
     scheduled_for: z.string().datetime({ offset: true }),
   }),

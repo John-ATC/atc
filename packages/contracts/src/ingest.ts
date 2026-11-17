@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { safeUrl } from "./safe-url";
 
-const UUID = z.string().uuid();
+const UUID = z.string().guid();
 
 export const IngestRequestSchema = z.object({
   source_url: safeUrl.optional(),

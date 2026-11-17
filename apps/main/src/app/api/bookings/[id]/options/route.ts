@@ -18,7 +18,7 @@ import { safeAwait } from "@/lib/db/safe-mutation";
 
 const OptionSchema = z.object({
   option_kind: z.string().min(1),
-  option_value: z.record(z.unknown()),
+  option_value: z.record(z.string(), z.unknown()),
   price_cents: z.number().int().nonnegative().default(0),
 });
 

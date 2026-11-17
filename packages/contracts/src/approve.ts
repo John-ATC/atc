@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { safeUrl } from "./safe-url";
 
-const UUID = z.string().uuid();
+const UUID = z.string().guid();
 
 export const ApproveRequestSchema = z.object({
   queue_item_id: UUID,

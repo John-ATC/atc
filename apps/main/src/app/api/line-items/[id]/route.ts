@@ -22,7 +22,7 @@ const PatchSchema = z.object({
   currency: z.string().optional(),
   status: z.enum(LINE_ITEM_STATUSES).optional(),
   cancellation_reason: z.string().nullable().optional(),
-  item_details: z.record(z.unknown()).optional(),
+  item_details: z.record(z.string(), z.unknown()).optional(),
   include_in_itinerary: z.boolean().optional(),
 });
 
