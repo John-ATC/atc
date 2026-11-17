@@ -19,8 +19,10 @@ if [[ "$(pnpm --version)" != "$expected_pnpm" ]]; then
 fi
 
 pnpm config set store-dir "${CI_PROJECT_DIR:-$PWD}/.pnpm-store"
-# @harvieux/verify-guard is a git dependency on the private ci-infrastructure repo (atc#603);
-# its job-token allowlist admits atc. Scoped to that one URL so the token goes nowhere else.
+# @harvieux/verify-guard is an optional git dependency on the private ci-infrastructure repo
+# (atc#603), optional so Vercel can install without it (#638). A failed fetch here is skipped
+# silently and only surfaces as a missing verify-guard binary in `pnpm verify`. Its job-token
+# allowlist admits atc. Scoped to that one URL so the token goes nowhere else.
 if [[ -n "${CI_JOB_TOKEN:-}" ]]; then
   git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/harvieux-enterprises-group/ci-infrastructure.git".insteadOf "https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git"
 fi

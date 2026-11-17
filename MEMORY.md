@@ -4,6 +4,39 @@ Newest entries on top.
 
 ---
 
+## D-406 — 2026-11-17 — Critical-CVE release: dev shipped to production via the Vercel CLI, outside the never-run GitLab release path
+
+**Decision.** At the operator's request, a full release of `dev` (`64c00a8d`) went to production on 2026-11-17. It was done by hand, not through the GitLab release pipeline:
+
+- the one pending migration was applied with `supabase db push --include-all`, then `check-schema-drift` showed no drift;
+- `SUPABASE_RAG_ANON_KEY`, the only boot-required variable production lacked, was added to atc-rag production as a Sensitive variable. Measured afterwards: `vercel env ls production --format json` reports `type: sensitive`;
+- both apps were deployed with `vercel deploy --prod --archive=tgz` from a clean detached checkout of the merged commit.
+
+It closed #638 (critical Next.js RCEs: Image Optimization, `use cache`). Production had been on release/0.9.4 (`2f3ca7dd`, `next` 16.2.9) since 2026-07-29. Along the way:
+
+- **zod migrated to 4.6.7.** The operator chose migration over suppression, because GHSA-mrhx has no 3.x fix. `.uuid()` became `.guid()`, which preserves zod 3's lax acceptance, because seeded and sentinel IDs are not RFC 4122.
+- **picomatch suppressed.** GHSA-fc5q has no fixed release. It is set in `auditConfig.ignoreGhsas` with the operator's approval and expires 2026-12-17 (#641).
+- **Two independent breaks kept Vercel from building `dev` at all** (!37):
+  - the private `@harvieux/verify-guard` git dependency (`0b2fcc8b`, merged 2026-10-19), now optional;
+  - `.vercelignore` never re-included `scripts/lib/is-main-module.mjs`, which `.pnpmfile.mjs` reaches through `check-node-runtime.mjs` since D-404 (merged 2026-10-20).
+
+**Why.**
+- **The GitLab release path cannot run.** No pipeline has ever run on a `release/*` ref, and the project lacks most of the variables it requires: `VERCEL_TOKEN`, `GITLAB_RELEASE_TOKEN`, `STAGING_PIPELINE_ENABLED`, and the staging database and E2E credentials. Production was exposed to an unauthenticated RCE.
+- **Every step was checked.** Boot-required variables were found by running each app's real `verifyEnvAtBoot()` against Vercel's production variable names. Measured in-session, by counting values only: `vercel env pull` writes the literal `"[SENSITIVE]"` for Sensitive variables, 55 of 83 on atc-main. So the boot itself was the only check on the values, with `vercel rollback` ready. Both builds report Next.js 16.4.6, and the health, image optimizer and RAG/Redis probes passed.
+- **The root `.env.local` was NOT copied into Vercel.** It mixes production Supabase targets with **test-mode** Stripe keys, and production already had its own values. Measured in-session by project ref, printing only the classification: its `SUPABASE_DB_URL` targets production main. It targeted the test DB in July. The migration pushed through it then appeared in the `supabase-main` MCP's production ledger. Classify it before every use.
+
+**Rejected.** Each of these was put to the operator, who chose otherwise in this session:
+- *Hotfix 0.9.5 off `2f3ca7dd`.* The smallest change. A full `dev` release was chosen, which also ended #614's code-behind-database gap.
+- *Suppressing the zod advisory for 30 days.* Migration was chosen.
+- *A read-only GitLab deploy token in Vercel's build variables, to fetch verify-guard.* The repo fix was chosen instead. It added the !37 cycle, roughly two more hours of exposure (an estimate).
+- *Filling the Preview environment from `.env.local`.* It would point every preview branch at production data (#642).
+
+**Related artifacts.** MRs !36, !37 and !38. Issues #638, #639 and #605 closed. #640, #641, #642, #643, #644 and #645 filed. Raw logs are under `~/.cache/claude-raw-logs/atc/2026-11-17-*`. Refs [[D-288]], [[D-404]], [[D-385]].
+
+**Residual.** `/api/health` reports `commit: "unknown"` for CLI uploads, so D-385's exact-SHA check cannot verify these deploys. The hosted revision was confirmed from the Vercel deployment record instead.
+
+---
+
 ## D-404 — 2026-10-19 — Script CLIs decide "am I the entry point?" by realpath, through one pinned helper, and the census enforcing it is exact rather than a floor
 
 **Decision.** Every guarded script CLI spells its entry check exactly `if (isMainModule(import.meta.url)) {`, delegating to `scripts/lib/is-main-module.mjs`, which realpath-resolves **both** sides. `tests/unit/scripts/main-guard-alias.test.ts:363` enforces that literal spelling with a regex, so a divergent spelling fails a test. **36** script CLIs are converted.
