@@ -331,6 +331,7 @@
               "ci/**/*",
               "supabase/**/*",
               ".github/**/*",
+              ".gitlab/CODEOWNERS",
               ".*",
               "*.json",
               "*.yaml",
@@ -477,6 +478,7 @@
               "ci/**/*",
               "supabase/**/*",
               ".github/**/*",
+              ".gitlab/CODEOWNERS",
               ".*",
               "*.json",
               "*.yaml",
@@ -1268,6 +1270,10 @@
       "path": "ci/gitlab/check-pg-restore.sh"
     },
     {
+      "sha256": "8820a66317197d4814263112800443f76759226bf244b0f389b39fc4c9da12df",
+      "path": "ci/gitlab/check-protected-paths.sh"
+    },
+    {
       "sha256": "de89e3f63d14c4bc60f9ff76af9b06f3242f6708784cb98cc65ccf37877c6878",
       "path": "ci/gitlab/compare-contract-schemas.mjs"
     },
@@ -1404,7 +1410,7 @@
       "path": "ci/gitlab/semgrep.yml"
     },
     {
-      "sha256": "c5d9736da865d239b3daa756cfea69d983300c851535f3f64db7f708a4d9a4f6",
+      "sha256": "386306273df8c3da5fe69722fc63a33aabe8170e75484e8275bbf621dd0ae214",
       "path": "ci/gitlab/test-audit-roundtrip.mjs"
     },
     {
@@ -1432,7 +1438,7 @@
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
-      "sha256": "d91a2c5a037380b194263e18af6324aab06d9da4d6d13c1b3aa5c47c87138135",
+      "sha256": "e208ebb1352f778047124108080ea6fafc5fac6401b6e202ce90aa1fc36aae3d",
       "path": "ci/gitlab/test-git-metadata.mjs"
     },
     {
@@ -1488,7 +1494,7 @@
       "path": "ci/gitlab/test-workspace-resources.mjs"
     },
     {
-      "sha256": "2dc63574b0d43cd9cf2a3d15c7eb1554307186a55bb98ba384df4f6b5061c70c",
+      "sha256": "5ffba2e4724ee4a30326adcbebe10ebeb9b88a982b30c46a812d34d0297e0e07",
       "path": "ci/gitlab/verify-audit-markers.sh"
     },
     {

@@ -105,6 +105,9 @@ variables:
           - "ci/**/*"
           - "supabase/**/*"
           - ".github/**/*"
+          # The protected-path list read by audit_marker_gate (#632); the exact file, because
+          # .gitlab/merge_request_templates/ holds documents that must not trigger heavy jobs.
+          - ".gitlab/CODEOWNERS"
           # Root-level globs: under FNM_PATHNAME `*` does not cross "/", so these match
           # root files only. The four below replace 23 enumerated entries (52 patterns -> 33),
           # which mattered because GitLab caps `changes: paths:` at 50 — exceeding it makes
