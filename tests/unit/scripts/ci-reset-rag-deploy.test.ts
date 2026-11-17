@@ -60,4 +60,17 @@ describe("atc-rag Vercel deployment root", () => {
     expect(vercelIgnore).toContain("!/scripts/check-node-runtime.mjs");
     expect(vercelIgnore).not.toMatch(/^\/scripts\/$/m);
   });
+
+  it("uploads every module check-node-runtime.mjs imports, in the form Vercel's matcher honours", () => {
+    // Without this re-include every hosted `pnpm install` fails: D-404 added the import
+    // (2026-10-20) but nothing re-included it until !37. Vercel ignored the dir-only
+    // `!/scripts/lib/` on a real deploy (!37), so the slash-less form is load-bearing.
+    const runtimeCheck = fs.readFileSync(path.join(root, "scripts/check-node-runtime.mjs"), "utf8");
+    const imports = [...runtimeCheck.matchAll(/from "\.\/(lib\/[^"]+)"/g)].map((m) => m[1]);
+    expect(imports).toEqual(["lib/is-main-module.mjs"]);
+    expect(vercelIgnore).toMatch(/^!\/scripts\/lib$/m);
+    expect(vercelIgnore).not.toMatch(/^!\/scripts\/lib\/$/m);
+    expect(vercelIgnore).toMatch(/^\/scripts\/lib\/\*$/m);
+    for (const module of imports) expect(vercelIgnore).toMatch(new RegExp(`^!/scripts/${module.replaceAll(".", "\\.")}$`, "m"));
+  });
 });

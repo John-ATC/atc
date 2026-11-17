@@ -19,7 +19,8 @@
 # .pnpmfile.mjs imports this during the hosted pnpm install.
 !/scripts/check-node-runtime.mjs
 # ...which imports the shared main-module helper (D-404). Re-include the directory
-# first: gitignore cannot re-include a file inside an excluded directory.
+# first: gitignore cannot re-include a file inside an excluded directory. Keep it
+# slash-less: Vercel's matcher did not honour the dir-only `!/scripts/lib/` (!37).
 !/scripts/lib
 /scripts/lib/*
 !/scripts/lib/is-main-module.mjs
