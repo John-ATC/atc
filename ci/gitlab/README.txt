@@ -274,6 +274,11 @@ a job token: scripts/post-audit-comment.sh --gitlab HTTPS_MR_URL PREFIX REPORT.
 The publisher explicitly sends Content-Type: application/json for its JSON
 request body; the roundtrip fixture rejects a missing header without creating a note.
 The exact head and shared raw Git diff hash must match; all notes are paginated.
+A current marker is not a pass: each marker carries must-fix:N, derived by the publisher
+from the report's Status line and its 🚨 findings (a mismatch is refused), and the gate fails
+until every must-fix finding of every current marker is dismissed via --dismiss (#631). Any edited
+audit or dismissal note on the MR fails the gate; a doc-only MR still fails on a d091 blocker; a dismissal reason is "pre-existing: ... #N" or
+"false positive: ...".
 A changed head invalidates both audits even if the diff is unchanged.
 GITLAB_RELEASE_TOKEN and RENOVATE_TOKEN remain separate narrowly scoped
 credentials. The historical GitHub producer is used only for GitHub PRs.

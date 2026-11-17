@@ -34,7 +34,7 @@ try {
   const mr = { iid: 7, sha: head, source_branch: "feature/audit", diff_refs: { base_sha: base, head_sha: head }, author: { username: "reviewer" } };
   writeFileSync(path.join(temp, "mr.json"), JSON.stringify(mr));
   writeFileSync(path.join(temp, "notes.json"), JSON.stringify(Array.from({ length: 100 }, (_, id) => ({ id, body: `Discussion ${id}` }))));
-  writeFileSync(path.join(temp, "report"), "Independent audit passed.\n");
+  writeFileSync(path.join(temp, "report"), "Independent audit passed.\n**Status**: clean — no findings\n");
   const adapter = `#!${process.execPath}
 const fs=require('node:fs'),path=require('node:path');
 const args=process.argv.slice(2),dir=process.env.FIXTURE_DIR;
@@ -50,10 +50,14 @@ if(args.includes('POST')){
  // Recorded GitLab note 3992676650 removed the submitted report's final LF.
  let body=submittedBody.replace(/\\n+$/, '');
  if(process.env.FIXTURE_RESPONSE_MUTATION==='body') body+='Altered response content.';
- const notes=JSON.parse(fs.readFileSync(notesFile)); value={id:notes.length+1,body};
+ const notes=JSON.parse(fs.readFileSync(notesFile)),at=new Date(Date.UTC(2026,10,16,0,0,notes.length)).toISOString(); value={id:notes.length+1,body,created_at:at,updated_at:at};
  if(process.env.FIXTURE_RESPONSE_MUTATION==='id') value.id=String(value.id);
  fs.appendFileSync(path.join(dir,'submitted-bodies'),JSON.stringify({submittedBody,returnedBody:body})+'\\n');
  notes.push(value); fs.writeFileSync(notesFile,JSON.stringify(notes));
+}else if(endpoint.includes('/notes/') && !endpoint.includes('?')){
+ const note=JSON.parse(fs.readFileSync(notesFile)).find(n=>String(n.id)===endpoint.split('/').at(-1));
+ if(!note) process.exit(22);
+ value=note;
 }else if(endpoint.includes('/notes?')){
  const page=Number(endpoint.match(/[?&]page=(\\d+)/)?.[1]);
  if(!page) process.exit(20);
@@ -66,10 +70,10 @@ process.stdout.write(JSON.stringify(value));
   env = { ...env, CI_API_V4_URL: "https://gitlab.example.invalid/api/v4", CI_PROJECT_ID: "91", CI_MERGE_REQUEST_IID: "7", CI_JOB_TOKEN: "fixture-read-token", CI_COMMIT_SHA: head, CI_MERGE_REQUEST_DIFF_BASE_SHA: base };
   const url = "https://gitlab.example.invalid/team/atc/-/merge_requests/7";
   const expectedHash = run("bash", ["ci/gitlab/audit-diff-hash.sh"]);
-  for (const report of ["Audit passed without a final LF.", "Audit passed with a final LF.\n", "First finding.\n\nSecond finding.\n", "First finding.\nSecond finding.\n\n"]) {
+  for (const report of ["Audit passed without a final LF.\n**Status**: clean", "Audit passed with a final LF.\n**Status**: clean\n", "First note.\n\n**Status**: clean\n", "First note.\n**Status**: clean\n\n"]) {
     writeFileSync(path.join(temp, "report"), report);
     run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
-    const expectedBody = `<!-- d091-audit:v1 diff:${expectedHash} head:${head} -->\n${report}`.replace(/\n+$/, "");
+    const expectedBody = `<!-- d091-audit:v1 diff:${expectedHash} head:${head} must-fix:0 -->\n${report}`.replace(/\n+$/, "");
     const submitted = JSON.parse(readFileSync(path.join(temp, "submitted-bodies"), "utf8").trim().split("\n").at(-1));
     assert.deepEqual(submitted, { submittedBody: expectedBody, returnedBody: expectedBody });
     assert.equal(readFileSync(path.join(temp, "report"), "utf8"), report, "Publishing must not rewrite the independent report.");
@@ -86,7 +90,7 @@ process.stdout.write(JSON.stringify(value));
   const unnormalizedHead = run("git", ["rev-parse", "HEAD"]);
   env = { ...env, CI_COMMIT_SHA: unnormalizedHead };
   writeFileSync(path.join(temp, "mr.json"), JSON.stringify({ ...mr, sha: unnormalizedHead, diff_refs: { base_sha: base, head_sha: unnormalizedHead } }));
-  writeFileSync(path.join(temp, "report"), "Independent audit passed.\n");
+  writeFileSync(path.join(temp, "report"), "Independent audit passed.\n**Status**: clean — no findings\n");
   const rollbackAttemptsBefore = readFileSync(path.join(temp, "post-attempts"), "utf8").trim().split("\n").length;
   const rollback = spawnSync("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")], { cwd: repo, env, encoding: "utf8" });
   assert.notEqual(rollback.status, 0);
@@ -161,6 +165,128 @@ process.stdout.write(JSON.stringify(value));
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
   run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  // #631: a current marker proves the audit ran on this revision, not that it came back clean.
+  const reportFile = path.join(temp, "report");
+  const attempts = () => readFileSync(path.join(temp, "post-attempts"), "utf8").trim().split("\n").length;
+  for (const inconsistent of ["* 🚨 BLOCKER · a.ts:1 — rule — why\n\n**Status**: clean\n", "- 🚨 BLOCKER · a.ts:1 — rule — why\n\n**Status**: clean\n", "- 🚨 BLOCKER · a.ts:1 — rule — why\n\n**Status**: 2 must-fix\n", "No status line.\n", "- **Status**: clean\n", "**Status**: clean\n**Status**: clean\n"]) {
+    writeFileSync(reportFile, inconsistent);
+    const before = attempts();
+    const refused = spawnSync("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", reportFile], { cwd: repo, env, encoding: "utf8" });
+    assert.notEqual(refused.status, 0, `A report whose must-fix count is not derivable must not be posted:\n${inconsistent}`);
+    assert.equal(attempts(), before, "The refusal must happen before any POST.");
+  }
+  writeFileSync(reportFile, "- 🚨 BLOCKER · a.ts:1 — rule — why\n- ⚠️ WARNING · b.ts:2 — rule — why\n\n**Status**: 1 must-fix\n");
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", reportFile]);
+  const blockingNote = JSON.parse(readFileSync(path.join(temp, "notes.json"), "utf8")).at(-1);
+  assert.match(blockingNote.body, / must-fix:1 -->\n/, "The marker carries the count derived from the report.");
+  // The clean d091 note posted above binds the same revision; it must not outvote this one.
+  const blocked = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(blocked.status, 1, "A current marker reporting a must-fix finding must fail the gate.");
+  assert.match(blocked.stderr, new RegExp(`d091-audit:v1 note ${blockingNote.id} must-fix finding 1 is neither fixed nor dismissed`));
+  const withBlocker = readFileSync(path.join(temp, "notes.json"), "utf8");
+  const edited = JSON.parse(withBlocker).map(note => note.id === blockingNote.id ? { ...note, body: note.body.replace(/^- 🚨.*\n/m, "") } : note);
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify(edited));
+  const editedResult = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(editedResult.status, 1, "A note whose findings no longer match its count must fail.");
+  assert.match(editedResult.stderr, /declares must-fix:1 but lists 0/);
+  writeFileSync(path.join(temp, "notes.json"), withBlocker);
+  // The gate must hold the publisher's rules on its own: a hand-typed note can skip the publisher.
+  const at = { created_at: "2026-11-16T01:00:00.000Z", updated_at: "2026-11-16T01:00:00.000Z" };
+  const tag = k => `<!-- audit-dismiss:v1 note:${blockingNote.id} finding:${k} -->`;
+  const goodReason = "Reason: false positive: the flagged path is unreachable here";
+  for (const [extra, why] of [
+    [[{ id: 90001, body: tag(1), ...at }], "a dismissal with no reason"],
+    [[{ id: 90001, body: `${tag(1)}\nReason: false positive: 123456789`, ...at }], "a nine-character explanation"],
+    [[{ id: 90001, body: `${tag(1)}\nReason: false positive:            x`, ...at }], "an explanation padded with spaces"],
+    [[{ id: 90001, body: `${tag(1)}\nReason: pre-existing: present on dev before this MR`, ...at }], "a pre-existing claim with no tracking issue"],
+    [[{ id: 90001, body: `${tag(1)}\n${goodReason}\nand a third line`, ...at }], "a dismissal with extra lines"],
+    [[{ id: 90001, body: `${tag(1)}\nNote ${goodReason}`, ...at }], "a Reason line that does not start the line"],
+    [[{ id: 90001, body: tag(1), ...at }, { id: 90003, body: goodReason, ...at }], "a reason that sits in a different note"],
+    [[{ id: 90001, body: `${tag(1)}\n${goodReason}`, ...at, updated_at: "2026-11-16T02:00:00.000Z" }], "an edited dismissal"],
+    [[{ id: 90001, body: `${tag(2)}\n${goodReason}`, ...at }], "a dismissal of a finding number the note does not have"],
+  ]) {
+    writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...JSON.parse(withBlocker), ...extra]));
+    const result = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(result.status, 1, `The gate must not accept ${why}.`);
+  }
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...JSON.parse(withBlocker), { id: 90001, body: `${tag(1)}\n${goodReason}`, ...at }]));
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  // A finding needs its own dismissal: dismissing finding 1 of a two-finding note leaves it open.
+  const twoFindings = { ...blockingNote, id: 90004, ...at, body: blockingNote.body.replace("must-fix:1", "must-fix:2").replace("**Status**: 1 must-fix", "**Status**: 2 must-fix").replace(/^(- 🚨.*)$/m, "$1\n$1") };
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...JSON.parse(withBlocker), { id: 90001, body: `${tag(1)}\n${goodReason}`, ...at }, twoFindings,
+    { id: 90005, body: `<!-- audit-dismiss:v1 note:90004 finding:1 -->\n${goodReason}`, ...at }]));
+  const partly = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(partly.status, 1, "Each must-fix finding needs its own dismissal.");
+  assert.match(partly.stderr, /note 90004 must-fix finding 2 is neither fixed nor dismissed/);
+  // A marker edited after posting is not evidence, even when its numbers still agree.
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify(JSON.parse(withBlocker).map(note => note.id === blockingNote.id ? { ...note, updated_at: "2026-11-17T00:00:00.000Z" } : note)));
+  const editedMarker = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(editedMarker.status, 1, "An edited marker note must fail the gate.");
+  assert.match(editedMarker.stderr, /was edited after posting/);
+  // Editing the marker line onto another revision takes a blocking note out of the current set;
+  // the edit itself must still fail the gate.
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify(JSON.parse(withBlocker).map(note => note.id === blockingNote.id ? { ...note, body: note.body.replace(/ head:[a-f0-9]{40} /, ` head:${base} `), updated_at: "2026-11-17T00:00:00.000Z" } : note)));
+  const movedMarker = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(movedMarker.status, 1, "A blocking note edited onto another revision must still fail the gate.");
+  assert.match(movedMarker.stderr, /is an audit or dismissal note that was edited/);
+  // The !35 attack: a blocking note edited to read clean (no 🚨 left) is caught by its marker line alone.
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify(JSON.parse(withBlocker).map(note => note.id === blockingNote.id ? { ...note, body: note.body.replace("must-fix:1", "must-fix:0").replace(/^- 🚨.*\n/m, "").replace("**Status**: 1 must-fix", "**Status**: clean"), updated_at: "2026-11-17T00:00:00.000Z" } : note)));
+  const editedClean = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(editedClean.status, 1, "A blocking note edited to read clean must fail the gate.");
+  assert.match(editedClean.stderr, /is an audit or dismissal note that was edited/);
+  // ...and one whose marker line was mangled is caught by its remaining 🚨 lines alone.
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify(JSON.parse(withBlocker).map(note => note.id === blockingNote.id ? { ...note, body: note.body.replace("<!-- d091-audit:v1", "<!-- mangled"), updated_at: "2026-11-17T00:00:00.000Z" } : note)));
+  const mangled = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(mangled.status, 1, "An edited note with a mangled marker but a remaining 🚨 must fail the gate.");
+  assert.match(mangled.stderr, /is an audit or dismissal note that was edited/);
+  // GitLab system notes always read as edited (updated_at 1 ms after created_at, observed on !39)
+  // and quote commit subjects verbatim; one mentioning 🚨 must not wedge the gate.
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...JSON.parse(withBlocker).filter(note => note.id !== blockingNote.id), { id: 90020, system: true, body: "added 1 commit\n\n- 🚨 a commit subject", created_at: "2026-11-17T01:00:00.661Z", updated_at: "2026-11-17T01:00:00.662Z" }]));
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  // Exactly one Status line: a second one cannot be used to hide the first.
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify(JSON.parse(withBlocker).map(note => note.id === blockingNote.id ? { ...note, body: `${note.body}\n**Status**: 1 must-fix` } : note)));
+  const twoStatus = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(twoStatus.status, 1, "A note with two Status lines must fail the gate.");
+  assert.match(twoStatus.stderr, /no single Status line/);
+  // The gate re-reads the Status line too: a count that agrees with the 🚨 lines but not with Status fails.
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify(JSON.parse(withBlocker).map(note => note.id === blockingNote.id ? { ...note, body: note.body.replace("**Status**: 1 must-fix", "**Status**: clean") } : note)));
+  const statusDisagrees = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(statusDisagrees.status, 1, "A Status line disagreeing with must-fix must fail the gate.");
+  assert.match(statusDisagrees.stderr, /no single Status line agreeing with must-fix:1/);
+  // Order must not matter: a clean re-post AFTER the blocking note does not outvote it either.
+  const cleanFirst = JSON.parse(withBlocker).find(note => note.body.startsWith("<!-- d091-audit:v1") && note.body.includes("must-fix:0"));
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...JSON.parse(withBlocker), { ...cleanFirst, id: 90010, created_at: "2026-11-17T03:00:00.000Z", updated_at: "2026-11-17T03:00:00.000Z" }]));
+  const cleanAfter = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(cleanAfter.status, 1, "A clean re-post after a blocking note at the same revision must not pass.");
+  assert.match(cleanAfter.stderr, new RegExp(`note ${blockingNote.id} must-fix finding 1 is neither fixed nor dismissed`));
+  // A 🚨 written in another list style would not be counted, so it fails rather than reading as clean.
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify(JSON.parse(withBlocker).map(note => note.id === blockingNote.id ? { ...note, body: note.body.replace("- 🚨", "* 🚨").replace("must-fix:1", "must-fix:0").replace("**Status**: 1 must-fix", "**Status**: clean") } : note)));
+  const otherStyle = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(otherStyle.status, 1, "A 🚨 finding in another list style must fail the gate even when count and Status agree.");
+  assert.match(otherStyle.stderr, /not written as "- 🚨/);
+  const staleBlocking = { id: 90002, body: blockingNote.body.replace(/ head:[a-f0-9]{40} /, ` head:${base} `) };
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...JSON.parse(withBlocker), staleBlocking]));
+  run("bash", ["scripts/post-audit-comment.sh", "--dismiss", url, "90002", "1", "false positive: a dismissal must bind to the current revision"], false);
+  writeFileSync(path.join(temp, "notes.json"), withBlocker);
+  const cleanNote = JSON.parse(withBlocker).find(note => note.body.startsWith("<!-- d091-audit:v1") && note.body.includes("must-fix:0"));
+  for (const [args, why] of [
+    [[String(blockingNote.id), "1", "false positive: too short"], "an explanation under ten characters"],
+    [[String(blockingNote.id), "1", "false positive:            x"], "an explanation padded with spaces"],
+    [[String(blockingNote.id), "1", "pre-existing: present on dev before this MR"], "a pre-existing claim with no tracking issue"],
+    [[String(blockingNote.id), "1", "looks fine to me, merging anyway"], "a reason in neither allowed form"],
+    [[String(blockingNote.id), "1", "false positive: the first line is fine\nReason: but a second one is smuggled in"], "a multi-line reason"],
+    [[String(blockingNote.id), "2", "pre-existing: present on dev before this MR, tracked in #612"], "a finding number past the note's count"],
+    [[String(cleanNote.id), "1", "pre-existing: present on dev before this MR, tracked in #612"], "a note with no must-fix findings"],
+    [["99999", "1", "pre-existing: present on dev before this MR, tracked in #612"], "a note that does not exist on this MR"],
+  ]) {
+    const refused = spawnSync("bash", ["scripts/post-audit-comment.sh", "--dismiss", url, ...args], { cwd: repo, env, encoding: "utf8" });
+    assert.notEqual(refused.status, 0, `A dismissal must be refused for ${why}.`);
+  }
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"], false);
+  run("bash", ["scripts/post-audit-comment.sh", "--dismiss", url, String(blockingNote.id), "1", "pre-existing: present on dev before this MR, tracked in #612"]);
+  assert.match(JSON.parse(readFileSync(path.join(temp, "notes.json"), "utf8")).at(-1).body, new RegExp(`^<!-- audit-dismiss:v1 note:${blockingNote.id} finding:1 -->\nReason: pre-existing: `));
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  writeFileSync(reportFile, "Independent audit passed.\n**Status**: clean — no findings\n");
   mkdirSync(path.join(repo, "docs"));
   writeFileSync(path.join(repo, "docs/guide.md"), "Documentation-only fixture.\n");
   run("git", ["add", "docs/guide.md"]); run("git", ["commit", "-qm", "Documentation-only change"]);
@@ -177,6 +303,15 @@ process.stdout.write(JSON.stringify(value));
     "A docs-only MR must require prepr only — never d091.");
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
   run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  // d091 is not REQUIRED on a docs-only MR, but a blocker it did report still counts.
+  const docsClean = readFileSync(path.join(temp, "notes.json"), "utf8");
+  writeFileSync(path.join(temp, "report"), "- 🚨 BLOCKER · docs/guide.md:1 — rule — why\n\n**Status**: 1 must-fix\n");
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
+  const docsBlocked = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(docsBlocked.status, 1, "A d091 blocker on a docs-only MR must not be ignored.");
+  assert.match(docsBlocked.stderr, /d091-audit:v1 note \d+ must-fix finding 1 is neither fixed nor dismissed/);
+  writeFileSync(path.join(temp, "notes.json"), docsClean);
+  writeFileSync(path.join(temp, "report"), "Independent audit passed.\n**Status**: clean — no findings\n");
   // The docs-only path now fetches notes where it used to exit before curl, so reset the
   // page counter the rename case below asserts on.
   rmSync(path.join(temp, "pages"), { force: true });
@@ -222,5 +357,5 @@ process.stdout.write(JSON.stringify(value));
     assert.match(res.stderr, /missing exact-diff\/head GitLab MR audits: d091-audit:v1, prepr-audit:v1/,
       `${file} must demand BOTH audits: it is code, not documentation.`);
   }
-  console.log("OK: actual GitLab producer/gate agree across 8,000 paths and page 2; submitted bodies survive provider LF normalization, production-only rollback and altered body/id responses fail; stale, split, missing, moved-head, bot-author and source-to-docs rename bypass controls fail; docs-only changes require the pre-pr audit but not d091, while help content, agent instructions under .claude/.codex/.agents, and executables or extensionless files under docs/ require both.");
+  console.log("OK: must-fix findings fail the gate until each is dismissed with a reason, and an inconsistent report is never posted; actual GitLab producer/gate agree across 8,000 paths and page 2; submitted bodies survive provider LF normalization, production-only rollback and altered body/id responses fail; stale, split, missing, moved-head, bot-author and source-to-docs rename bypass controls fail; docs-only changes require the pre-pr audit but not d091, while help content, agent instructions under .claude/.codex/.agents, and executables or extensionless files under docs/ require both.");
 } finally { rmSync(temp, { recursive: true, force: true }); }

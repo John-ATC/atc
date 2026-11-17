@@ -5,6 +5,7 @@
 # Usage:
 #   scripts/post-audit-comment.sh [--gitlab] <https-mr-url> <marker-prefix> <report-file>
 #   scripts/post-audit-comment.sh [--gitlab] --check <https-mr-url>
+#   scripts/post-audit-comment.sh --dismiss <https-mr-url> <marker-note-id> <finding-number> "<reason>"
 #
 # Thin entry point over ci/gitlab/post-audit-comment.sh, which owns the MR-URL
 # parsing, the clean-checkout/exact-head guard, and the posting recipe. The

@@ -4,6 +4,59 @@ Newest entries on top.
 
 ---
 
+## D-407 — 2026-11-17 — The audit gate reads the must-fix count; review stops after three rounds
+
+**Decision.** `audit_marker_gate` fails while any 🚨 must-fix finding in ANY current marker note is neither fixed nor dismissed.
+
+- **Every current note counts.** That includes a d091 note on a doc-only MR, where d091 is not required. A later clean re-post at the same revision does not outvote an earlier blocking note, whatever order the two were posted in.
+- **How the count is set.** Each marker carries `must-fix:N`. The publisher derives N from the report: exactly one standalone `**Status**` line must agree with the count of `- 🚨` lines, and a 🚨 anywhere else is refused, prose included. The gate repeats all three checks against the posted note body: the Status line, the 🚨 count and the 🚨 form.
+- **Edited notes.** The gate fails while any audit or dismissal note on the MR has `updated_at` ≠ `created_at`. That includes a note whose marker was edited onto another revision. An edit cannot be undone, so the operator decides. GitLab's own system notes are ignored: they always read as edited (1 ms apart) and quote commit subjects verbatim.
+- **Dismissals.** A finding is dismissed only through `post-audit-comment.sh --dismiss`. It posts a two-line note: `audit-dismiss:v1 note:<id> finding:<k>`, then one `Reason:` line in one of two forms:
+  - `pre-existing: … #N`, which must name a tracking issue;
+  - `false positive: …`.
+
+  Either form needs 10+ non-space characters after its prefix. The script refuses a note that is not bound to the current revision. The supervisor lists every dismissal for the operator at merge.
+- **Review rounds.** Capped at three. A round is one audited diff; a re-audit forced only by a rebase is recorded but not counted. If round 3 still has must-fix findings, the supervisor reports to the operator instead of starting round 4. Re-runs never re-raise dismissed findings, carry an open blocker forward as one 🚨 line rather than repeating it, and report each defect class once. `scripts/review-rounds.sh` prints rounds and heads separately.
+- **MR template.** MRs follow `.gitlab/merge_request_templates/Default.md`, and `pre-pr-reviewer` flags empty Verification, Risk or Revert sections and closing keywords.
+
+**Why.**
+- **The gate proved an audit ran, not that it passed.** An MR whose audit reported a BLOCKER passed as long as its marker was current (#631).
+- **Carry-forward keeps "no repeats" from being a bypass.** A re-run that silently drops an unaddressed blocker would read `must-fix:0`.
+- **The audits found four bypasses**, each reproduced against the real checker before it was fixed:
+  - editing a blocking note to `must-fix:0` (!35 d091);
+  - editing its marker onto another revision (!39 d091);
+  - ignoring d091 blockers on a doc-only MR (!39 d091);
+  - order-dependence between a clean note and a blocking one (!39 d091).
+
+  The !39 round-3 audit found one false failure on top of these: a commit subject containing 🚨 would have wedged the gate through a system note.
+
+  Deleting a note remains undetectable through the notes API, so the runbook forbids it.
+- **Dismissal grammar.** Without it, the author of the flagged code could clear any blocker with any ten characters.
+- **The round cap follows the source post.** The source is "How the Claude Code team does code review", https://claude.dev/blog/solving-code-review-at-anthropic/ (2026-10-15), as quoted in #637. It reports one-round passes rising from 65% to 78%; that figure is the post's, not measured here. On this repo, `scripts/review-rounds.sh` counts **8** audited diffs on !33, where SESSION.md recorded 4. All 8 were fix rounds on an unchanged base (MR versions API), so the cap would have stopped it at 3.
+- **Mutation proof.** 27 single-check mutations of the gate and publisher are each killed by `ci/gitlab/test-audit-roundtrip.mjs`, measured at the head that merges. They include the four the !39 round-3 audit found surviving:
+  - each half of the edit check on its own;
+  - two Status lines accepted;
+  - the unanchored `Reason:` line.
+
+  Two earlier checks were deleted rather than tested, because other checks fully cover them: the per-dismissal edit check and the publisher's control-character check.
+- **The review cap was exercised on this MR.** Counting !35, round 3 found no must-fix issues. The operator chose a fourth round to fix its advisory findings rather than merge a decision record known to overstate coverage.
+
+**Rejected.**
+- *Restricting which note authors count.* The project is private with one member, and every note is posted through the operator's own `glab` session, so the filter would exclude nobody. Revisit if the project gains members or a bot account.
+- *Judging only the newest current note.* That would allow re-running the reviewer until it says clean at the same revision.
+- *Operator sign-off for every dismissal.* It adds friction on every false positive. The grammar plus the at-merge dismissal list keeps dismissals visible instead.
+- *Dismissals bound to marker+diff+head.* Binding to the note id is shorter and already scoped to one revision.
+- *Counting rounds by heads.* A rebase adds a head without being a review round.
+
+**Related artifacts.**
+- MR !39, which supersedes !35. It was first drafted as D-405 and renumbered when D-406 reached `dev` first.
+- Code and tests: `ci/gitlab/check-audit-notes.mjs`, `ci/gitlab/post-audit-comment.sh`, `ci/gitlab/test-audit-roundtrip.mjs`, `scripts/review-rounds.sh`, `tests/unit/scripts/review-rounds.test.ts`.
+- Docs: `docs/runbooks/pr-workflow.md` ("The gate", "Review rounds"), both reviewer profiles, and `.claude/commands/issue-sweep.md`.
+- Issues #631, #635 and #637, with #628 fixed in passing. #646 tracks a stale GitHub-era doc.
+- Refs [[D-316]], [[D-395]], [[D-406]].
+
+---
+
 ## D-406 — 2026-11-17 — Critical-CVE release: dev shipped to production via the Vercel CLI, outside the never-run GitLab release path
 
 **Decision.** At the operator's request, a full release of `dev` (`64c00a8d`) went to production on 2026-11-17. It was done by hand, not through the GitLab release pipeline:

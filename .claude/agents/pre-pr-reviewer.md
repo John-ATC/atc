@@ -132,6 +132,10 @@ git log -10 --oneline -- MEMORY.md
 
 If a recent D-NNN is relevant to the diff's area, read it and confirm consistency.
 
+### 9 — MR description: verification, risk, revert (WARNING; BLOCKER when empty on a migration)
+
+MR mode only. Read the description (`glab api "projects/:id/merge_requests/<iid>"`, field `description`). It follows `.gitlab/merge_request_templates/Default.md`. Flag an MR whose **Verification**, **Risk** or **How to revert** section is missing, empty, or still holds template placeholder text. A bare "low risk" or "revert the commit" with nothing specific behind it also counts. When the diff touches `**/supabase/migrations/**` and the revert section does not say whether the migration is reversible, the finding is a BLOCKER. Also flag a closing keyword (`Closes`/`Fixes`/`Resolves #N`): issue references are keyword-free (`refs #N`).
+
 ## Output
 
 Produce TWO artifacts:
@@ -160,8 +164,10 @@ Summary block structure (used for both; the comment carries no extra detail):
 Output rules:
 - **Cite file:line for every finding.** No "somewhere in src/lib/foo".
 - **One line per finding.** Don't editorialize.
+- **Write 🚨 only at the start of a finding line** (`- 🚨 …`). The publisher refuses a summary with 🚨 anywhere else, prose included, because the gate counts those lines as must-fix.
 - **Use the severity icons** (🚨 / ⚠️ / ℹ️) so the summary scans fast.
-- **The `Status` line must be a standalone line** (not a list item) and always present and meaningful (never "TBD") — the user relies on it as the at-a-glance verdict.
+- **The `Status` line must be a standalone line** (not a list item) and always present and meaningful (never "TBD") — the user relies on it as the at-a-glance verdict. `N must-fix` must equal the number of `- 🚨` lines: the posting script derives the marker's `must-fix:N` from them and refuses a mismatch, and `audit_marker_gate` fails while any 🚨 finding is neither fixed nor dismissed.
+- **One finding per defect class.** The same defect in several places is ONE finding naming every instance (`a.ts:12, b.ts:40, c.ts:7`), so it is fixed as a class and counts once toward must-fix.
 - **No "TBD" or "follow up later"** — every finding gets a verdict.
 
 ## What NOT to do
@@ -211,6 +217,15 @@ diff stales the existing note and needs a re-post (`audit_marker_gate` then
 needs a job retry — see `docs/runbooks/pr-workflow.md`).
 
 There is **no MR-description `## Audit` block** — do not edit the MR description.
+
+## Re-runs on the same MR
+
+On a re-run, read the MR's earlier notes before reporting (`glab api "projects/:id/merge_requests/<iid>/notes?per_page=100"`, paging until a page has fewer than 100). Look at your own marker's notes and at every `audit-dismiss:v1` note (docs/runbooks/pr-workflow.md, "Review rounds"):
+
+- **Never re-raise a dismissed finding** unless the code it points at changed since the dismissal.
+- **Carry an unfixed, undismissed must-fix finding forward** as one 🚨 line ending `(carried from round N)`. It still counts toward `Status`, and dropping it would let the gate pass an open blocker.
+- **Don't repeat advisory findings** (⚠️/ℹ️) already posted on this MR.
+- New findings come from code changed since your last note. Check that code against the full MR.
 
 ## Local mode (pre-PR review)
 

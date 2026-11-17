@@ -399,8 +399,10 @@ bash scripts/post-audit-comment.sh --gitlab "$MR_URL" d091-audit:v1 "$SUMMARY_TM
 ```
 
 Rules:
-- The `Status` line must be a standalone line (not a list item).
+- The `Status` line must be a standalone line (not a list item). `N` must equal the number of `- 🚨` lines: the posting script derives the marker's `must-fix:N` from them and refuses a mismatch, and `audit_marker_gate` fails while any 🚨 finding is neither fixed nor dismissed.
 - One line per finding, no snippets — the full detail lives in your returned report.
+- Write 🚨 only at the start of a finding line (`- 🚨 …`). The publisher refuses a summary with 🚨 anywhere else, prose included, because the gate counts those lines as must-fix.
+- **One finding per defect class.** The same defect in several places is ONE finding naming every instance (`a.ts:12, b.ts:40, c.ts:7`), so it is fixed as a class and counts once toward must-fix.
 - If you were not given an MR URL, ask the invoking agent for it before
   posting — do not guess it from `glab mr view` or cwd branch state.
 - If the script fails (no MR, auth, rate-limit, network, dirty tree / head or branch mismatch),
@@ -410,6 +412,15 @@ Re-running after any new commit posts a new note with the fresh diff and head.
 The GitLab marker binds the head SHA too, so even a rebase with an unchanged
 diff stales the existing note and needs a re-post (`audit_marker_gate` then
 needs a job retry — see `docs/runbooks/pr-workflow.md`).
+
+## Re-runs on the same MR
+
+On a re-run, read the MR's earlier notes before reporting (`glab api "projects/:id/merge_requests/<iid>/notes?per_page=100"`, paging until a page has fewer than 100). Look at your own marker's notes and at every `audit-dismiss:v1` note (docs/runbooks/pr-workflow.md, "Review rounds"):
+
+- **Never re-raise a dismissed finding** unless the code it points at changed since the dismissal.
+- **Carry an unfixed, undismissed must-fix finding forward** as one 🚨 line ending `(carried from round N)`. It still counts toward `Status`, and dropping it would let the gate pass an open blocker.
+- **Don't repeat advisory findings** (⚠️/ℹ️) already posted on this MR.
+- New findings come from code changed since your last note. Check that code against the full MR.
 
 ## Local mode (pre-PR review)
 
