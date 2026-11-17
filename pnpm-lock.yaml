@@ -56,9 +56,6 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^0.104.1
         version: 0.104.1(zod@4.6.7)
-      '@harvieux/verify-guard':
-        specifier: git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#v1.0.1
-        version: git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#5a602193449775ba2b242f767f2679db82125def
       '@lhci/cli':
         specifier: ^0.15.1
         version: 0.15.1
@@ -119,6 +116,10 @@ importers:
       vitest:
         specifier: ^4.1.8
         version: 4.1.8(@opentelemetry/api@1.9.1)(@types/node@25.9.5)(@vitest/coverage-v8@4.1.8)(jsdom@29.1.1(@noble/hashes@1.8.0))(msw@2.14.6(@types/node@25.9.5)(typescript@6.0.3))(vite@7.3.8(@types/node@25.9.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.49.2)(tsx@4.22.4)(yaml@2.9.0))
+    optionalDependencies:
+      '@harvieux/verify-guard':
+        specifier: git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#v1.0.1
+        version: git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#5a602193449775ba2b242f767f2679db82125def
 
   apps/main:
     dependencies:
@@ -8747,7 +8748,8 @@ snapshots:
       protobufjs: 7.6.5
       yargs: 17.7.2
 
-  '@harvieux/verify-guard@git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#5a602193449775ba2b242f767f2679db82125def': {}
+  '@harvieux/verify-guard@git+https://gitlab.com/harvieux-enterprises-group/ci-infrastructure.git#5a602193449775ba2b242f767f2679db82125def':
+    optional: true
 
   '@humanfs/core@0.19.2':
     dependencies:
