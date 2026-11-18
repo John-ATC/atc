@@ -14,7 +14,12 @@ if [[ "$mode" == "nightly" ]]; then
     exit 1
   fi
 elif [[ "$mode" == "push" ]]; then
-  if [[ "${CI_PIPELINE_SOURCE:-}" != "push" || ( "$branch" != "$default_branch" && ! "$branch" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ) ]]; then
+  source=${CI_PIPELINE_SOURCE:-}
+  release=false
+  [[ "$branch" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]] && release=true
+  # create_release_branch triggers its release pipeline (source "pipeline"): its job-token
+  # push starts none (#652). The default branch still needs a real push.
+  if ! [[ ( "$source" == "push" && ( "$branch" == "$default_branch" || "$release" == true ) ) || ( "$source" == "pipeline" && "$release" == true ) ]]; then
     echo "ERROR: secret-bearing integration jobs require a protected default or release push." >&2
     exit 1
   fi

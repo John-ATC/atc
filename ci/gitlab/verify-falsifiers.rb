@@ -54,6 +54,8 @@ mutations = {
   "production new literal" => ->(ci) { ci["deploy_production"]["rules"].unshift({ "if" => '$CI_COMMIT_BRANCH == "release/19.83.21"' }) },
   "unreachable manual selector" => ->(ci) { ci["create_release_branch"]["rules"].unshift({ "when" => "never" }) },
   "beta ignores pipeline source" => ->(ci) { ci["deploy_rag_beta"]["rules"][0]["if"] = '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH' },
+  "triggered release pipeline on unprotected branch" => ->(ci) { ci["workflow"]["rules"].find { |rule| rule["if"]&.include?('"pipeline"') }["if"].sub!(' && $CI_COMMIT_REF_PROTECTED == "true"', "") },
+  "triggered production without staging switch" => ->(ci) { ci["deploy_production"]["rules"].find { |rule| rule["if"]&.include?('"pipeline"') }["if"].sub!(' && $STAGING_PIPELINE_ENABLED == "true"', "") },
   "workflow unsupported source" => ->(ci) { ci["workflow"]["rules"].unshift({ "if" => '$CI_PIPELINE_SOURCE == "api"' }) },
   "workflow unknown condition" => ->(ci) { ci["workflow"]["rules"].unshift({ "if" => '$NEW_FLAG == "true"' }) },
   "optional safety dependency" => ->(ci) { ci["deploy_production"]["needs"][0] = { "job" => "guards_build", "optional" => true } },

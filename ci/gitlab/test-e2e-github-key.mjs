@@ -38,6 +38,8 @@ const invalid = [
   ["merge-request", { CI_PIPELINE_SOURCE: "merge_request_event" }],
   ["unprotected-ref", { CI_COMMIT_REF_PROTECTED: "false" }],
   ["untrusted-branch", { CI_COMMIT_BRANCH: "feature/untrusted" }],
+  // Only a release branch may run from a triggered pipeline (#652).
+  ["triggered-default-branch", { CI_PIPELINE_SOURCE: "pipeline" }],
 ];
 for (const name of ["GITHUB_APP_PRIVATE_KEY", "ATC_E2E_GITHUB_APP_PRIVATE_KEY",
   "ATC_E2E_GITHUB_APP_PRIVATE_KEY_FILE", "ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE",
@@ -61,7 +63,8 @@ function rejectedBeforeServices(changes) {
   assert.match(result.stderr, /protected ref|protected default or release push|protected default\/release push|one valid bounded PEM private key/);
   const preflight = observations();
   const untrustedRef = changes.CI_PIPELINE_SOURCE === "merge_request_event"
-    || changes.CI_COMMIT_REF_PROTECTED === "false" || changes.CI_COMMIT_BRANCH === "feature/untrusted";
+    || changes.CI_COMMIT_REF_PROTECTED === "false" || changes.CI_COMMIT_BRANCH === "feature/untrusted"
+    || changes.CI_PIPELINE_SOURCE === "pipeline";
   assert.deepEqual(preflight.map(step => step.command), untrustedRef ? [] : ["verify-revision.sh", "verify-revision.sh"],
     "untrusted refs must fail before source/credential consumers; invalid PEM may run only local source checks");
   noLeak(result);
@@ -125,8 +128,13 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
     assert.ok(result.stdout === valid, "private PEM changed during decoding");
     assert.equal(result.stderr, "");
   }
+  const triggeredRelease = run(process.execPath, [helper], { CI_PIPELINE_SOURCE: "pipeline", CI_COMMIT_BRANCH: "release/1.2.3" });
+  assert.equal(triggeredRelease.status, 0, "a triggered release pipeline must get the E2E key");
+  assert.equal(triggeredRelease.stdout, pem);
   for (const changes of [
     { CI_PIPELINE_SOURCE: "merge_request_event" },
+    { CI_PIPELINE_SOURCE: "pipeline" },
+    { CI_PIPELINE_SOURCE: "pipeline", CI_COMMIT_BRANCH: "release/1.2.3", CI_COMMIT_REF_PROTECTED: "false" },
     { CI_COMMIT_REF_PROTECTED: "false" },
     { CI_COMMIT_BRANCH: "feature/untrusted" },
   ]) {

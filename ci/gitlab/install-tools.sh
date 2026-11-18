@@ -23,7 +23,7 @@ case "$job" in
   nightly_full_test|deploy_staging|deploy_production|prod_drift) postgres=true ;;
   e2e_local) postgres=true; docker_cli=true; packages+=(qemu-user-static=1:7.2+dfsg-7+deb12u18+b3) ;;
   all) postgres=true; docker_cli=true; secret=true; packages+=(ruby=1:3.1 python3-venv=3.11.2-1+b1 qemu-user-static=1:7.2+dfsg-7+deb12u18+b3) ;;
-  guards_build|typecheck|lint|cve_scan|dependency_review|contract_tests|test_database_drift|audit_marker_gate|memory_guard|contract_canary|supabase_advisor|deploy_rag_beta|inngest_sync|create_release_branch|dependency_updates|dependency_controls_gap|dependency_ignore_signal_blocked) ;;
+  guards_build|typecheck|lint|cve_scan|dependency_review|contract_tests|test_database_drift|audit_marker_gate|memory_guard|contract_canary|supabase_advisor|deploy_rag_beta|inngest_sync|create_release_branch|release_merge_back|dependency_updates|dependency_controls_gap|dependency_ignore_signal_blocked) ;;
   *) echo "ERROR: unreviewed CI tool profile: $job" >&2; exit 1 ;;
 esac
 

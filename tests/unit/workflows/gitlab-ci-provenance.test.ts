@@ -75,7 +75,11 @@ describe("active GitLab mutable-state provenance", () => {
     expect(productionJob).toContain('cat ci-receipts/database.sha');
     expect(production).toContain('cat ci-receipts/staging.sha');
     expect(production).toContain('release.commit?.id !== process.env.EXPECTED_SHA');
-    expect(production).toContain('--data-urlencode "sha=${CI_COMMIT_SHA}"');
+    // Only the job token: the Free plan issues no release token (#652). The merge-back check is
+    // its own job (ci/gitlab/test-release-merge-back.mjs), so retrying it redeploys nothing.
+    expect(production).not.toContain("GITLAB_RELEASE_TOKEN");
+    expect(production).not.toContain("merge_requests");
+    expect(job("release_merge_back")).toContain("- deploy_production");
     expect(productionJob).toContain("interruptible: false");
   });
 });

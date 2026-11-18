@@ -5,6 +5,9 @@ workflow:
     - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $ATC_MANUAL_JOB =~ /^(create-release|inngest-sync|contracts|prod-drift|supabase-advisor|dependency-updates|dependency-controls-gap|dependency-ignore-adapter)$/'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
+    # create_release_branch pushes with CI_JOB_TOKEN, which starts no pipeline, so it triggers
+    # the release pipeline itself; GitLab reports that source as "pipeline" (#652).
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == "true"'
     - when: never
 
 stages:
@@ -57,6 +60,7 @@ variables:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == "true"'
     - when: never
 
 # Same as .code_rules, except that on a MERGE REQUEST the job runs only when the diff
@@ -137,6 +141,7 @@ variables:
           - "specs/**/*.json"
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == "true"'
     - when: never
 
 guards_build:
@@ -237,6 +242,7 @@ unit_tests:
         paths: *code_change_paths
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/'
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == "true"'
     - when: never
   stage: verify
   script:
@@ -400,6 +406,8 @@ gitlab_migration_validation:
     - node ci/gitlab/test-git-metadata.mjs
     - node ci/gitlab/test-comparison-base.mjs
     - node ci/gitlab/test-test-drift.mjs
+    - node ci/gitlab/test-release-branch.mjs
+    - node ci/gitlab/test-release-merge-back.mjs
     - node ci/gitlab/test-owned-isolation.mjs
     - node ci/gitlab/test-e2e-github-key.mjs
     - node ci/gitlab/test-runtime-evidence.mjs
@@ -442,6 +450,9 @@ database_isolation:
       when: manual
       allow_failure: false
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+      allow_failure: false
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == "true"'
       when: manual
       allow_failure: false
     - when: never
@@ -538,6 +549,9 @@ e2e_local:
       when: manual
       allow_failure: false
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+      allow_failure: false
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == "true"'
       when: manual
       allow_failure: false
     - when: never
@@ -662,6 +676,9 @@ deploy_staging:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == "true" && $CI_COMMIT_REF_PROTECTED == "true"'
       when: manual
       allow_failure: false
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == "true" && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+      allow_failure: false
     - when: never
   needs:
     - guards_build
@@ -697,6 +714,9 @@ deploy_production:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == "true" && $CI_COMMIT_REF_PROTECTED == "true"'
       when: manual
       allow_failure: false
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == "true" && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+      allow_failure: false
     - when: never
   needs:
     - guards_build
@@ -715,6 +735,22 @@ deploy_production:
   script:
     - test "$(cat ci-receipts/database.sha)" = "$CI_COMMIT_SHA"
     - ci/gitlab/deploy-production.sh
+
+release_merge_back:
+  stage: release
+  interruptible: false
+  before_script:
+    - ci/gitlab/assert-git-metadata.sh
+    - ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
+    - ci/gitlab/install-tools.sh "$CI_JOB_NAME"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == "true" && $CI_COMMIT_REF_PROTECTED == "true"'
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH =~ /^release\/[0-9]+\.[0-9]+\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == "true" && $CI_COMMIT_REF_PROTECTED == "true"'
+    - when: never
+  needs:
+    - deploy_production
+  script:
+    - ci/gitlab/release-merge-back.sh
 
 inngest_sync:
   stage: release

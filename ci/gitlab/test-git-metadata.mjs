@@ -138,7 +138,7 @@ try {
     "ci/gitlab/verify-revision.sh", "ci/gitlab/deploy-staging.sh", "ci/gitlab/deploy-production.sh",
     "ci/gitlab/deploy-rag-beta.sh", "ci/gitlab/database-isolation.sh", "ci/gitlab/nightly-tests.sh",
     "ci/gitlab/e2e-local.sh", "ci/gitlab/test-drift.sh", "ci/gitlab/prod-drift.sh",
-    "ci/gitlab/inngest-sync.sh", "ci/gitlab/create-release-branch.sh", "ci/gitlab/prepare-test-db.sh",
+    "ci/gitlab/inngest-sync.sh", "ci/gitlab/create-release-branch.sh", "ci/gitlab/release-merge-back.sh", "ci/gitlab/prepare-test-db.sh",
   ];
   for (const consumer of ["ci/gitlab/database-isolation.sh", "ci/gitlab/e2e-local.sh", "ci/gitlab/nightly-tests.sh"]) {
     rmSync(sentinel, { force: true });

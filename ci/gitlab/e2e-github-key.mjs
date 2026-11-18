@@ -2,12 +2,15 @@ import { resolveProviderInputs } from "./owned-isolation-config.mjs";
 
 try {
   const branch = process.env.CI_COMMIT_BRANCH || "";
+  const release = /^release\/[0-9]+\.[0-9]+\.[0-9]+$/.test(branch);
+  // A release pipeline may be triggered (source "pipeline") by create_release_branch (#652).
+  const trustedRun = process.env.CI_PIPELINE_SOURCE === "push" ? branch === process.env.CI_DEFAULT_BRANCH || release
+    : process.env.CI_PIPELINE_SOURCE === "pipeline" && release;
   if (process.argv.length !== 2 || process.env.CI_JOB_NAME !== "e2e_local"
     || process.env.CI_ENVIRONMENT_NAME !== "local-e2e"
-    || process.env.CI_PIPELINE_SOURCE !== "push"
     || process.env.CI_COMMIT_REF_PROTECTED !== "true"
     || !process.env.CI_DEFAULT_BRANCH
-    || (branch !== process.env.CI_DEFAULT_BRANCH && !/^release\/[0-9]+\.[0-9]+\.[0-9]+$/.test(branch))) throw new Error();
+    || !trustedRun) throw new Error();
   const unsupported = ["GITHUB_APP_PRIVATE_KEY", "ATC_E2E_GITHUB_APP_PRIVATE_KEY",
     "ATC_E2E_GITHUB_APP_PRIVATE_KEY_FILE", "ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE",
     "ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64"];
