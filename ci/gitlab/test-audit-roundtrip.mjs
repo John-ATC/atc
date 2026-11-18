@@ -172,6 +172,23 @@ process.stdout.write(JSON.stringify(value));
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "d091-audit:v1", path.join(temp, "report")]);
   run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "prepr-audit:v1", path.join(temp, "report")]);
   run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
+  // A marker counts only on a note's first line: another auditor's report that quotes the current
+  // d091 marker line must not stand in for the d091 audit (!41 round-1 d091 finding).
+  {
+    const posted = readFileSync(path.join(temp, "notes.json"), "utf8");
+    const d091Line = JSON.parse(posted).find(n => n.body.startsWith("<!-- d091-audit:v1")).body.split("\n")[0];
+    const at = { created_at: "2026-11-17T05:00:00.000Z", updated_at: "2026-11-17T05:00:00.000Z" };
+    const withoutD091 = JSON.parse(posted).filter(n => !n.body.startsWith("<!-- d091-audit:v1"));
+    const quoting = { id: 90030, ...at, body: `${d091Line.replace("d091-audit:v1", "defect-audit:v1")}\nReproduced with:\n${d091Line}\n\n**Status**: clean` };
+    writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...withoutD091, quoting]));
+    const quoted = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(quoted.status, 1, "A quoted marker line must not satisfy the required audit.");
+    assert.match(quoted.stderr, /missing exact-diff\/head GitLab MR audits: d091-audit:v1/);
+    writeFileSync(path.join(temp, "report"), `Reproduced with:\n${d091Line}\n\n**Status**: clean\n`);
+    run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "defect-audit:v1", path.join(temp, "report")], false);
+    writeFileSync(path.join(temp, "report"), "Independent audit passed.\n**Status**: clean — no findings\n");
+    writeFileSync(path.join(temp, "notes.json"), posted);
+  }
   // #631: a current marker proves the audit ran on this revision, not that it came back clean.
   const reportFile = path.join(temp, "report");
   const attempts = () => readFileSync(path.join(temp, "post-attempts"), "utf8").trim().split("\n").length;
@@ -274,6 +291,10 @@ process.stdout.write(JSON.stringify(value));
   const staleBlocking = { id: 90002, body: blockingNote.body.replace(/ head:[a-f0-9]{40} /, ` head:${base} `) };
   writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...JSON.parse(withBlocker), staleBlocking]));
   run("bash", ["scripts/post-audit-comment.sh", "--dismiss", url, "90002", "1", "false positive: a dismissal must bind to the current revision"], false);
+  // A note that only quotes a marker below its first line is not an audit, so it cannot be dismissed against.
+  const quotingNote = { id: 90050, created_at: "2026-11-16T01:00:00.000Z", updated_at: "2026-11-16T01:00:00.000Z", body: `Prose first.\n${blockingNote.body}` };
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...JSON.parse(withBlocker), quotingNote]));
+  run("bash", ["scripts/post-audit-comment.sh", "--dismiss", url, "90050", "1", "false positive: only a first-line marker is an audit"], false);
   writeFileSync(path.join(temp, "notes.json"), withBlocker);
   const cleanNote = JSON.parse(withBlocker).find(note => note.body.startsWith("<!-- d091-audit:v1") && note.body.includes("must-fix:0"));
   for (const [args, why] of [
@@ -318,7 +339,25 @@ process.stdout.write(JSON.stringify(value));
   assert.equal(docsBlocked.status, 1, "A d091 blocker on a docs-only MR must not be ignored.");
   assert.match(docsBlocked.stderr, /d091-audit:v1 note \d+ must-fix finding 1 is neither fixed nor dismissed/);
   writeFileSync(path.join(temp, "notes.json"), docsClean);
+  // The defect review (#633) is optional until it first runs, but a blocker it posts counts and needs a dismissal.
+  writeFileSync(path.join(temp, "report"), "- 🚨 BLOCKER · docs/guide.md:1 — defect — reproduced\n\n**Status**: 1 must-fix\n");
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "defect-audit:v1", path.join(temp, "report")]);
+  const defectNote = JSON.parse(readFileSync(path.join(temp, "notes.json"), "utf8")).at(-1);
+  const defectBlocked = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(defectBlocked.status, 1, "A defect-review blocker must fail the gate although that review is optional.");
+  assert.match(defectBlocked.stderr, new RegExp(`defect-audit:v1 note ${defectNote.id} must-fix finding 1 is neither fixed nor dismissed`));
+  run("bash", ["scripts/post-audit-comment.sh", "--dismiss", url, String(defectNote.id), "1", "false positive: the guide line is prose, not behaviour"]);
+  run("bash", ["ci/gitlab/verify-audit-markers.sh"]);
   writeFileSync(path.join(temp, "report"), "Independent audit passed.\n**Status**: clean — no findings\n");
+  run("bash", ["scripts/post-audit-comment.sh", "--gitlab", url, "other-audit:v1", path.join(temp, "report")], false);
+  // Once the defect review has run, a new head needs a fresh one: an old blocking defect note
+  // must not simply drop out of the current set (!41 round-1 defect-reviewer finding).
+  const oldDefect = { ...defectNote, id: 90040, body: defectNote.body.replace(/ head:[a-f0-9]{40} /, ` head:${workflowHead} `) };
+  writeFileSync(path.join(temp, "notes.json"), JSON.stringify([...JSON.parse(docsClean), oldDefect]));
+  const staleDefect = spawnSync("bash", ["ci/gitlab/verify-audit-markers.sh"], { cwd: repo, env, encoding: "utf8" });
+  assert.equal(staleDefect.status, 1, "A defect review that ran at an earlier head must be re-run at this one.");
+  assert.match(staleDefect.stderr, /missing exact-diff\/head GitLab MR audits: defect-audit:v1/);
+  writeFileSync(path.join(temp, "notes.json"), docsClean);
   // The docs-only path now fetches notes where it used to exit before curl, so reset the
   // page counter the rename case below asserts on.
   rmSync(path.join(temp, "pages"), { force: true });

@@ -4,6 +4,46 @@ Newest entries on top.
 
 ---
 
+## D-409 — 2026-11-17 — A third, open-ended defect reviewer on risk-trigger MRs; acceptance checks on every issue-closing MR; escapes traced and replayed
+
+**Decision.**
+- **#633, defect reviewer.** `defect-reviewer` is a third audit agent (`.claude/agents/defect-reviewer.md`, opus). It runs on every MR that hits a risk trigger and asks whether the change meets its stated intent, fixes the root cause, and leaves every consumer working, including Vercel's hosted build and the CI runners. It hunts, then tries to disprove each candidate, and reports only confirmed findings with file:line, marking each reproduced or traced; pre-existing ones are labelled.
+  - It posts `defect-audit:v1`. `audit_marker_gate` does not require that marker on an MR where it never ran, but **once any `defect-audit:v1` note exists on the MR, it is required at every later head**, so open blockers carry forward instead of dropping out. Its 🚨 findings count like any other auditor's.
+  - **All markers now count only on a note's first line**, and the publisher refuses a report containing a marker-shaped line. A report quoting another auditor's marker can no longer stand in for that audit.
+- **#633, acceptance check.** `acceptance-verifier` runs before closing ANY issue an MR addresses (CLAUDE.md step 7). It may run read-only commands and targeted tests, and for each new test it must say whether reverting the production change turns the test red.
+- **#636, tracing.** Bug issues traced to a merged change carry `Introduced-by: !N|none` and `Should-have-caught: pipeline|d091-reviewer|pre-pr-reviewer|defect-reviewer|acceptance-verifier|none`. This is the same convention Harvey adopted that day. `scripts/review-metrics.sh --since` reports the `dev` tip counted, merges, traced escapes, misses per check, and untraced bugs. A near-miss spelling of a trace line fails the run.
+- **#636, replay.** `scripts/reviewer-cases.json` holds escapes replayed blind against the reviewers, re-scored whenever a reviewer's profile or model tier changes. `incident-response.md`'s post-mortem now asks which layer should have caught it, and turns the incident into a case.
+- **Correction to D-408.** D-408 says the base-revision checker guards against honest mistakes, and names `.gitlab-ci.yml` as the only residual. The branch's own `verify-audit-markers.sh` also decides whether the checker's result counts: a one-token edit there (`|| protected_status=$?` → `|| true`) passed an unapproved change in the !40 round-3 d091 probe. Listing it only makes an honest edit need approval. The runbook and the `.gitlab/CODEOWNERS` comment now say so; the operator approved the list's new content.
+
+**Why.**
+- **Three real escapes since 2026-10-15** (#630 from !18, #647 from !27, #648 from !28) each got past the audits on their own MR. Each was a sibling caller left behind, or a file or dependency only the author's environment could resolve.
+- **Replay, measured 2026-11-17, blind** (each reviewer saw only the code at the head and the MR intent):
+
+  | Reviewer | A | B | C | Cost per case |
+  |---|---|---|---|---|
+  | d091 (sonnet) | warning | must-fix | must-fix | ~62k tokens, 66 s |
+  | pre-pr (sonnet) | warning | must-fix | missed | ~60k tokens, 62 s |
+  | defect-reviewer (opus) | must-fix, reproduced | must-fix, reproduced | must-fix, reproduced | ~125k tokens, 281 s |
+
+  The reports are in the operator's raw logs, `2026-11-17-replay-<case>-<reviewer>.md`.
+- **Two caveats on the replay.** It used the 2026-11-17 profiles, newer than those that reviewed the original MRs. And the tiers differ, so profile and model are confounded: no opus d091 or "section inside d091" variant was scored. **The third-agent choice is therefore partly judgment**: d091 caught B and C through blast-radius reasoning rather than a listed pattern, and rated the sibling-caller defect A only a warning.
+- **The traces were corrected after the first metrics run.** The first trial (`--since 2026-10-15`: 33 merges, 3 traced escapes) attributed all three to `none`. The replay shows existing reviewers' remit covered them, so they were re-traced to `pre-pr-reviewer` (#630) and `d091-reviewer` (#647, #648), using last-line-wins notes on the issues.
+- **The defect reviewer's first live run, on its own MR (!41), found a real must-fix.** A new head silently dropped its open blockers. That finding produced the "required once run" rule.
+- **Not measured: its false-positive rate on clean changes.**
+- **The acceptance verifier's sweep record** shows its best findings came from re-running claims and reverting fixes. Harvey's verifier profile requires the same.
+
+**Rejected.**
+- *A defect section inside `d091-reviewer`:* a judgment call, not measured; see the caveats above.
+- *Running the defect reviewer on every MR:* about double the audit cost of one sonnet reviewer, on MRs that mostly carry no risk trigger.
+- *Requiring the `defect-audit` marker on every MR:* the gate cannot reliably classify risk triggers from paths. Requiring it once it has run gives the same carry-forward protection where it runs.
+- *Counting escapes by the `bug` label alone:* untraced bugs would be counted as misses with no attribution. The report lists them separately instead.
+
+**Residual.** Deleting every `defect-audit:v1` note on an MR removes the requirement along with its blockers, and the notes API shows no trace. Only the never-delete rule guards it.
+
+**Related artifacts.** MR !41; `.claude/agents/defect-reviewer.md`, `.claude/agents/acceptance-verifier.md`, `.claude/agents/sweep-executor.md`, `ci/gitlab/check-audit-notes.mjs`, `ci/gitlab/post-audit-comment.sh`, `ci/gitlab/test-audit-roundtrip.mjs`, `scripts/review-metrics.sh`, `scripts/review-rounds.sh`, `scripts/reviewer-cases.json`, `tests/unit/scripts/review-metrics.test.ts`, `docs/runbooks/pr-workflow.md` ("Defect review", "Acceptance check", "Defect escapes"), `docs/runbooks/incident-response.md`, `CLAUDE.md`, `AGENTS.md`. Issues #633, #636, #630, #647, #648. Refs [[D-407]], [[D-408]].
+
+---
+
 ## D-408 — 2026-11-17 — Protected paths: a content-bound approval trailer, judged by the base revision's checker; merges require a rebased branch
 
 **Decision.**

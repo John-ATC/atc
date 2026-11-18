@@ -8,7 +8,7 @@ mr_url=${1:?usage: post-audit-comment.sh [--check] HTTPS_MR_URL [MARKER REPORT_F
 marker=${2:-}
 report=${3:-}
 if [[ "$mode" == post ]]; then
-  case "$marker" in d091-audit:v1|prepr-audit:v1) ;; *) echo 'ERROR: unsupported audit marker.' >&2; exit 1 ;; esac
+  case "$marker" in d091-audit:v1|prepr-audit:v1|defect-audit:v1) ;; *) echo 'ERROR: unsupported audit marker.' >&2; exit 1 ;; esac
   test -f "$report"
   # The gate reads must-fix from the marker, so it is derived here from the report's own
   # findings rather than typed by the auditor: the Status line must agree with the 🚨 count.
@@ -18,6 +18,7 @@ if [[ "$mode" == post ]]; then
     const m=status.length===1 && status[0].match(/^\*\*Status\*\*: (?:clean\b|([1-9][0-9]*) must-fix\b)/);
     if(!m) throw new Error("Report needs exactly one standalone \"**Status**: clean | N must-fix\" line");
     if(lines.some(l=>l.includes("🚨") && !l.startsWith("- 🚨"))) throw new Error("Every 🚨 finding must be its own line starting \"- 🚨\"");
+    if(lines.some(l=>/^<!-- (?:d091-audit|prepr-audit|defect-audit|audit-dismiss):v1 /.test(l))) throw new Error("A report must not contain an audit marker or dismissal line; quote it some other way");
     const declared=Number(m[1]??0), blockers=lines.filter(l=>l.startsWith("- 🚨")).length;
     if(declared!==blockers) throw new Error(`Status declares ${declared} must-fix but the report lists ${blockers} 🚨 findings`);
     console.log(blockers);
@@ -80,7 +81,8 @@ if [[ "$mode" == dismiss ]]; then
   glab api --hostname "$host" "${endpoint}/notes/${note_id}" >"$tmp/target.json"
   node -e '
     const [file,hash,head,k]=process.argv.slice(1), lines=String(JSON.parse(require("node:fs").readFileSync(file,"utf8")).body??"").split(/\r?\n/);
-    const m=lines.map(l=>l.match(new RegExp(`^<!-- (?:d091|prepr)-audit:v1 diff:${hash} head:${head} must-fix:([0-9]+) -->$`))).find(Boolean);
+    // Only a first-line marker counts in the gate, so only such a note can be dismissed against.
+    const m=(lines[0]??"").match(new RegExp(`^<!-- (?:d091|prepr|defect)-audit:v1 diff:${hash} head:${head} must-fix:([0-9]+) -->$`));
     if(!m) throw new Error("Note is not an audit marker for the current MR revision");
     if(Number(k)>Number(m[1])) throw new Error(`Note lists only ${m[1]} must-fix findings`);
   ' "$tmp/target.json" "$hash" "$head" "$finding"

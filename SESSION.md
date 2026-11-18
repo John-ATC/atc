@@ -1,85 +1,46 @@
-# Session state — last updated 2026-10-21 01:14 EDT
+# Session state — last updated 2026-11-17 22:30 EST
 
 ## Just completed
 
-- **MR !33 merged** (squash `c233664f`, merge `ce5003dc`). The repo copy of `/issue-sweep`
-  is now at `sync-token: 9`. It has the never-triage provenance check ported from the
-  portable copy and hardened: paginated `jq -s` calls on `:id`, a drop-set slice filtered
-  to `deferred`, the bulk-write rule hedged as a heuristic, and measured vs inferred
-  claims marked. It also adds three lessons from the 2026-10-20 sweep:
-  - auditors get a clone each;
-  - a check that cannot fail is worse than no check;
-  - never cite a line anchor two valid refs disagree about.
-
-  `.gitignore` now covers `supabase/.temp/` and `apps/*/supabase/.temp/`.
-- **The MR took four audit rounds.** Every round found a real dangling pointer, and three
-  of the four were introduced by the pass fixing the previous one. Round 4 was clean on
-  both auditors.
-- **Portable copy synced** to `sync-token: 9` in `~/.claude` (`d3268ad`). The committed
-  copy had been at **token 3**, so tokens 4–8 were committed first, separately and
-  exactly as found (`69f413d`). Also committed there: `RTK.md` (`bf955ef`), and a
-  `.gitignore` exclusion for `skills/synced/` (`919c04f`), which holds the claude.ai
-  skill cache, 13 MB, app-managed and licensed. `~/.claude` is clean and **not pushed**;
-  its `origin` is the suspended GitHub account.
-- **#626 closed.** All four criteria are observed. Criterion 3 comes from
-  `audit_marker_gate` on pipeline `2969945589` (at `b656c6a4`, an agent-tree-only diff),
-  which demanded both `d091-audit:v1` and `prepr-audit:v1`. Raw log:
-  `~/.cache/claude-raw-logs/atc/2026-10-21-p2969945589-audit_marker_gate.log`.
+- **The seven process issues from 2026-11-11 (#631–#637).** Shipped as three MRs:
+  - **!39** (supersedes !35): `audit_marker_gate` reads must-fix counts, with dismissals, edited-note rejection, and system notes ignored. Review stops after three rounds. MR template. Closed #631, #635, #637 and #628.
+  - **!40**: operator-protected paths, enforced by a content-bound `Operator-Approved-Path:` trailer and judged by the base revision's checker. The merge method is now **semi-linear**, set via the API; squash confirmed. Closed #632 and #634.
+  - **This MR**: `defect-reviewer`, acceptance checks on every issue-closing MR, escape tracing (`scripts/review-metrics.sh`), and `scripts/reviewer-cases.json` with a blind baseline replay. Implements #633 and #636, plus the D-408 wording correction.
+- **Critical-CVE release (#638), D-406.** Production was on `next` 16.2.9 (an Image Optimization RCE). !36 moved to next 16.4.6, @sentry/nextjs 10.78 and zod 4. !37 fixed two silent Vercel build breaks. !38 added a test for the upload rule. The one pending production migration was applied, `SUPABASE_RAG_ANON_KEY` was added to atc-rag production, and **both apps were deployed to production with the Vercel CLI** from `64c00a8d`. Closed #638, #639 and #605 (remainder: #644).
 - **Filed:**
-  - #628: `CLAUDE.md:319` still documents a bare `<marker>`, which the posting script
-    rejects.
-  - #629: the classification test probes one synthetic path per agent tree, so a
-    narrowed `.claude/agents/*` re-add would pass it.
-- **#619 progress noted:** criteria 2 and 3 are met; 1 and 4 remain.
-- **Issue archive refreshed:**
-  - `atc-issues-state-20261021T051229Z.ndjson` (629 rows);
-  - notes for #619, #626, #628, #629 in `atc-sweep-followups-20261021T051317Z-*.ndjson`.
-- **D-399 wrap-up is complete:** the ledger is deleted, the agent worktrees are removed,
-  and no node_modules links are broken.
+  - #640: Sentry is never initialised.
+  - #641: the picomatch suppression expires 2026-12-17.
+  - #642: Preview env vars are missing.
+  - #643: no guard against hosted-install breaks.
+  - #644: no guard against the production ledger trailing.
+  - #645: the TEST Supabase project is unreachable.
+  - #646: stale testing doc.
+  - #647 and #648: retroactive escapes, traced.
+- **Memory:**
+  - root `.env.local` `SUPABASE_DB_URL` now points at PRODUCTION;
+  - zsh `PIPESTATUS` is empty, so never pipe a verify-and-push chain.
 
 ## In flight
 
-Nothing in flight — clean checkpoint once this SESSION.md MR merges.
+- !41 (`feature/defect-review-escapes`, worktree `.claude/worktrees/mr3`): #633 and #636. Round 1 found 2 must-fix issues (a quoted marker satisfying a required audit; a new head dropping defect blockers), fixed in round 2. Round-2 audits and pipeline pending. After merge: close #633 and #636 with evidence. #636 criterion 5 waits on the operator's on-call answer (asked on #636).
 
 ## Next step
 
-No sweep work pending. Candidates, highest value first:
-
-1. **#629.** Small CI-test fix with a falsification criterion. Pinned file, so it needs
-   the contract refresh.
-2. **#628.** One-line `CLAUDE.md` edit. Needs operator approval.
-3. **#625.** Teach both audit agents to baseline from the object DB rather than the
-   worktree. The clone-each rule removes the shared-tree hazard, but neither agent's own
-   instructions require an object-DB baseline yet.
+1. Merge this MR (semi-linear: rebase if `dev` moved, then re-audit). Read `dev`'s push pipeline after the merge; `test_database_drift` is red until #645 is fixed.
+2. Close #633 and #636. Run `acceptance-verifier` first: the new rule applies.
+3. Prune the worktrees: `.claude/worktrees/{cve,release,mr2,mr3}`, and the case checkouts under the scratchpad.
 
 ## Blocked on user
 
-- **#628.** Root `CLAUDE.md` edits need explicit approval.
-- **#619 criteria 1 and 4.** Rule on the canonical arrangement of the two skill copies,
-  and decide whether the sync-token stays an honour-system marker or becomes a hash of
-  the shared sections.
-- **#583** stays parked; a three-way re-scope is proposed on the issue.
-- **#426, #456, #529** are partial, and each needs an operator decision recorded.
+- **#645:** check the TEST Supabase project (`deqpogiehyqpuxdetxzj`) in the dashboard, then restore or recreate it.
+- **#636 criterion 5:** the on-call rotation and contact list in `incident-response.md`.
+- **#614 criterion 4:** may the production database run ahead of the production build, and by how much?
+- **Local GitLab HTTPS credential:** it is rejected (`HTTP Basic: Access denied`), so `verify-guard` can't be fetched fresh. Fix with `! glab auth setup-git`.
+- **GitLab release path:** it never ran and lacks about 10 CI variables (VERCEL_TOKEN, GITLAB_RELEASE_TOKEN, STAGING_PIPELINE_ENABLED, and others). Production releases are manual Vercel CLI until those exist (D-406).
+- Carried over: #628 is done; #619 copy-sync (the portable sweep skill is at token 13, the repo at 9); #583; #426, #456 and #529.
 
 ## Open questions
 
-- **#605** needs no action. The production pipeline applies migrations before the code
-  deploy, so it should resolve on the next `release/*` promotion. Close it only once the
-  migration is observed applied in prod, not before.
-- **#586** stays open on purpose. Neither branch of its disjunctive criterion is met, and
-  150s is watchdog headroom, not a measured bound.
-- **#359, #441** are verified still live and deferred by ruling.
-- **Audit-dispatch traps, both measured 2026-10-20.** Both are now documented in
-  `.claude/commands/issue-sweep.md`.
-  - Post markers with `scripts/post-audit-comment.sh --gitlab <url> <marker>:v1 <report>`.
-    Calling `ci/gitlab/post-audit-comment.sh` directly fails on `--gitlab` and on a bare
-    marker.
-  - Clone each auditor with `git clone --branch`. A worktree each is refused, and a
-    `--detach` worktree fails the branch-name guard.
-- **Known flake on this machine.** `tests/unit/workflows/gitlab-ci-provenance.test.ts:27`
-  gets killed at its 60s ceiling when `pnpm verify` runs above ~2.3× cores. The operator
-  has approved chaining the push to an isolated re-run of that file when the branch
-  provably cannot cause the failure.
-- **Runner queue.** MR pipelines can sit `pending` for 30+ minutes behind the single
-  shared group runner. Poll in the background with a long window rather than treating it
-  as a hang.
+- `/api/health` reports `commit: "unknown"` for CLI deploys, so D-385's exact-SHA check can't verify them.
+- The defect reviewer's false-positive rate on clean MRs is unmeasured. Watch `scripts/review-rounds.sh` and the dismissal lists.
+- `.claude/agents/defect-reviewer.md` only becomes dispatchable as `subagent_type: defect-reviewer` in sessions started after it merges. Until then, dispatch a general-purpose agent pointed at the profile.
