@@ -99,6 +99,14 @@ try {
     assert.equal(trace().length, 1, "Unsafe preflight must block every ledger/reset/suite call");
     assert.ok(!existsSync(path.join(repo, "ci-receipts/database.sha")), "A stale success receipt must not survive");
   }
+  // A release pipeline triggered by create_release_branch (source "pipeline") is trusted; the
+  // same source on the default branch is not (#652).
+  writeFileSync(env.TRACE_FILE, "");
+  run("bash", ["ci/gitlab/database-isolation.sh", "focused"], { CI_PIPELINE_SOURCE: "pipeline", CI_COMMIT_BRANCH: "release/1.2.3" });
+  assert.equal(trace()[0]?.args.join(" "), "tsx scripts/check-critical-rag-db.ts");
+  writeFileSync(env.TRACE_FILE, "");
+  run("bash", ["ci/gitlab/database-isolation.sh", "focused"], { CI_PIPELINE_SOURCE: "pipeline" }, 1);
+  assert.equal(trace().length, 0, "a triggered default-branch run must not reach the database");
   writeFileSync(env.TRACE_FILE, "");
   run("bash", ["ci/gitlab/database-isolation.sh", "focused"], { CI_PIPELINE_SOURCE: "push", SUPABASE_RAG_TEST_DB_URL: " " }, 1);
   assert.equal(trace().length, 1, "Real missing-credential decision must block reset");

@@ -75,8 +75,8 @@
       "source": ".github/workflows/deploy.yml",
       "source_jobs": ["detect-changes", "typecheck", "lint", "test", "secret-scan", "cve-scan", "rls-snapshot-diff", "integration-tests-critical", "contract-tests", "cross-tenant-probe", "deploy-rag-beta", "db-copy", "deploy-staging", "deploy-production"],
       "status": "ported",
-      "gitlab_jobs": ["typecheck", "lint", "unit_tests", "secret_scan", "cve_scan", "test_database_drift", "database_isolation", "contract_tests", "deploy_rag_beta", "deploy_staging", "deploy_production"],
-      "evidence": "GitLab rules replace event detection; protected default-push read-only TEST RLS/grants drift checks retain both outcomes, validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync, release creation, and merge-back are executable jobs."
+      "gitlab_jobs": ["typecheck", "lint", "unit_tests", "secret_scan", "cve_scan", "test_database_drift", "database_isolation", "contract_tests", "deploy_rag_beta", "deploy_staging", "deploy_production", "release_merge_back"],
+      "evidence": "GitLab rules replace event detection; protected default-push read-only TEST RLS/grants drift checks retain both outcomes, validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync and release creation are executable jobs; the merge-back is an audited MR that release_merge_back checks."
     },
     {
       "source": ".github/workflows/e2e.yml",
@@ -118,7 +118,7 @@
       "source_jobs": ["create-branch"],
       "status": "ported",
       "gitlab_jobs": ["create_release_branch"],
-      "evidence": "A web pipeline validates SemVer and creates release/x.y.z from the destination default branch through the GitLab API."
+      "evidence": "A web pipeline validates SemVer, pushes release/x.y.z at the verified commit with CI_JOB_TOKEN, and triggers its release pipeline."
     },
     {
       "source": ".github/workflows/supabase-advisor-check.yml",

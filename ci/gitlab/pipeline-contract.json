@@ -144,9 +144,10 @@
           "contract_tests",
           "deploy_rag_beta",
           "deploy_staging",
-          "deploy_production"
+          "deploy_production",
+          "release_merge_back"
         ],
-        "evidence": "GitLab rules replace event detection; protected default-push read-only TEST RLS/grants drift checks retain both outcomes, validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync, release creation, and merge-back are executable jobs."
+        "evidence": "GitLab rules replace event detection; protected default-push read-only TEST RLS/grants drift checks retain both outcomes, validation, exact-SHA DB evidence, staging refresh/preview/E2E, both production Vercel apps, Inngest sync and release creation are executable jobs; the merge-back is an audited MR that release_merge_back checks."
       },
       {
         "source": ".github/workflows/e2e.yml",
@@ -212,7 +213,7 @@
         "gitlab_jobs": [
           "create_release_branch"
         ],
-        "evidence": "A web pipeline validates SemVer and creates release/x.y.z from the destination default branch through the GitLab API."
+        "evidence": "A web pipeline validates SemVer, pushes release/x.y.z at the verified commit with CI_JOB_TOKEN, and triggers its release pipeline."
       },
       {
         "source": ".github/workflows/supabase-advisor-check.yml",
@@ -244,6 +245,9 @@
         },
         {
           "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/"
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"pipeline\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\""
         },
         {
           "when": "never"
@@ -311,6 +315,9 @@
           "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/"
         },
         {
+          "if": "$CI_PIPELINE_SOURCE == \"pipeline\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\""
+        },
+        {
           "when": "never"
         }
       ]
@@ -359,6 +366,9 @@
         },
         {
           "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/"
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"pipeline\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\""
         },
         {
           "when": "never"
@@ -506,6 +516,9 @@
         },
         {
           "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/"
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"pipeline\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\""
         },
         {
           "when": "never"
@@ -684,6 +697,8 @@
         "node ci/gitlab/test-git-metadata.mjs",
         "node ci/gitlab/test-comparison-base.mjs",
         "node ci/gitlab/test-test-drift.mjs",
+        "node ci/gitlab/test-release-branch.mjs",
+        "node ci/gitlab/test-release-merge-back.mjs",
         "node ci/gitlab/test-owned-isolation.mjs",
         "node ci/gitlab/test-e2e-github-key.mjs",
         "node ci/gitlab/test-runtime-evidence.mjs",
@@ -739,6 +754,11 @@
         },
         {
           "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\"",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"pipeline\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\"",
           "when": "manual",
           "allow_failure": false
         },
@@ -863,6 +883,11 @@
         },
         {
           "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\"",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"pipeline\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $CI_COMMIT_REF_PROTECTED == \"true\"",
           "when": "manual",
           "allow_failure": false
         },
@@ -1050,6 +1075,11 @@
           "allow_failure": false
         },
         {
+          "if": "$CI_PIPELINE_SOURCE == \"pipeline\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\" && $CI_COMMIT_REF_PROTECTED == \"true\"",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
           "when": "never"
         }
       ],
@@ -1097,6 +1127,11 @@
           "allow_failure": false
         },
         {
+          "if": "$CI_PIPELINE_SOURCE == \"pipeline\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\" && $CI_COMMIT_REF_PROTECTED == \"true\"",
+          "when": "manual",
+          "allow_failure": false
+        },
+        {
           "when": "never"
         }
       ],
@@ -1122,6 +1157,32 @@
       "script": [
         "test \"$(cat ci-receipts/database.sha)\" = \"$CI_COMMIT_SHA\"",
         "ci/gitlab/deploy-production.sh"
+      ]
+    },
+    "release_merge_back": {
+      "stage": "release",
+      "interruptible": false,
+      "before_script": [
+        "ci/gitlab/assert-git-metadata.sh",
+        "ci/gitlab/verify-revision.sh \"$CI_COMMIT_SHA\"",
+        "ci/gitlab/install-tools.sh \"$CI_JOB_NAME\""
+      ],
+      "rules": [
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\" && $CI_COMMIT_REF_PROTECTED == \"true\""
+        },
+        {
+          "if": "$CI_PIPELINE_SOURCE == \"pipeline\" && $CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+\\.[0-9]+$/ && $STAGING_PIPELINE_ENABLED == \"true\" && $CI_COMMIT_REF_PROTECTED == \"true\""
+        },
+        {
+          "when": "never"
+        }
+      ],
+      "needs": [
+        "deploy_production"
+      ],
+      "script": [
+        "ci/gitlab/release-merge-back.sh"
       ]
     },
     "inngest_sync": {
@@ -1246,7 +1307,7 @@
       "path": "ci/gitlab/assert-git-metadata.sh"
     },
     {
-      "sha256": "f6585c6afaaa8df33201f8191f4fdca40b17b31fac291d54466d2d646887154f",
+      "sha256": "45806e2db07d1b4f902c60c0dd0f7f505945353aef7969aabce0aa0f56fd7f22",
       "path": "ci/gitlab/assert-protected-integration-ref.sh"
     },
     {
@@ -1282,7 +1343,7 @@
       "path": "ci/gitlab/comparison-base.sh"
     },
     {
-      "sha256": "0ae02ae0872b1e0066ec4251ae944febc3d508a91e5f58d2cc84225bf5cff29a",
+      "sha256": "282f2d22dd766dbb93a6bb7626fb5959c97d527632e00a8550e509f835b7858a",
       "path": "ci/gitlab/create-release-branch.sh"
     },
     {
@@ -1290,7 +1351,7 @@
       "path": "ci/gitlab/database-isolation.sh"
     },
     {
-      "sha256": "128ffe367cde15bf2ee667caf8f12b789a3864570efca4ff28ce74f7ffcb0f77",
+      "sha256": "215b75c036b616121067a76c7b1e7ab5fd959b0708517d577ee0513c5d5013e5",
       "path": "ci/gitlab/deploy-production.sh"
     },
     {
@@ -1302,7 +1363,7 @@
       "path": "ci/gitlab/deploy-staging.sh"
     },
     {
-      "sha256": "0b30f78e8f4aebbc2cb7a1eaa7e3c4d7dde419fa567672a95be64d00ad78bdc0",
+      "sha256": "0ad9b2b93aa56bedfccc3879dc5f0d0a5677a7e195738bef2f061f5c99bf3ec3",
       "path": "ci/gitlab/e2e-github-key.mjs"
     },
     {
@@ -1326,7 +1387,7 @@
       "path": "ci/gitlab/inngest-sync.sh"
     },
     {
-      "sha256": "9bf22f035cb29dbdd57fda7de745da8afc154e13429dbeabafd1e8555a9cf83d",
+      "sha256": "9a8b805287bb19760e17ffa39a1c3e0435190a7c90965042e39354902cdfce08",
       "path": "ci/gitlab/install-tools.sh"
     },
     {
@@ -1390,6 +1451,10 @@
       "path": "ci/gitlab/prod-drift.sh"
     },
     {
+      "sha256": "f59bfe67655b395ea739103ea8fcfc140f1d63d85a55eec478ecad9244eff1ce",
+      "path": "ci/gitlab/release-merge-back.sh"
+    },
+    {
       "sha256": "68c5113f85b25d768fd1eca9003002327d62daa97e04f5c14f7338c99e2f6e10",
       "path": "ci/gitlab/require-vars.sh"
     },
@@ -1434,11 +1499,11 @@
       "path": "ci/gitlab/test-drift.sh"
     },
     {
-      "sha256": "4a508e240ef9370cec6a33590ad0b121a4046388e8df170d322f6eb58c1f32da",
+      "sha256": "47ebdb8a3675f6dbb2a727c59e11331b67b1c7b37448676cd5720bf870b1450d",
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
-      "sha256": "e208ebb1352f778047124108080ea6fafc5fac6401b6e202ce90aa1fc36aae3d",
+      "sha256": "8843ed55ecebc4565f3ea910bd7c06b0021bda629152604f7127a65f9493576f",
       "path": "ci/gitlab/test-git-metadata.mjs"
     },
     {
@@ -1474,8 +1539,16 @@
       "path": "ci/gitlab/test-provider-parity-pnpm.sh"
     },
     {
-      "sha256": "b4cf6d4dff7969caf48b93c5745a0704a49da538b78790f60cbea58f4d3b6a7d",
+      "sha256": "b749171fc8a0b27a6b8b45cc9c6bc1e9b152a4e57af8dad7b80310212bc5c16b",
       "path": "ci/gitlab/test-provider-parity.mjs"
+    },
+    {
+      "sha256": "1043abfa50e46c469bea07653608e35678ba5cf3711c9c5514ca9e3b45df8c00",
+      "path": "ci/gitlab/test-release-branch.mjs"
+    },
+    {
+      "sha256": "aeebbb510e79d8fca013952d2d9562abee013b2fc2c33d7816ab9bc017a8e726",
+      "path": "ci/gitlab/test-release-merge-back.mjs"
     },
     {
       "sha256": "a0c9ffac370fc4ed6bb052ae73e1eb989346174ad3e1bbbe90b7b1eacb9dffe7",

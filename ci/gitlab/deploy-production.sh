@@ -5,7 +5,7 @@ ci/gitlab/verify-revision.sh "${CI_COMMIT_SHA:-}"
 
 ci/gitlab/require-vars.sh \
   CI_API_V4_URL CI_PROJECT_ID CI_COMMIT_SHA CI_COMMIT_REF_NAME \
-  GITLAB_RELEASE_TOKEN SUPABASE_PROD_DB_URL ATC_SUPABASE_CLI_VERSION \
+  CI_JOB_TOKEN SUPABASE_PROD_DB_URL ATC_SUPABASE_CLI_VERSION \
   ATC_VERCEL_CLI_VERSION VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID \
   VERCEL_RAG_PROJECT_ID PRODUCTION_HEALTH_URL RAG_PRODUCTION_HEALTH_URL \
   ANTHROPIC_API_KEY INNGEST_API_KEY INNGEST_SERVE_URL
@@ -66,11 +66,11 @@ version=${CI_COMMIT_REF_NAME#release/}
 tag="v${version}"
 release_api="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases"
 release_status=$(curl --silent --show-error --output release.json --write-out '%{http_code}' \
-  --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" "${release_api}/${tag}")
+  --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "${release_api}/${tag}")
 if [[ "$release_status" == "404" ]]; then
   ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
   curl --fail --silent --show-error --request POST \
-    --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" \
+    --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
     --data-urlencode "name=Release ${tag}" \
     --data-urlencode "tag_name=${tag}" \
     --data-urlencode "ref=${CI_COMMIT_SHA}" \
@@ -87,56 +87,3 @@ if (release.commit?.id !== process.env.EXPECTED_SHA) {
   process.exit(1);
 }
 NODE
-
-mr_api="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests"
-mr_json=$(curl --fail --silent --show-error --get \
-  --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" \
-  --data-urlencode 'state=all' \
-  --data-urlencode 'order_by=updated_at' \
-  --data-urlencode 'sort=desc' \
-  --data-urlencode "source_branch=${CI_COMMIT_REF_NAME}" \
-  --data-urlencode 'target_branch=dev' \
-  "$mr_api")
-mr_record=$(printf '%s' "$mr_json" | node -e '
-  let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
-    const v=JSON.parse(s); if(!Array.isArray(v)) process.exit(1);
-    const mr=v[0];
-    if(mr?.iid) process.stdout.write(String(mr.iid)+"\t"+mr.state+"\t"+(mr.sha ?? ""));
-  });
-')
-mr_iid=""
-mr_state=""
-mr_sha=""
-if [[ -n "$mr_record" ]]; then
-  IFS=$'\t' read -r mr_iid mr_state mr_sha <<< "$mr_record"
-fi
-if [[ "$mr_state" == "merged" ]]; then
-  if [[ "$mr_sha" != "$CI_COMMIT_SHA" ]]; then
-    echo "ERROR: existing merged release MR points at ${mr_sha:-unknown}, expected $CI_COMMIT_SHA." >&2
-    exit 1
-  fi
-  exit 0
-fi
-if [[ -z "$mr_iid" ]]; then
-  ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
-  mr_json=$(curl --fail --silent --show-error --request POST \
-    --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" \
-    --data-urlencode "source_branch=${CI_COMMIT_REF_NAME}" \
-    --data-urlencode 'target_branch=dev' \
-    --data-urlencode "title=chore: merge ${CI_COMMIT_REF_NAME} back to dev" \
-    --data-urlencode 'description=Automated post-release merge.' \
-    "$mr_api")
-  mr_iid=$(printf '%s' "$mr_json" | node -e '
-    let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
-      const v=JSON.parse(s); if(!Number.isInteger(v.iid)) process.exit(1);
-      process.stdout.write(String(v.iid));
-    });
-  ')
-fi
-ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA"
-curl --fail --silent --show-error --request PUT \
-  --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" \
-  --data 'auto_merge=true' \
-  --data 'should_remove_source_branch=false' \
-  --data-urlencode "sha=${CI_COMMIT_SHA}" \
-  "${mr_api}/${mr_iid}/merge" >/dev/null

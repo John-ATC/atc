@@ -31,7 +31,7 @@ module ATCContract
         match = atom.match(/\A\$(CI_PIPELINE_SOURCE|ATC_SCHEDULE_KIND|ATC_MANUAL_JOB|STAGING_PIPELINE_ENABLED|CI_COMMIT_REF_PROTECTED) == "([a-z_-]+)"\z/)
         raise "unreviewed rule expression #{atom}" unless match
         key, allowed = case match[1]
-        when "CI_PIPELINE_SOURCE" then [:source, %w[merge_request_event push web schedule]]
+        when "CI_PIPELINE_SOURCE" then [:source, %w[merge_request_event push web schedule pipeline]]
         when "ATC_SCHEDULE_KIND" then [:schedule, SCHEDULE.keys]
         when "ATC_MANUAL_JOB" then [:web, WEB.keys]
         when "STAGING_PIPELINE_ENABLED" then [:staging, ["true"]]
@@ -78,7 +78,10 @@ module ATCContract
     sources.product(branches, WEB.keys + ["", "OTHER"], SCHEDULE.keys + ["", "OTHER"], ["true", "false", ""], ["true", "false", ""], [false, true], [false, true], [false, true], [false, true], [false, true]).each do |source, branch, web, schedule, staging, protected_ref, rag, dependencies, code_ch, memory_ch, agent_ch|
       c = { source: source, branch: branch, default: "dev", web: web, schedule: schedule, staging: staging, protected_ref: protected_ref, rag_changes: rag, dependency_changes: dependencies, code_changes: code_ch, memory_changes: memory_ch, agent_changes: agent_ch }
       release = branch.match?(%r{\Arelease/[0-9]+\.[0-9]+\.[0-9]+\z})
-      code = source == "merge_request_event" || (source == "push" && (branch == "dev" || release))
+      # A release pipeline is pushed by hand, or triggered by create_release_branch, whose
+      # job-token push starts none (#652). Only a protected branch admits the triggered kind.
+      release_run = release && (source == "push" || (source == "pipeline" && protected_ref == "true"))
+      code = source == "merge_request_event" || (source == "push" && branch == "dev") || release_run
       expected = {}
       if code
         if source == "merge_request_event"
@@ -96,13 +99,14 @@ module ATCContract
           CORE.each { |name| expected[name] = "on_success" }
         end
         expected["dependency_review"] = "on_success" if source == "merge_request_event" && dependencies
-        if source == "push" && protected_ref == "true" && (branch == "dev" || release)
+        if protected_ref == "true" && ((source == "push" && branch == "dev") || release_run)
           %w[database_isolation e2e_local].each { |name| expected[name] = "manual" }
         end
         expected["test_database_drift"] = "on_success" if source == "push" && branch == "dev" && protected_ref == "true"
         expected["deploy_rag_beta"] = "manual" if source == "push" && branch == "dev" && protected_ref == "true" && rag
-        if source == "push" && release && staging == "true" && protected_ref == "true"
+        if release_run && staging == "true" && protected_ref == "true"
           %w[deploy_staging deploy_production].each { |name| expected[name] = "manual" }
+          expected["release_merge_back"] = "on_success"
         end
       elsif source == "web" && WEB.key?(web) && branch == "dev" && protected_ref == "true"
         expected[WEB.fetch(web)] = "on_success"

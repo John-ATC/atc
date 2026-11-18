@@ -151,8 +151,8 @@ verify all of these in GitLab rather than inferring them from old GitHub state:
    been tested against disposable resources.
 6. Review artifact retention. This file requests 7-14 days for test and drift
    evidence; no prior hosted retention policy was recovered.
-7. Ensure the release token can create branches, releases, merge requests, and
-   auto-merge requests but cannot bypass protected environment approvals.
+7. Release automation stores no token: it uses CI_JOB_TOKEN (#652). Enable job-token
+   Git push (see create-release below) and keep release/* and v* protected.
 
 CI VARIABLES: NAMES AND SCOPES ONLY
 
@@ -177,7 +177,6 @@ Repository or runner configuration:
 
 Protected/masked credentials and hosted identifiers:
 
-- GITLAB_RELEASE_TOKEN (API scope for protected release automation)
 - RENOVATE_TOKEN (project-scoped bot token: repository/MR write only; no environment access)
 - ANTHROPIC_API_KEY, ANTHROPIC_API_KEY_TEST
 - APP_BASE_URL
@@ -214,8 +213,8 @@ default/release push pipelines, never on merge-request source code.
   The database gates use genuine GoTrue password login and assess tenant
   isolation, not Microsoft OAuth provider integration. OAuth remains untested
   when that existing feature configuration disables it.
-  database_isolation is manual only on protected default/release push pipelines
-  after merge. Merge-request source code never receives these credentials.
+  database_isolation is manual only on protected default/release push pipelines,
+  and on release pipelines that create_release_branch triggers, after merge. Merge-request source code never receives these credentials.
   All must identify authorized test accounts/resources. Stripe must use test
   mode. The owned job generates its local DB/auth/app bindings; no recovered
   DB URL or service-role token is used for this path. Presence and key shape do
@@ -235,7 +234,7 @@ default/release push pipelines, never on merge-request source code.
   Direct, file and isolation-job aliases are rejected. Keep this credential at
   this exact environment scope; no isolation-only or live-onboarding inputs
   belong here. e2e_local is manual only on protected default/release push
-  pipelines after merge, never on merge-request source code. Existing local E2E
+  pipelines, and on triggered release pipelines, after merge, never on merge-request source code. Existing local E2E
   fixtures and app boot checks remain unchanged.
 - nightly-tests: SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL,
   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -249,7 +248,7 @@ default/release push pipelines, never on merge-request source code.
 - production: SUPABASE_PROD_DB_URL, VERCEL_TOKEN, VERCEL_ORG_ID,
   VERCEL_PROJECT_ID, VERCEL_RAG_PROJECT_ID, PRODUCTION_HEALTH_URL,
   RAG_PRODUCTION_HEALTH_URL, ANTHROPIC_API_KEY, INNGEST_API_KEY,
-  INNGEST_SERVE_URL, GITLAB_RELEASE_TOKEN.
+  INNGEST_SERVE_URL.
 - beta/atc-rag: VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_RAG_PROJECT_ID,
   RAG_BETA_HEALTH_URL.
 - monitoring/test-drift: SUPABASE_TEST_DB_URL, SUPABASE_RAG_TEST_DB_URL
@@ -259,7 +258,7 @@ default/release push pipelines, never on merge-request source code.
 - monitoring/supabase-advisor: SUPABASE_ACCESS_TOKEN.
 - monitoring/contracts: STRIPE_TEST_SECRET_KEY, ANTHROPIC_API_KEY_TEST.
 - dependency-maintenance: RENOVATE_TOKEN.
-- release-automation: GITLAB_RELEASE_TOKEN.
+- release-automation: none; it pushes and triggers with CI_JOB_TOKEN.
 
 GitLab predefined CI_* values need no stored variable. Non-secret exact tool
 pins and destination URLs may remain repository-level only when their values
@@ -285,8 +284,7 @@ approved content. The base revision's checker runs (it guards against mistakes, 
 branch rewriting .gitlab-ci.yml or verify-audit-markers.sh). Each list's entries must be exact files existing
 at its own revision; a shadowing root or docs/ list fails.
 A changed head invalidates both audits even if the diff is unchanged.
-GITLAB_RELEASE_TOKEN and RENOVATE_TOKEN remain separate narrowly scoped
-credentials. The historical GitHub producer is used only for GitHub PRs.
+RENOVATE_TOKEN remains a separate narrowly scoped credential. The historical GitHub producer is used only for GitHub PRs.
 
 No live database or credential value is present in this file.
 
@@ -294,7 +292,19 @@ MANUAL WEB PIPELINE SELECTORS
 
 Set ATC_MANUAL_JOB to exactly one of:
 
-- create-release, with RELEASE_VERSION=x.y.z
+- create-release, with RELEASE_VERSION=x.y.z. The Free plan issues no project access
+  token (#652), so the job pushes release/x.y.z with CI_JOB_TOKEN. That needs Settings >
+  CI/CD > Job token permissions > "Allow Git push requests to the repository", which lets
+  any job in this project push as the user who started its pipeline. A job-token push
+  starts no pipeline, so the job triggers the release pipeline (source "pipeline"). The
+  rules and the integration gates admit that source only on a protected release branch.
+  If the trigger fails after the push, re-run the job: a branch already at the same commit
+  is resumed, never moved, and gets another release pipeline (its deploys stay manual). deploy_production creates the GitLab release with the same
+  token. The token cannot open an MR, so release_merge_back then checks that dev holds the
+  release, or that an MR from merge-back/x.y.z into dev has merged. It checks the branch
+  name, not the MR's content, so review that MR as usual (#658). Cut that branch from tag
+  vX.Y.Z, never rebase the protected release branch, and retry the job once it merges;
+  retrying it redeploys nothing.
 - inngest-sync
 - contracts
 - prod-drift

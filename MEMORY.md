@@ -4,6 +4,38 @@ Newest entries on top.
 
 ---
 
+## D-410 — 2026-11-17 — Release automation runs on CI_JOB_TOKEN, with job-token Git push enabled; no GITLAB_RELEASE_TOKEN
+
+**Decision.** The release jobs no longer use `GITLAB_RELEASE_TOKEN`.
+- **Creating the release branch.** `create_release_branch` pushes `release/x.y.z` at the verified `CI_COMMIT_SHA` with `CI_JOB_TOKEN`. The push is create-only (an empty `--force-with-lease`). A branch already at that exact commit is resumed. The job then triggers the release pipeline itself through the trigger API, because GitLab starts no pipeline for a job-token push.
+- **Which runs are trusted.** The rules, and the runtime gates `assert-protected-integration-ref.sh` and `e2e-github-key.mjs`, accept that `pipeline`-source run only on a protected `release/*` branch. `dev` still needs a real push.
+- **The release itself.** `deploy_production` creates the GitLab release with the job token.
+- **Merge-back.** It is no longer automated. A separate `release_merge_back` job (needs `deploy_production`) passes when `dev` holds the release, or when an MR from `merge-back/x.y.z` into `dev` has merged. That branch is cut from tag `vX.Y.Z`, never by rebasing the protected release branch. Otherwise the job fails with the steps, and retrying it redeploys nothing.
+- **Settings.** "Allow Git push requests to the repository" is enabled. `release/*` branches and `v*` tags are protected for Maintainers.
+
+**Why.**
+- The group's Premium trial ended on 2026-11-10. On the Free plan, `POST /projects/:id/access_tokens` returns 400 even for the Owner, so no release token can be issued (#652).
+- A throwaway project (`atc-release-token-sandbox`, same group runner) confirmed on 2026-11-17:
+  - The scripts' exact header-form job-token push creates a protected `release/*` branch and starts no pipeline. A second create-only push is refused ("stale info").
+  - The trigger API with the job token starts a run with `CI_PIPELINE_SOURCE=pipeline`, `CI_COMMIT_REF_PROTECTED=true`, and the triggering user.
+  - The job token creates a release together with its protected `v*` tag (HTTP 201), and can list MRs.
+- The job token cannot create or merge an MR. The old auto-merge would also have stalled on `audit_marker_gate`, which has no release exemption.
+
+**Rejected.**
+- *A dedicated free bot account with its own personal access token.* It keeps the old scripts, but adds an account to own and rotate. The operator chose job-token push.
+- *Manual branch creation in the UI, with no push setting.* It is the narrowest option, but it drops the create-release button. The operator preferred keeping the button.
+- *A personal access token from the owner account.* Its `api` scope reaches every project in the group.
+- *Premium.* A monthly cost for one token.
+- *Failing `deploy_production` to flag the merge-back.* GitLab would mark a live deploy as failed, and a retry would redeploy production. A separate job avoids both.
+
+**Cost accepted. This adds a new bypass of the audit gate.** With job-token push on, any job in this project, including an MR pipeline running unmerged branch code, can push as the user who started its pipeline. That user is the Owner, who can push to `dev`. A job-token push starts no pipeline and has no MR, so it skips `audit_marker_gate`, the D-408 protected-path check, and `dev`'s push pipeline, and nothing notices it. It joins the residual bypasses recorded in D-408 and D-409. The operator chose this knowing it allows code pushes from any job. Detection is tracked in #657.
+
+**Not yet verified end to end.** No real ATC release has run. `database_isolation` cannot pass on any run yet, because of a pre-existing bug (#656). Staging also needs #645 and its variables.
+
+**Related artifacts.** #652, #653, #655, #656, #657, `ci/gitlab/create-release-branch.sh`, `ci/gitlab/release-merge-back.sh`, `ci/gitlab/test-release-branch.mjs`, `ci/gitlab/test-release-merge-back.mjs`, `ci/gitlab/contract-model.rb` (`release_run`), [[D-406]], [[D-408]], [[D-409]].
+
+---
+
 ## D-409 — 2026-11-17 — A third, open-ended defect reviewer on risk-trigger MRs; acceptance checks on every issue-closing MR; escapes traced and replayed
 
 **Decision.**

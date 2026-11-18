@@ -16,9 +16,9 @@ autonomous prod-apply path, by design.
 Migrations are applied to prod by the `deploy-production` job in
 `.github/workflows/deploy.yml`, as part of a `release/*` deploy:
 
-1. Cut a release with the **Release** workflow (`release.yml`, `workflow_dispatch`
-   → version `x.y.z`). It creates `release/x.y.z` from `dev` and pushes it.
-2. The push triggers `deploy.yml`. All CI gates run (typecheck, lint, test,
+1. Cut a release with the `create-release` web pipeline (`ATC_MANUAL_JOB=create-release`,
+   `RELEASE_VERSION=x.y.z`). It pushes `release/x.y.z` from `dev` and triggers its pipeline.
+2. The triggered release pipeline runs all CI gates (typecheck, lint, test,
    secret-scan, cve-scan, rls-snapshot-diff, cross-tenant-probe, contract-tests).
 3. `deploy-production` waits on **all** of those gates directly (#1349). If any
    gate fails, prod is blocked. The staging path is an **optional** pre-prod
@@ -39,7 +39,8 @@ Migrations are applied to prod by the `deploy-production` job in
      ledger diverges from what the DB actually reports (catches a silent push
      failure or an out-of-band dashboard change).
    - model-live check → Vercel prod deploy → smoke test → Inngest sync → tag →
-     GitHub Release → auto-merge back to `dev`.
+     GitLab release. `release_merge_back` then checks that `dev` holds the release; fixes
+     made on the release branch return through an audited `merge-back/x.y.z` MR (#652).
 
 Because migration-apply happens *inside* the approved prod deploy, schema changes
 ship with the code that needs them — one approval, one ledger-correct apply.
