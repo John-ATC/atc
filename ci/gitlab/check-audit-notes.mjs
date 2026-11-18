@@ -26,17 +26,22 @@ const missing = [];
 // Checked over every note, not only current ones: editing a blocking note's marker line to
 // another revision would otherwise take it out of the current set without a trace.
 for (const note of notes) {
-  const auditLike = linesOf(note).some(l => /^<!-- (?:d091-audit|prepr-audit|audit-dismiss):v1 /.test(l) || l.includes("🚨"));
+  const auditLike = linesOf(note).some(l => /^<!-- (?:d091-audit|prepr-audit|defect-audit|audit-dismiss):v1 /.test(l) || l.includes("🚨"));
   if (auditLike && !unedited(note)) errors.push(`note ${note.id} is an audit or dismissal note that was edited after posting (or has no timestamps); an edit cannot be undone, so escalate to the operator`);
 }
-// Which markers must EXIST depends on the diff (a doc-only MR needs prepr only), but a blocker
-// in any current note counts whether or not that audit was required.
+// Which markers must EXIST depends on the diff (a doc-only MR needs prepr only) and on whether the
+// defect review has run on this MR (below), but a blocker in any current note always counts.
 const requiredPrefixes = required ? required.split(",") : ["d091-audit:v1", "prepr-audit:v1"];
-for (const prefix of ["d091-audit:v1", "prepr-audit:v1"]) {
+// Once the defect review has run on an MR, at any revision, it is required at every later one:
+// otherwise a new head would silently drop its open blockers instead of carrying them forward.
+if (notes.some(note => (linesOf(note)[0] ?? "").startsWith("<!-- defect-audit:v1 "))) requiredPrefixes.push("defect-audit:v1");
+for (const prefix of ["d091-audit:v1", "prepr-audit:v1", "defect-audit:v1"]) {
   const marker = new RegExp(`^<!-- ${prefix} diff:${hash} head:${head} must-fix:(0|[1-9][0-9]*) -->$`);
+  // Only the first line counts: the publisher writes the marker there, and a report that merely
+  // quotes another auditor's marker line must not stand in for that audit.
   const current = notes.flatMap(note => {
-    const line = linesOf(note).find(l => marker.test(l));
-    return line ? [{ note, mustFix: Number(line.match(marker)[1]) }] : [];
+    const line = linesOf(note)[0];
+    return line !== undefined && marker.test(line) ? [{ note, mustFix: Number(line.match(marker)[1]) }] : [];
   });
   if (!current.length) { if (requiredPrefixes.includes(prefix)) missing.push(prefix); continue; }
   for (const { note, mustFix } of current) {

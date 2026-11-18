@@ -46,7 +46,7 @@ The notes are **summaries** (scope, finding one-liners, standalone `Status` line
 
 ## What stales an audit (and what doesn't)
 
-- **Any changed source head or diff invalidates BOTH audits** — including a rebase or merge-from-dev whose effective diff is unchanged (the GitLab markers bind the head SHA, unlike the old GitHub hash-only markers). Re-run both agents after any new commit on the branch.
+- **Any changed source head or diff invalidates every audit** (both required ones, and `defect-reviewer`'s once it has run on the MR) — including a rebase or merge-from-dev whose effective diff is unchanged (the GitLab markers bind the head SHA, unlike the old GitHub hash-only markers). Re-run both agents after any new commit on the branch.
 - **Check before you re-dispatch:** `scripts/post-audit-comment.sh --gitlab --check "$MR_URL"` runs the gate's own check against the MR's current revision without posting. It prints the required markers that are missing, meaning absent or bound to an older revision, plus every open must-fix finding, or else a pass line. Dispatch fresh agents only when a marker is missing. An open must-fix finding is cleared by a fix commit, which needs a new round anyway, or by `--dismiss`, never by re-running the agents at the same head. (`--check` still demands both markers on a doc-only MR, #630.)
 - **Re-runs after small fix-commits are "rebind re-audits":** the agents re-review the delta since their last audit, sanity-check it against the full MR, apply the no-repeat rule in "Review rounds", and re-post. Use the `sonnet` tier for re-runs (see Model selection).
 
@@ -70,8 +70,53 @@ GitLab's code-owner approval is a paid feature, and the operator and the agents 
   - a glob, a directory, or a typo;
   - a range with no list at all;
   - a second list at `CODEOWNERS` or `docs/CODEOWNERS`, which GitLab would read first.
-- **Which checker runs.** The **base** revision's `check-protected-paths.sh` judges each MR, so a mistaken edit to the checker cannot approve itself. Only the MR that introduced the checker used its own copy.
-- **Residual.** A branch can still rewrite `.gitlab-ci.yml` so the gate never runs. That comes with same-project CI (D-408).
+- **Which checker runs.** The **base** revision's `check-protected-paths.sh` judges each MR, so a mistaken edit to the checker cannot approve itself. Only the MR that introduced the checker used its own copy. As a consequence, a checker change and the first list entry that depends on it cannot land in the same MR, because the old checker would reject the new entry.
+- **Residual.** A branch can still bypass the check through its own `.gitlab-ci.yml` or its own `verify-audit-markers.sh`, which runs the checker and decides whether its result counts. Listing them only makes an honest edit need approval. That residual comes with same-project CI (D-409, which corrects D-408).
+
+## Defect review (#633)
+
+`d091-reviewer` checks named anti-patterns and `pre-pr-reviewer` checks conventions. `defect-reviewer` asks the open question:
+
+- Does the change do what its MR description and linked issues say?
+- Is the root cause fixed?
+- Does every consumer still work, including environments other than the author's (CI runners, Vercel's hosted build, production config)?
+
+It runs in two passes. It hunts for candidates first, then tries to disprove each one, reproducing it in a scratch copy where a cheap command or targeted test can settle it. Only confirmed findings are reported, each with file:line. A defect the MR did not introduce is labelled pre-existing and is not must-fix.
+
+- **When:** on every MR that hits a risk trigger (see "Model selection"), alongside the other two, at the `opus` tier.
+- **What it posts:** a `defect-audit:v1` marker. `audit_marker_gate` does not require it on an MR where it never ran. **Once any `defect-audit:v1` note exists on the MR, the gate requires one at every later head**, rebases included. Otherwise a new commit would silently drop its open blockers instead of carrying them forward. Its 🚨 findings count like any other auditor's: fix or dismiss.
+- **Markers count only on a note's first line**, where the publisher writes them. The publisher also refuses a report containing a marker-shaped line, so a report that quotes another auditor's marker can never stand in for that audit.
+- **Residual: deletion.** Deleting every `defect-audit:v1` note on an MR removes the requirement along with its blockers, and the notes API shows no trace of it. The "never edit or delete an audit note" rule is the only guard.
+- **Why a third agent rather than a section of an existing one.** This is partly measured and partly judgment. The measurement is the 2026-11-17 blind replay of `scripts/reviewer-cases.json`. The judgment is needed because the defect reviewer ran on opus and the others on sonnet, so the replay cannot separate the profile from the model tier. No opus d091, and no defect section inside d091, was scored.
+  - It reported all three historical escapes as must-fix and reproduced each one.
+  - On the same cases, `d091-reviewer` blocked two of three (rating the third a warning), and `pre-pr-reviewer` blocked one, rated one a warning and missed one.
+  - Cost per run: about 125k tokens and 4.7 minutes, against about 60k tokens and 1 minute for each sonnet reviewer. Limiting it to risk-trigger MRs keeps that cost where the risk is.
+  - The judgment part: a section inside `d091-reviewer` would run in a context framed by its pattern list. The escapes it did catch (B, C) it reached through blast-radius reasoning, not a listed pattern, and it rated the sibling-caller defect (A) only a warning.
+
+## Acceptance check before closing an issue (#633)
+
+Before closing any issue an MR addresses, sweep or not, dispatch `acceptance-verifier` with the issue bodies, the MR and the claimed evidence. It must be a fresh agent, never the one that did the work.
+
+- **What it does:** it re-runs cheap claims (read-only commands, targeted tests). For every new test cited as evidence, it reverts the production change in a scratch copy and reports whether the test turns red.
+- **Closing:** close only on its `met` verdicts, and cite its evidence in the closing note. `partial` means close and split, per CLAUDE.md.
+
+## Defect escapes (#636)
+
+- **Tracing.** A bug issue that traces to a merged change carries two line-anchored lines, in its body or a note. The last occurrence wins:
+
+  ```
+  Introduced-by: !<merge request iid>      (or: none)
+  Should-have-caught: pipeline | d091-reviewer | pre-pr-reviewer | defect-reviewer | acceptance-verifier | none
+  ```
+
+- **Reporting.** `scripts/review-metrics.sh --since <date> [--until <date>]` reports:
+  - the merges into `dev` in that window;
+  - the traced escapes;
+  - the count per check that should have caught them;
+  - bug issues still untraced.
+
+  It exits 1 on a malformed trace line instead of guessing.
+- **Scoring the reviewers.** `scripts/reviewer-cases.json` holds escapes replayed against the reviewers, each with its commit range, expected finding and issue. Whenever a reviewer's profile or model tier changes, re-run each reviewer in **local mode, blind**: the code at the case's head plus the MR intent only, with no later history, issues or MRs. Append a dated `scores` entry with the results and cost. Add a case for every traced escape that a review could have caught (`docs/runbooks/incident-response.md`).
 
 ## Review rounds (#637)
 
@@ -140,7 +185,7 @@ Related fixture trap: `ci/gitlab/test-comparison-base.mjs` replays the default `
 
 Default is the stable `sonnet` tier for both agents. The `opus` tier overrides it on the FIRST audit run, **split by trigger type** (D-317). Codex resolves both tiers through the compatibility mapping in `AGENTS.md`; other runtimes preserve the same tier names:
 
-**Risk triggers → `opus` for BOTH agents.** On these diffs both reviewers' judgment-heavy checks (d091's blast radius, pre-pr's tests-for-intent and honesty-about-uncertainty) earn the stronger profile — the agents are the only review bench, so don't thin it where the risk lives:
+**Risk triggers → `opus` for BOTH agents, plus `defect-reviewer` (see "Defect review").** On these diffs both reviewers' judgment-heavy checks (d091's blast radius, pre-pr's tests-for-intent and honesty-about-uncertainty) earn the stronger profile — the agents are the only review bench, so don't thin it where the risk lives:
 
 - Diff includes a SQL migration (new tables, RLS policies, grants, column add/drop).
 - Diff adds a net-new API route under `apps/*/src/app/api/`, a new Inngest function, or a cron handler.
@@ -151,7 +196,7 @@ Default is the stable `sonnet` tier for both agents. The `opus` tier overrides i
 
 - Diff ≥ 20 files OR ≥ 1000 net-added lines, with no risk trigger hit.
 
-Re-runs after fix-commits use the `sonnet` tier for both, even if the original first-run used `opus` — re-runs check known patterns, not new surface area. Exception: if the fix-commit itself introduced a risk trigger (rare), apply the rules above again. Use `fable` only when the operator explicitly requests deepest review or when capable reviewers disagree on a security-critical or architectural finding.
+Re-runs after fix-commits use the `sonnet` tier for every reviewer, `defect-reviewer` included, even if the original first-run used `opus` — re-runs check known patterns, not new surface area. Exception: if the fix-commit itself introduced a risk trigger (rare), apply the rules above again. Use `fable` only when the operator explicitly requests deepest review or when capable reviewers disagree on a security-critical or architectural finding.
 
 ### Local mode (optional shift-left)
 

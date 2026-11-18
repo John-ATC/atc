@@ -281,7 +281,8 @@ audit or dismissal note on the MR fails the gate; a doc-only MR still fails on a
 "false positive: ...".
 The same job runs check-protected-paths.sh (#632): a change to a path in .gitlab/CODEOWNERS
 fails until a branch commit carries "Operator-Approved-Path: <path> <blob sha|deleted>", binding the
-approved content. The base revision's checker runs. Each list's entries must be exact files existing
+approved content. The base revision's checker runs (it guards against mistakes, not against a
+branch rewriting .gitlab-ci.yml or verify-audit-markers.sh). Each list's entries must be exact files existing
 at its own revision; a shadowing root or docs/ list fails.
 A changed head invalidates both audits even if the diff is unchanged.
 GITLAB_RELEASE_TOKEN and RENOVATE_TOKEN remain separate narrowly scoped

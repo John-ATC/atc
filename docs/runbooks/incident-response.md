@@ -20,13 +20,13 @@
 4. **Engage** legal counsel within 1h if customer data or commission disputes are implicated.
 5. **Declare a security incident** (`POST /api/admin/security-incident/declare`) if confirmed data exposure — this writes a `security_incidents` row and triggers a forensics snapshot.
 6. **Notify** per §25.9 breach SLAs (`docs/runbooks/breach-response.md`) if PII is implicated: tenant admins ≤ 24h, end users ≤ 72h.
-7. **Post-mortem** within 14 days; public if customer-facing.
+7. **Post-mortem** within 14 days; public if customer-facing. Follow "Post-mortem: which layer should have caught it" below.
 
 ### P1
 1. Page primary oncall.
 2. Declare in `#incidents`.
 3. Contain within 4h; engage counsel within 4h if data class is sensitive.
-4. Post-mortem within 30 days.
+4. Post-mortem within 30 days. Follow "Post-mortem: which layer should have caught it" below.
 
 ### P2
 1. Open incident in tracking system.
@@ -35,6 +35,19 @@
 
 ### P3
 1. Triage at next sprint planning.
+
+## Post-mortem: which layer should have caught it (#636)
+
+Every P0/P1 post-mortem, and every bug issue traced to a merged change, answers one extra question: **which check should have caught this before it merged?**
+
+1. **Find the introducing change** with `git log` or `git blame`, not memory. Record it on the incident's issue, in the body or a note, as two line-anchored lines:
+   ```
+   Introduced-by: !<merge request iid>      (or: none, when no merged change introduced it)
+   Should-have-caught: pipeline | d091-reviewer | pre-pr-reviewer | defect-reviewer | acceptance-verifier | none
+   ```
+   `none` means no check existed for this class. That is itself a finding: say which check should exist.
+2. **Turn the incident into a reviewer case** when it came from a merged change. Add an entry to `scripts/reviewer-cases.json`: the commit range, the expected finding, and the issue. The reviewers are re-scored against that file whenever their profiles or model tier change (`docs/runbooks/pr-workflow.md`, "Defect escapes").
+3. `scripts/review-metrics.sh --since <date>` counts merges, traced escapes and misses per check for the period. Quote it in the post-mortem.
 
 ## When to declare a security incident
 

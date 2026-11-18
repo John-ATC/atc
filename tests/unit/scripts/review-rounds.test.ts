@@ -34,11 +34,17 @@ describe("review-rounds.sh", () => {
       marker("d091-audit:v1", 2, 2), marker("prepr-audit:v1", 2, 2),
       marker("d091-audit:v1", 2, 3), marker("prepr-audit:v1", 2, 3),
       { body: "Discussion that mentions diff: and head: but is not a marker" },
+      // A comment quoting an older marker below its first line is not another round.
+      { body: `Quoting the round-1 note:\n${marker("d091-audit:v1", 7, 7).body}` },
     ];
-    expect(rounds(notes)).toBe("rounds=2 heads=3 d091=2 prepr=2");
+    expect(rounds(notes)).toBe("rounds=2 heads=3 d091=2 prepr=2 defect=0");
+  });
+
+  it("counts the optional defect review alongside the required two", () => {
+    expect(rounds([marker("d091-audit:v1", 6, 6), marker("prepr-audit:v1", 6, 6), marker("defect-audit:v1", 6, 6)])).toBe("rounds=1 heads=1 d091=1 prepr=1 defect=1");
   });
 
   it("counts a doc-only MR's prepr rounds without a d091 marker", () => {
-    expect(rounds([marker("prepr-audit:v1", 4, 4), marker("prepr-audit:v1", 5, 5)])).toBe("rounds=2 heads=2 d091=0 prepr=2");
+    expect(rounds([marker("prepr-audit:v1", 4, 4), marker("prepr-audit:v1", 5, 5)])).toBe("rounds=2 heads=2 d091=0 prepr=2 defect=0");
   });
 });

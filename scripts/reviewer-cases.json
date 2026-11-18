@@ -1,0 +1,59 @@
+{
+  "purpose": "Defects that escaped review into dev, replayed against the reviewers (#636). Re-score whenever a reviewer's profile or model tier changes: run each reviewer in LOCAL mode, blind (code at `head` plus the MR intent only; no later history, issues or MRs), on each range, and record whether it reported `expected` as must-fix. See docs/runbooks/pr-workflow.md, 'Defect escapes'.",
+  "cases": [
+    {
+      "id": "A",
+      "mr": 18,
+      "range": "5f66f3ab..9ef96a38",
+      "issue": 630,
+      "expected": "ci/gitlab/post-audit-comment.sh --check still calls check-audit-notes.mjs without the new required-markers argument, so it demands d091-audit:v1 on doc-only MRs while audit_marker_gate passes them"
+    },
+    {
+      "id": "B",
+      "mr": 27,
+      "range": "7734752e..0b2fcc8b",
+      "issue": 647,
+      "expected": "@harvieux/verify-guard is a non-optional git dependency on a private repo, so every credential-less pnpm install (Vercel's hosted build for the non-prebuilt deploys) fails"
+    },
+    {
+      "id": "C",
+      "mr": 28,
+      "range": "e6562016..fab29c08",
+      "issue": 648,
+      "expected": "scripts/check-node-runtime.mjs (loaded by .pnpmfile.mjs during the hosted install) now imports scripts/lib/is-main-module.mjs, which .vercelignore excludes, so Vercel's pnpm install fails"
+    }
+  ],
+  "scores": [
+    {
+      "date": "2026-11-17",
+      "why": "baseline when the case set was created and defect-reviewer was introduced (#633)",
+      "results": {
+        "d091-reviewer (sonnet)": {
+          "A": "warning",
+          "B": "must-fix",
+          "C": "must-fix"
+        },
+        "pre-pr-reviewer (sonnet)": {
+          "A": "warning",
+          "B": "must-fix",
+          "C": "missed"
+        },
+        "defect-reviewer (opus)": {
+          "A": "must-fix, reproduced",
+          "B": "must-fix, reproduced",
+          "C": "must-fix, reproduced"
+        }
+      },
+      "cost": {
+        "d091-reviewer (sonnet)": "62k tokens, 66 s mean per case",
+        "pre-pr-reviewer (sonnet)": "60k tokens, 62 s mean per case",
+        "defect-reviewer (opus)": "125k tokens, 281 s mean per case"
+      },
+      "evidence": "~/.cache/claude-raw-logs/atc/2026-11-17-replay-<case>-<reviewer>.md on the operator's machine (each run's full final report)",
+      "caveats": [
+        "Tiers differ: defect-reviewer ran on opus, d091 and pre-pr on their default sonnet. The table cannot separate the profile from the model tier; no opus d091 or 'defect section inside d091' variant was scored.",
+        "The replay used the 2026-11-17 profiles, which are newer than those that reviewed !18, !27 and !28. The original MRs' audits did not block these defects."
+      ]
+    }
+  ]
+}

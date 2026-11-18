@@ -7,12 +7,13 @@
 # required code-owner approval is a paid feature (and the operator and the agents share one
 # account), so GitLab at most displays this file; that it does is unverified (#632).
 #
-# Only exact files (/path/to/file) that exist on one side of the MR are accepted; any other
-# entry fails the gate rather than protecting nothing.
+# Only exact files (/path/to/file) that exist at the list's own revision (base or head) are
+# accepted; any other entry fails the gate rather than protecting nothing.
 /.gitlab/CODEOWNERS @jharvieux
 # The checker and the gate that runs it: an edit to either needs approval, and the base
-# revision's checker (not the branch's) judges every MR. A branch can still rewrite
-# .gitlab-ci.yml itself; that residual comes with same-project CI (D-408).
+# revision's checker judges every MR. That catches honest mistakes only: a branch can still
+# bypass the check through its own .gitlab-ci.yml or its own verify-audit-markers.sh, which
+# decides whether the checker's result counts. That residual comes with same-project CI (D-409).
 /ci/gitlab/check-protected-paths.sh @jharvieux
 /ci/gitlab/verify-audit-markers.sh @jharvieux
 /scripts/staging-fixups.sql @jharvieux
