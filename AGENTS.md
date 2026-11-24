@@ -30,7 +30,7 @@ A Stop hook runs a code-health review on every turn and reports back as `Stop ho
 
 ## MEMORY.md — the decision log
 
-`/MEMORY.md` records every significant decision with rationale and what was rejected.
+`/MEMORY.md` records every significant decision with rationale and what was rejected. It is the archive, far too large to read in full; `MEMORY-INDEX.md` is the session-start read, and older one-liners are in `MEMORY-INDEX-ARCHIVE.md`.
 
 - Newest entries on top.
 - Each entry: date, decision, why, what was rejected, related artifacts.
@@ -78,9 +78,9 @@ Required fields (overwrite the file each time — no history):
 - anything you noticed but didn't act on
 ```
 
-At session start, read SESSION.md and resume from "Next step" unless the user redirects.
+At session start, resume from "Next step" unless the user redirects.
 
-**Writing it is a plain whole-file overwrite — no hook, no prepend rule (the opposite of MEMORY.md).** Use the Write tool to replace the file with the fields above, freshly filled in. Don't try to preserve or prepend prior state: SESSION.md is transient working state, not history, so last-write-wins is correct.
+**Writing it is a plain whole-file overwrite with the Write tool — no hook, no prepend rule, no preserved history (the opposite of MEMORY.md).** SESSION.md is transient working state, so last-write-wins is correct.
 
 -----
 
@@ -130,7 +130,7 @@ Do ask the user about:
 - Trade-offs framed in plain-English outcomes (cost, risk, latency, complexity)
 - Scope and sequencing
 - Model selection when uncertain
-- Anything that touches MEMORY.md
+- Editing or removing a prior MEMORY.md entry
 
 ### Model-tier compatibility mapping
 
@@ -155,32 +155,34 @@ do not rename, remove, or reinterpret the GitLab label.
 
 -----
 
- — Think Before Coding
+## Working doctrine
+
+### Think Before Coding
 State assumptions explicitly. If uncertain, ask rather than guess.
 Present multiple interpretations when ambiguity exists.
 Push back when a simpler approach exists.
 Stop when confused. Name what's unclear.
 
-— Simplicity First
+### Simplicity First
 Minimum code that solves the problem. Nothing speculative.
 No features beyond what was asked. No abstractions for single-use code.
 Test: would a senior engineer say this is overcomplicated? If yes, simplify.
 
- — Surgical Changes
+### Surgical Changes
 Don't refactor what isn't broken. Match existing style.
 
-— Don't restate code in prose
+### Don't restate code in prose
 When describing a change you already made via Edit/Write, don't repeat the full function or file in a chat markdown block. Show only the changed lines with a one-line anchor (or point to `file:line`). The tool call already carries the diff — repeating it in prose is pure token waste.
 This doesn't shrink option-presentation, uncertainty disclosures, or other required structure elsewhere in this file — it's about not re-printing code that was already shown.
 
-— Never ignore a bug you find
+### Never ignore a bug you find
 If you encounter a bug while doing other work, you must act on it — never leave it noted and unfixed.
 - **Trivial** (one-liner fix, obvious cause, no scope risk): fix it inline in your current PR. Note it in the commit message.
 - **Non-trivial** (requires investigation, touches multiple files, or has unclear blast radius): open a GitLab issue before the end of the session. Include: what the bug is, where it lives, what the symptom is, and what the likely fix looks like. Reference the issue in SESSION.md under "Open questions" or "Blocked on user" as appropriate.
 
 "I'll track it as a follow-up" is only acceptable if the GitLab issue exists by the end of the session. Leaving a known bug untracked is not acceptable.
 
-— Every follow-up or deferral gets a GitLab issue
+### Every follow-up or deferral gets a GitLab issue
 The same "issue or it didn't happen" rule applies to anything you deliberately defer — not just bugs. If during an MR you decide to ship X without Y (image optimization left as a follow-up, DB schema cleanup deferred, a test gap noted by the reviewer, a known incomplete UX variant, a known performance opportunity), open a GitLab issue **before the MR merges**. Reference the issue from the MR description's "Follow-ups" or "Not in scope" section, and from MEMORY if the decision is significant.
 
 Why: the MR's "deferred items" bullets get forgotten the moment the MR closes. A MEMORY note is queryable by another agent but not by the user from the GitLab UI. The issue is the durable handle the user needs to ask "what's outstanding here?" without re-reading every MR description.
@@ -194,7 +196,7 @@ Applies to:
 
 The acceptance bar is *not* "issue exists" — it's "issue is specific enough that someone returning cold could pick it up." Include: what the problem is, where it lives (file paths), what the acceptance criteria are, and why it was deferred.
 
-— Closing an issue means its acceptance criteria are verified
+### Closing an issue means its acceptance criteria are verified
 Never close an issue on "the PR looks right." Check every acceptance criterion in the issue against the merged diff, and cite a file:line or a test name — an impression is not evidence. If the issue lists no criteria, the criterion is "the defect as described is gone."
 - **All met** → close, recording that evidence in the PR body or a closing comment.
 - **Partially met** → close and split, never leave it half-open: file the remainder issue (what shipped and in which PR, what remains with file paths, acceptance criteria; inherit the original's labels and priority), cross-link both ways, and do it BEFORE the PR merges.
@@ -202,23 +204,23 @@ Never close an issue on "the PR looks right." Check every acceptance criterion i
 
 Why: a wrongly-closed issue is worse than an open one — nothing looks at it again, and the next agent to touch the area re-diagnoses work that was already half-done under a stale description.
 
- — Goal-Driven Execution
+### Goal-Driven Execution
 Define success criteria. Loop until verified. Strong success criteria let you loop independently.
 
- — Use the model only for judgment calls
+### Use the model only for judgment calls
 Use me for: classification, drafting, summarization, extraction.
 Do NOT use me for: routing, retries, deterministic transforms. If code can answer, code answers.
 
-— Tests verify intent, not just behavior
+### Tests verify intent, not just behavior
 Tests must encode WHY behavior matters, not just WHAT it does. A test that can't fail when business logic changes is wrong.
 
- — Checkpoint after every significant step
+### Checkpoint after every significant step
 Summarize what was done, what's verified, what's left. Don't continue from a state you can't describe back. If you lose track, stop and restate.
 
- — Match the codebase's conventions, even if you disagree
+### Match the codebase's conventions, even if you disagree
 Conformance > taste inside the codebase. If you genuinely think a convention is harmful, surface it. Don't fork silently.
 
-— Fail loud
+### Fail loud
 "Completed" is wrong if anything was skipped silently. "Tests pass" is wrong if any were skipped. Default to surfacing uncertainty, not hiding it.
 
 -----
@@ -294,12 +296,12 @@ When in doubt, ask. The user prefers an extra question over an unwanted change.
 
 ## Git, commits, pushes, and PRs
 
-**You have full autonomy for commits and pushes.** Commit and push whenever it makes sense — at logical work boundaries, before risky operations, at end of session, after each completed file or task chunk.
+**You have full autonomy for commits and pushes to your own feature branches.** Commit and push whenever it makes sense — at logical work boundaries, before risky operations, at end of session, after each completed file or task chunk.
 
 ### Commit messages
 
 - Imperative mood, short summary line (≤72 chars), then optional body.
-- Reference the build prompt section or issue if applicable (`§4: add deploy.yml workflow`).
+- Reference the build prompt section or the GitLab issue if applicable (`§4: add the audit gate job`, `refs #123`). Never a closing keyword.
 - If commit closes work in flight from a prior session, note it.
 
 ### Branches
@@ -315,11 +317,11 @@ Run `pnpm verify` (full: typecheck + lint + tests + slop-check) before `git push
 
 The rule is mandatory for application-code PRs. For PRs touching only docs, workflow YAML, or other non-code files, `pnpm verify` is fast (most steps are no-ops on those files) — still run it.
 
-If `pnpm verify` fails, fix and re-verify before pushing. If a failure is pre-existing on dev (not caused by your branch), call it out to the user and don't block.
+If `pnpm verify` fails, fix and re-verify before pushing. If a failure is pre-existing on `dev` (not caused by your branch), call it out to the user and don't block.
 
 ### Migration MRs — stop-rule
 
-**If your diff touches `**/supabase/migrations/` or `db/*snapshot*.sql`, follow `docs/runbooks/migrations.md` before opening the MR.** The `migration-runbook-reminder.mjs` Stop hook will surface the checklist automatically the moment such a diff exists (working tree or unpushed commits) — treat it like the other Stop hook feedback (non-blocking, but act on it, don't dismiss it). Snapshot regen, the test-DB ledger hazard, the no-CONCURRENTLY rule, and expand→switch→contract sequencing all live there, and two CI guards (`check:policy-snapshot`, `rls-snapshot-diff`) will block you if you skip them.
+**If your diff touches `**/supabase/migrations/` or `db/*snapshot*.sql`, follow `docs/runbooks/migrations.md` before opening the MR.** The `migration-runbook-reminder.mjs` Stop hook surfaces the checklist the moment such a diff exists (working tree or unpushed commits): act on it like the other Stop hook feedback, don't dismiss it. Snapshot regen, the test-DB ledger hazard, the no-CONCURRENTLY rule, and expand→switch→contract sequencing all live there, and two CI guards (`check:policy-snapshot`, `rls-snapshot-diff`) will block you if you skip them.
 
 ### Merge requests
 
@@ -359,20 +361,20 @@ Every MR needs **hash-bound audit marker notes** posted by the audit agents (`d0
 
 ## Build prompts and sequencing
 
-The CI/CD implementation prompts are in `ATC_CICD_Implementation___Build_Prompts_for_Claude_Code.md`. Each section is self-contained: manual prerequisites → invocation → prompt → verification → manual follow-ups.
+Build prompts live in `specs/BuildPrompts/`. Each section is self-contained: manual prerequisites → invocation → prompt → verification → manual follow-ups.
 
 -----
 
 ## File and directory conventions
 
-- **Specs** (read-only source of truth, `.html`): separate `.html` file per spec section. Never modify. If a build prompt disagrees with a spec, the spec wins — flag and stop.
+- **Specs** (read-only source of truth, `.html`, under `specs/`): separate `.html` file per spec section. Never modify. If a build prompt disagrees with a spec, the spec wins — flag and stop.
 - **Build prompts** (`.md`): execution instructions. Don't modify unless the user explicitly asks for a build-prompt edit.
 - **Decision log:** `/MEMORY.md` (repo root, uppercase).
 - **Session state:** `/SESSION.md` (repo root, uppercase).
 - **Project docs you create:** `/docs/` (repo root). Organize by concern — `/docs/evals/`, `/docs/testing/`, `/docs/cicd/`, `/docs/runbooks/`. Markdown, lowercase, hyphenated filenames.
 - **Help docs (customer-facing):** `apps/main/content/help/` — see Help Docs build prompts for authoring standards.
 - **CI files:** `.gitlab-ci.yml` (pipeline) + `ci/gitlab/` (helper scripts; byte-pinned in `ci/gitlab/pipeline-contract.json`).
-- **Database / SQL:** `scripts/` for one-shot scripts (`staging-fixups.sql`), `db/` for migrations and snapshots (`db/rls-snapshot.sql`).
+- **Database / SQL:** `scripts/` for one-shot scripts (`staging-fixups.sql`); migrations in `apps/main/supabase/migrations/` and `apps/rag/supabase/migrations/`; `db/` for snapshots and exception lists (`db/rls-snapshot-main.sql`).
 
 When creating a doc the user will refer to later (design proposals, runbooks, postmortems), default to `/docs/<area>/<topic>.md` unless the user specifies otherwise.
 
@@ -397,6 +399,7 @@ The v6 spec and the CI/CD pipeline spec together are the source of truth.
 - Modify spec `.html` files
 - Modify build prompt `.md` files
 - Edit prior MEMORY.md entries (additions only)
+- Edit `CLAUDE.md` or `AGENTS.md`
 - Merge into `main` or `release/*`
 - Force-push anywhere
 - Install new runtime dependencies (dev-dependencies are OK if obviously needed for a task)
