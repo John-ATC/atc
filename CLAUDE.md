@@ -20,7 +20,7 @@ Every session, in this order:
 
 Step 4 is cheap and prevents expensive misreads of context.
 
-> **Triage is manual** (changed 2026-06-27). The old auto-triage-every-session sweep is gone. When the user asks to triage open issues/MRs/security alerts (or types `/triage`), follow `docs/runbooks/triage.md`. Don't run it unprompted.
+> **Triage is manual** (changed 2026-06-27). When the user asks to triage open issues, MRs or security alerts, follow `docs/runbooks/triage.md`. Don't run it unprompted. Do not route the request through `/triage`: that name is a user-level skill for triaging security-scanner findings, not this sweep.
 
 -----
 
@@ -32,18 +32,13 @@ Stop hooks run on every turn and report back as `Stop hook feedback`. They are, 
 
 ## MEMORY.md — the decision log
 
-`/MEMORY.md` records every significant decision with rationale and what was rejected.
+`/MEMORY.md` records every significant decision with rationale and what was rejected. It is the archive, far too large to read in full; `MEMORY-INDEX.md` is the session-start read, and older one-liners are in `MEMORY-INDEX-ARCHIVE.md`.
 
-- Newest entries on top.
-- Each entry: date, decision, why, what was rejected, related artifacts.
-- After any significant decision this session, **add an entry**. Significant means anything a future engineer or the user re-reading the log would want to know — model choices, threshold values, file-structure decisions, sequencing, scope cuts, deferrals.
-- **You can add entries. You cannot edit prior entries** without explicit permission — they are the historical record. One exception: an entry you added that has **not yet merged to `dev`** may be corrected. The record being protected is the one on `dev`; a draft on your own branch is not history yet. Correct it the one way the hook permits — **restore `MEMORY.md`/`MEMORY-INDEX.md` from `dev` and re-prepend the fixed entry**, so the final write is a pure prepend. An in-place edit is otherwise rejected: if the hook blocks you, re-prepend rather than working around it. (It has one carve-out — renumbering a `## D-NNN` header, allowed only when that number is absent from `MEMORY.md` on **`origin/dev`**, which is also how the hook decides "not yet merged".) If evidence changes mid-MR, correct the entry rather than merging a decision you now know to be wrong.
-- **`MEMORY.md` is the archive; `MEMORY-INDEX.md` is the session-start read** (older one-liners: `MEMORY-INDEX-ARCHIVE.md`). Never read `MEMORY.md` in full (it's ~120K tokens). When you prepend an entry here, also prepend its one-liner under `## Entries` in `MEMORY-INDEX.md` — `check:memory-decision-collision` (CI) enforces the mirror across the two index files.
+- After any significant decision this session, **add an entry** with `/memory-entry`, which owns the entry format (date, decision, why, what was rejected, related artifacts) and the prepend mechanics. Significant means anything a future engineer or the user re-reading the log would want to know — model choices, threshold values, file-structure decisions, sequencing, scope cuts, deferrals.
+- Newest entries on top. When you prepend an entry, also prepend its one-liner under `## Entries` in `MEMORY-INDEX.md` — `check:memory-decision-collision` (CI) enforces the mirror across the two index files.
+- **Entries already on `dev` are the historical record: never edit one without the user's explicit permission.** A PreToolUse hook (`.claude/hooks/block-spec-memory-edits.mjs`) rejects any MEMORY.md change that isn't a pure prepend, and **fails closed**. If it blocks you, read the skill rather than working around the hook.
+- **Your own entry that has not yet merged to `dev` may be corrected**, and should be if evidence changes mid-MR: don't merge a decision you now know to be wrong. Do it the one way the hook permits: restore `MEMORY.md`/`MEMORY-INDEX.md` from `dev` and re-prepend the fixed entry, so the final write is a pure prepend. (The hook has one carve-out — renumbering a `## D-NNN` header, allowed only when that number is absent from `MEMORY.md` on **`origin/dev`**, which is also how the hook decides "not yet merged".)
 - If a user request conflicts with a logged decision, stop and surface the conflict before proceeding.
-
-### How to write to it (a hook enforces append-only)
-
-Use `/memory-entry` — it owns the entry format and the prepend mechanics. A PreToolUse hook (`.claude/hooks/block-spec-memory-edits.mjs`) rejects any MEMORY.md change that isn't a pure prepend, and **fails closed** — if an edit gets blocked, read the skill rather than fighting the hook. Do not reword or replace an entry that is already on `dev`; if you truly must, ask the user for explicit permission first. Your own unmerged entry is the exception above, and is corrected by restore-and-re-prepend, never by an in-place edit.
 
 -----
 
@@ -80,9 +75,9 @@ Required fields (overwrite the file each time — no history):
 - anything you noticed but didn't act on
 ```
 
-At session start, read SESSION.md and resume from "Next step" unless the user redirects.
+At session start, resume from "Next step" unless the user redirects.
 
-**Writing it is a plain whole-file overwrite — no hook, no prepend rule (the opposite of MEMORY.md).** Use the Write tool to replace the file with the fields above, freshly filled in. Don't try to preserve or prepend prior state: SESSION.md is transient working state, not history, so last-write-wins is correct.
+**Writing it is a plain whole-file overwrite with the Write tool — no hook, no prepend rule, no preserved history (the opposite of MEMORY.md).** SESSION.md is transient working state, so last-write-wins is correct.
 
 -----
 
@@ -120,7 +115,7 @@ Steps, in order:
 1. Push to the remote.
 1. Update SESSION.md with the current state.
 1. Add any MEMORY.md entries for decisions made this session.
-1. If you switched to Opus or Haiku at any point, switch back to Sonnet: `/model claude-sonnet-5`.
+1. If you switched to Opus or Haiku at any point, switch back to Sonnet: `/model sonnet`.
 1. State briefly what was done and what's next.
 
 -----
@@ -135,36 +130,38 @@ Do ask the user about:
 - Trade-offs framed in plain-English outcomes (cost, risk, latency, complexity)
 - Scope and sequencing
 - Model selection when uncertain
-- Anything that touches MEMORY.md
+- Editing or removing a prior MEMORY.md entry
 
 -----
 
- — Think Before Coding
+## Working doctrine
+
+### Think Before Coding
 State assumptions explicitly. If uncertain, ask rather than guess.
 Present multiple interpretations when ambiguity exists.
 Push back when a simpler approach exists.
 Stop when confused. Name what's unclear.
 
-— Simplicity First
+### Simplicity First
 Minimum code that solves the problem. Nothing speculative.
 No features beyond what was asked. No abstractions for single-use code.
 Test: would a senior engineer say this is overcomplicated? If yes, simplify.
 
- — Surgical Changes
+### Surgical Changes
 Don't refactor what isn't broken. Match existing style.
 
-— Don't restate code in prose
+### Don't restate code in prose
 When describing a change you already made via Edit/Write, don't repeat the full function or file in a chat markdown block. Show only the changed lines with a one-line anchor (or point to `file:line`). The tool call already carries the diff — repeating it in prose is pure token waste.
 This doesn't shrink option-presentation, uncertainty disclosures, or other required structure elsewhere in this file — it's about not re-printing code that was already shown.
 
-— Never ignore a bug you find
+### Never ignore a bug you find
 If you encounter a bug while doing other work, you must act on it — never leave it noted and unfixed.
 - **Trivial** (one-liner fix, obvious cause, no scope risk): fix it inline in your current MR. Note it in the commit message.
 - **Non-trivial** (requires investigation, touches multiple files, or has unclear blast radius): open a GitLab issue before the end of the session. Include: what the bug is, where it lives, what the symptom is, and what the likely fix looks like. If a merged change introduced it, add the trace lines `Introduced-by: !<iid>` and `Should-have-caught: <check>` (`docs/runbooks/incident-response.md`), found with `git log`/`git blame` (#636). Reference the issue in SESSION.md under "Open questions" or "Blocked on user" as appropriate.
 
 "I'll track it as a follow-up" is only acceptable if the GitLab issue exists by the end of the session. Leaving a known bug untracked is not acceptable.
 
-— Every follow-up or deferral gets a GitLab issue
+### Every follow-up or deferral gets a GitLab issue
 The same "issue or it didn't happen" rule applies to anything you deliberately defer — not just bugs. If during an MR you decide to ship X without Y (image optimization left as a follow-up, DB schema cleanup deferred, a test gap noted by the reviewer, a known incomplete UX variant, a known performance opportunity), open a GitLab issue **before the MR merges**. Reference the issue from the MR description's "Follow-ups" or "Not in scope" section, and from MEMORY if the decision is significant.
 
 Why: the MR's "deferred items" bullets get forgotten the moment the MR closes. A MEMORY note is queryable by another agent but not by the user from the GitLab UI. The issue is the durable handle the user needs to ask "what's outstanding here?" without re-reading every MR description.
@@ -180,7 +177,7 @@ The acceptance bar is *not* "issue exists" — it's "issue is specific enough th
 
 Write criteria you can actually **observe**. A criterion that depends on an operator-gated or manual job (`database_isolation`, `e2e_local`, anything `when: manual`) cannot be checked by whoever closes the issue — so either phrase it against something observable, or say explicitly that it is config-verified only. Criteria that quietly can't be met are how issues get closed on an impression.
 
-— Closing an issue means its acceptance criteria are verified
+### Closing an issue means its acceptance criteria are verified
 Never close an issue on "the MR looks right." Check every acceptance criterion in the issue against the merged diff, and cite a file:line or a test name — an impression is not evidence. If the issue lists no criteria, the criterion is "the defect as described is gone."
 - **All met** → close, recording that evidence in the MR description or a closing comment.
 - **Partially met** → close and split, never leave it half-open: file the remainder issue (what shipped and in which MR, what remains with file paths, acceptance criteria; inherit the original's labels and priority), cross-link both ways, and do it BEFORE the MR merges.
@@ -188,23 +185,23 @@ Never close an issue on "the MR looks right." Check every acceptance criterion i
 
 Why: a wrongly-closed issue is worse than an open one — nothing looks at it again, and the next agent to touch the area re-diagnoses work that was already half-done under a stale description.
 
- — Goal-Driven Execution
+### Goal-Driven Execution
 Define success criteria. Loop until verified. Strong success criteria let you loop independently.
 
- — Use the model only for judgment calls
+### Use the model only for judgment calls
 Use me for: classification, drafting, summarization, extraction.
 Do NOT use me for: routing, retries, deterministic transforms. If code can answer, code answers.
 
-— Tests verify intent, not just behavior
+### Tests verify intent, not just behavior
 Tests must encode WHY behavior matters, not just WHAT it does. A test that can't fail when business logic changes is wrong.
 
- — Checkpoint after every significant step
+### Checkpoint after every significant step
 Summarize what was done, what's verified, what's left. Don't continue from a state you can't describe back. If you lose track, stop and restate.
 
- — Match the codebase's conventions, even if you disagree
+### Match the codebase's conventions, even if you disagree
 Conformance > taste inside the codebase. If you genuinely think a convention is harmful, surface it. Don't fork silently.
 
-— Fail loud
+### Fail loud
 "Completed" is wrong if anything was skipped silently. "Tests pass" is wrong if any were skipped. Default to surfacing uncertainty, not hiding it.
 
 -----
@@ -280,85 +277,79 @@ When in doubt, ask. The user prefers an extra question over an unwanted change.
 
 ## Git, commits, pushes, and MRs
 
-**You have full autonomy for commits and pushes.** Commit and push whenever it makes sense — at logical work boundaries, before risky operations, at end of session, after each completed file or task chunk.
+**You have full autonomy for commits and pushes to your own feature branches.** Commit and push whenever it makes sense — at logical work boundaries, before risky operations, at end of session, after each completed file or task chunk.
 
 ### Commit messages
 
 - Imperative mood, short summary line (≤72 chars), then optional body.
-- Reference the build prompt section or issue if applicable (`§4: add deploy.yml workflow`).
+- Reference the build prompt section or the GitLab issue if applicable (`§4: add the audit gate job`, `refs #123`). Never a closing keyword.
 - If commit closes work in flight from a prior session, note it.
 
 ### Branches
 
-- Feature work goes on `feature/<short-name>` branches off `dev`.
-- Never commit directly to `dev` — always via MR.
-- Never commit directly to `main` ever. `main` is updated only by the production pipeline's auto-merge step.
-- Never auto-merge `release/*` branches anywhere. Release branches go through the manual approval gate in the CI/CD pipeline. You may push to `release/*` if executing a release task, but the pipeline owns promotion.
+- Work goes on `feature/<short-name>` or `docs/<short-name>` branches off `dev`, and reaches `dev` only through an MR.
+- `main` is updated only by the production pipeline's auto-merge step. Never commit to it or merge into it.
+- `release/*` branches go through the manual approval gate in the CI/CD pipeline. You may push to `release/*` if executing a release task, but the pipeline owns promotion: never open or merge a `release/*` MR (`create_release_branch` is a web-triggered manual job, and the user's call).
 
 ### Before every push
 
-Run `pnpm verify` before `git push` — **chained, as `pnpm verify && git push`**, never as two independent commands. Chaining is what makes the push conditional on the result: issued separately, and especially batched into one tool call or run in parallel, the push executes regardless of what verify returned. That has happened in this repo. The Stop hook covers turn-end pushes; mid-session pushes bypass it. CI catches everything `pnpm verify` would catch, but each CI run costs minutes and creates noise on failing MRs. Running locally first surfaces breaks while you still have the context to fix them cleanly.
+Run `pnpm verify` before `git push` — **chained, as `pnpm verify && git push`**, never as two independent commands. Chaining is what makes the push conditional on the result: issued separately, and especially batched into one tool call or run in parallel, the push executes regardless of what verify returned. That has happened in this repo. The Stop hooks run only the typecheck and the affected tests, and only at turn end, so they do not replace it. CI catches everything `pnpm verify` would catch, but each CI run costs minutes and creates noise on failing MRs.
 
-The rule is mandatory for application-code MRs. For MRs touching only docs, CI YAML, or other non-code files, `pnpm verify` is fast (most steps are no-ops on those files) — still run it.
+This applies to every MR. On one touching only docs, CI YAML or other non-code files, `pnpm verify` is fast (most steps are no-ops on those files) — still run it.
 
-If `pnpm verify` fails, fix and re-verify before pushing. If a failure is pre-existing on dev (not caused by your branch), call it out to the user and don't block.
+If `pnpm verify` fails, fix and re-verify before pushing. If a failure is pre-existing on `dev` (not caused by your branch), call it out to the user and don't block.
 
 ### Migration MRs — stop-rule
 
-**If your diff touches `**/supabase/migrations/` or `db/*snapshot*.sql`, follow `docs/runbooks/migrations.md` before opening the MR.** The `migration-runbook-reminder.mjs` Stop hook will surface the checklist automatically the moment such a diff exists (working tree or unpushed commits) — treat it like the other Stop hook feedback (non-blocking, but act on it, don't dismiss it). Snapshot regen, the test-DB ledger hazard, the no-CONCURRENTLY rule, and expand→switch→contract sequencing all live there, and two CI guards (`check:policy-snapshot`, `rls-snapshot-diff`) will block you if you skip them.
+**If your diff touches `**/supabase/migrations/` or `db/*snapshot*.sql`, follow `docs/runbooks/migrations.md` before opening the MR.** The `migration-runbook-reminder.mjs` Stop hook surfaces the checklist the moment such a diff exists (working tree or unpushed commits): act on it like the other Stop hook feedback, don't dismiss it. Snapshot regen, the test-DB ledger hazard, the no-CONCURRENTLY rule, and expand→switch→contract sequencing all live there, and two CI guards (`check:policy-snapshot`, `rls-snapshot-diff`) will block you if you skip them.
 
 ### Merge requests
 
 **You can open and merge MRs into `dev`** when (1) the MR pipeline is fully green, (2) the work is complete (not a WIP), and (3) the merge isn't into a protected release branch.
 
-Every MR needs **hash-bound audit marker notes** posted by the audit agents (`d091-reviewer` + `pre-pr-reviewer`) — the `audit_marker_gate` pipeline job enforces them and you cannot bypass it. **The full mechanics (how the diff-hash works, what stales an audit, exemptions, hard rules) live in `docs/runbooks/pr-workflow.md`.** The essential ordering:
+Every MR needs **hash-bound audit marker notes** posted by the audit agents — the `audit_marker_gate` pipeline job enforces them and you cannot bypass it. **The mechanics live in `docs/runbooks/pr-workflow.md`: read the section named in a step before acting on that step for the first time in a session, and whenever the gate blocks.** The ordering:
 
 1. `pnpm verify` passes — clean typecheck, lint, tests, slop-check.
 2. Push the branch.
-3. **Open the MR** (`glab mr create` into `dev`) with a description that follows `.gitlab/merge_request_templates/Default.md`: what changed, verification (commands and results), risk, how to revert, keyword-free issue refs. `pre-pr-reviewer` flags an empty verification, risk or revert section, and any closing keyword. No `## Audit` body block exists — the agents' summary notes are the record.
-4. **Immediately launch BOTH audit agents in parallel** (single message, two Agent calls) — they run concurrently with each other AND with the pipeline. Each self-posts its hash-bound marker note via `scripts/post-audit-comment.sh --gitlab <MR-URL> <d091-audit:v1|prepr-audit:v1> <report-file>` (run from a clean checkout of the MR branch at exact head) and returns its full findings to you — never post markers manually. **If the diff hits a risk trigger** (`pr-workflow.md`, "Model selection"), also launch `defect-reviewer`, the open-ended review: it posts `defect-audit:v1`, and its 🚨 findings gate the merge like the others' (#633).
-5. If an agent reports findings, or the pipeline fails: fix, push, let the new pipeline go green, then **re-run the agents this MR requires** (both, or `pre-pr-reviewer` alone on a doc-only MR — plus `defect-reviewer` once it has run on the MR, which the gate then requires at every later head, rebases included) — any diff-changing commit stales both markers (they bind to head SHA + diff hash). **Batch the fixes.** Wait for both agents *and* the pipeline, collect every finding, and land them in one amend before re-running. Fixing findings as they arrive costs a full audit round each time. **A current marker is not a pass:** the gate fails while any 🚨 must-fix finding is neither fixed nor dismissed (`scripts/post-audit-comment.sh --dismiss <MR-URL> <note-id> <finding> "pre-existing: <why>, tracked in #N"` or `"false positive: <why>"`; list every dismissal for the operator at merge, and never edit or delete an audit note). **Cap: three review rounds** (a re-audit forced only by a rebase does not count). If round 3 still reports must-fix findings, stop and report them to the operator instead of starting a fourth. Re-runs don't repeat findings, and a defect class is reported once. Details are in `pr-workflow.md`, under "Review rounds".
-6. If `audit_marker_gate` ran before the markers existed, **retry that one job** (`glab api -X POST projects/:id/jobs/<job-id>/retry`) — notes don't trigger pipelines. Once the pipeline is green, squash-merge (`glab mr merge <iid> --squash --remove-source-branch --yes`) and the source branch is deleted. GitLab refuses an MR that is not rebased onto `dev` (semi-linear merge method, #634). Rebase with `glab mr rebase <iid>` right before merging, which stales both markers, so re-audit; a rebase-only re-audit does not count as a review round. **Before merging the next MR, wait for `dev`'s push pipeline on the merge commit; if it is red, stop merging and fix `dev` first.**
-7. **Close the MR's issues manually with evidence** — autoclose is disabled, `Closes #N` does nothing. Before closing, dispatch `acceptance-verifier` (a fresh agent, never the one that did the work) with the issues and the MR. Close only on its `met` verdicts, and cite its evidence (#633).
+3. **Open the MR** (`glab mr create` into `dev`) with a description that follows `.gitlab/merge_request_templates/Default.md`: what changed, verification (commands and results), risk, how to revert, keyword-free issue refs. `pre-pr-reviewer` flags an empty verification, risk or revert section, and any closing keyword.
+4. **Immediately launch the audit agents in parallel** (a single message), concurrently with the pipeline: `d091-reviewer` and `pre-pr-reviewer`; `pre-pr-reviewer` alone on a doc-only MR; plus `defect-reviewer` when the diff hits a risk trigger ("Model selection"). Each posts its own marker note through `scripts/post-audit-comment.sh`, from a clean checkout of the MR branch at its exact head, and returns its full findings to you ("Posting markers").
+5. If an agent reports findings, or the pipeline fails: **batch the fixes.** Wait for every agent *and* the pipeline, collect every finding, land the fixes in one push, let the new pipeline go green, then re-run the agents this MR requires — any diff-changing commit stales every marker, and `defect-reviewer`, once it has run on an MR, is required at every later head. **A current marker is not a pass:** each 🚨 must-fix finding is fixed, or dismissed with a reason through `scripts/post-audit-comment.sh --dismiss` ("The gate"); list every dismissal for the operator at merge. **Cap: three review rounds** (a re-audit forced only by a rebase does not count). If round 3 still reports must-fix findings, stop and report them to the operator instead of starting a fourth ("Review rounds").
+6. If `audit_marker_gate` ran before the markers existed, retry that one job — notes don't trigger pipelines ("Re-triggering the gate"). GitLab refuses an MR that is not rebased onto `dev`: rebase with `glab mr rebase <iid>` right before merging, then re-audit, because a rebase stales the markers. Once the pipeline is green, squash-merge (`glab mr merge <iid> --squash --remove-source-branch --yes`). **Before merging the next MR, wait for `dev`'s push pipeline on the merge commit; if it is red, stop merging and fix `dev` first** ("Merge queues").
+7. **Close the MR's issues manually with evidence** — autoclose is disabled. Before closing, dispatch `acceptance-verifier` (a fresh agent, never the one that did the work) with the issues and the MR. Close only on its `met` verdicts, and cite its evidence.
 
-**Reviewed-contract rule:** `.gitlab-ci.yml`, every `ci/gitlab/*` helper, and a set of guard scripts are byte-pinned in `ci/gitlab/pipeline-contract.json` (enforced by `gitlab_migration_validation`). If your diff touches any pinned file, run `ruby ci/gitlab/refresh-contract.rb --accept-reviewed-contract`, confirm the contract diff is exactly your files' hash rows, check `ruby ci/gitlab/verify.rb` prints OK, and commit the contract change with the edit.
+**Pinned CI files:** `.gitlab-ci.yml`, every `ci/gitlab/*` helper, and a set of guard scripts are byte-pinned in `ci/gitlab/pipeline-contract.json` (enforced by `gitlab_migration_validation`). If your diff touches any pinned file, follow "The reviewed-contract trap" in `pr-workflow.md` and commit the refreshed contract with the edit.
 
-**Operator-protected paths (#632):** an MR that changes a path listed in `.gitlab/CODEOWNERS` (env schemas, `.env.example`, staging fixups, secret-rotation and Stripe price runbooks) fails `audit_marker_gate` until a commit carries `Operator-Approved-Path: <path> <blob sha>`, which approves that exact content (the gate prints the line). Add it last, and only after the operator approves the content in the conversation. Details are in `pr-workflow.md`.
+**Operator-protected paths (#632):** an MR that changes a path listed in `.gitlab/CODEOWNERS` (env schemas, `.env.example`, staging fixups, secret-rotation and Stripe price runbooks) fails `audit_marker_gate` until a commit carries the `Operator-Approved-Path:` line the gate prints, which approves that exact content. Add it last, and only after the operator approves the content in the conversation.
 
 **Model selection for audit runs (D-317):** default Sonnet; risk triggers and large diffs escalate to Opus — full criteria in `pr-workflow.md`.
 
-**Exemptions.** Renovate dependency MRs (`dependency_updates` job output) need no audits. **Doc-only MRs still need `pre-pr-reviewer`** — it checks convention drift, honesty-about-uncertainty and MEMORY-decision consistency, which all bite on documentation — but are exempt from `d091-reviewer`, which reviews application anti-patterns a document cannot have. So on a doc-only MR, launch one agent, not two.
-
-An MR is doc-only when every changed file ends in `.md`, **or** sits under `docs/`/`specs/` with a document extension (`.md`, `.txt`, `.html`, `.pdf`, images, `.diff`, …) — and none of them is under `apps/main/content/help/**` (ships to users), `.claude/**`, `.agents/**` or `.codex/**` (the agents' own instructions, these reviewers' prompts included). An unknown or extensionless file under `docs/` counts as code, deliberately: that failure direction is silent. Root `CLAUDE.md` and `AGENTS.md` stay documents because changing them already needs the operator's explicit approval.
+**Exemptions.** Renovate dependency MRs (`dependency_updates` job output) need no audits. A doc-only MR needs `pre-pr-reviewer` but not `d091-reviewer`; `pr-workflow.md` ("The gate") defines doc-only. `apps/main/content/help/**`, `.claude/**`, `.agents/**` and `.codex/**` are never doc-only, and an unknown or extensionless file under `docs/` counts as code. Root `CLAUDE.md` and `AGENTS.md` stay documents because changing them already needs the operator's explicit approval.
 
 **You may NOT:**
 
-- Run the audit agents in MR mode before the MR exists (the posting script requires the explicit MR URL and a clean checkout at its head — correct). Local mode (report-only, no note) is allowed pre-MR but never satisfies the gate.
-- Manually post the `<!-- d091-audit:v1 -->` / `<!-- prepr-audit:v1 -->` marker notes.
+- Run the audit agents in MR mode before the MR exists. Local mode (report-only, no note) is allowed pre-MR but never satisfies the gate.
+- Post, edit or delete an audit marker note or a dismissal note by hand.
 - Merge an MR with a failing or pending pipeline.
-- Bypass protected-branch rules.
-- Force-push to `dev`, `main`, or `release/*`.
-- Merge MRs into `main` (only the production pipeline does this).
-- Open or merge `release/*` MRs — that's the user's call and the pipeline's job (`create_release_branch` is a web-triggered manual job).
+- Bypass protected-branch rules, or force-push to `dev`, `main`, or `release/*`.
 
 -----
 
 ## Build prompts and sequencing
 
-The CI/CD implementation prompts are in `ATC_CICD_Implementation___Build_Prompts_for_Claude_Code.md`. Each section is self-contained: manual prerequisites → invocation → prompt → verification → manual follow-ups.
+Build prompts live in `specs/BuildPrompts/`. Each section is self-contained: manual prerequisites → invocation → prompt → verification → manual follow-ups.
 
 -----
 
 ## File and directory conventions
 
-- **Specs** (read-only source of truth, `.html`): separate `.html` file per spec section. Never modify. If a build prompt disagrees with a spec, the spec wins — flag and stop.
+- **Specs** (read-only source of truth, `.html`, under `specs/`): separate `.html` file per spec section. Never modify. If a build prompt disagrees with a spec, the spec wins — flag and stop.
 - **Build prompts** (`.md`): execution instructions. Don't modify unless the user explicitly asks for a build-prompt edit.
 - **Decision log:** `/MEMORY.md` (repo root, uppercase).
 - **Session state:** `/SESSION.md` (repo root, uppercase).
 - **Project docs you create:** `/docs/` (repo root). Organize by concern — `/docs/evals/`, `/docs/testing/`, `/docs/cicd/`, `/docs/runbooks/`. Markdown, lowercase, hyphenated filenames.
 - **Help docs (customer-facing):** `apps/main/content/help/` — see Help Docs build prompts for authoring standards.
 - **CI files:** `.gitlab-ci.yml` (pipeline) + `ci/gitlab/` (helper scripts; byte-pinned — see the reviewed-contract rule in "Merge requests"). The runners those jobs land on are **host state, not repo state** — the four-process topology, the "blocks per process must not exceed `concurrent`" invariant, and how to add or restart a runner without regressing #580 live in `docs/runbooks/ci-runners.md`. Read it before touching runner tags or anything under `~/.gitlab-runner/`.
-- **Database / SQL:** `scripts/` for one-shot scripts (`staging-fixups.sql`), `db/` for migrations and snapshots (`db/rls-snapshot.sql`).
+- **Database / SQL:** `scripts/` for one-shot scripts (`staging-fixups.sql`); migrations in `apps/main/supabase/migrations/` and `apps/rag/supabase/migrations/`; `db/` for snapshots and exception lists (`db/rls-snapshot-main.sql`).
 
 When creating a doc the user will refer to later (design proposals, runbooks, postmortems), default to `/docs/<area>/<topic>.md` unless the user specifies otherwise.
 
@@ -383,6 +374,7 @@ The v6 spec and the CI/CD pipeline spec together are the source of truth.
 - Modify spec `.html` files
 - Modify build prompt `.md` files
 - Edit prior MEMORY.md entries (additions only)
+- Edit `CLAUDE.md` or `AGENTS.md`
 - Merge into `main` or `release/*`
 - Force-push anywhere
 - Install new runtime dependencies (dev-dependencies are OK if obviously needed for a task)
