@@ -4,6 +4,23 @@ Newest entries on top.
 
 ---
 
+## D-413 — 2026-12-09 — Legacy GitHub workflows moved out of `.github/workflows/`, not deleted
+
+**Decision.** The seventeen pre-2026-10 `*.yml` workflows now live in `ci/legacy-github-workflows/`, byte-for-byte unchanged. `.github/workflows/` holds only live `.yaml` workflows, and `ci/gitlab/verify.rb` fails if a `*.yml` file appears there. The operator approved the move on 2026-12-09 (#674).
+
+**Why.**
+- GitHub can only disable a workflow after it registers it; ten of the seventeen never registered, so a scheduled one could have started running later, failed for lack of secrets, and opened issues.
+- Outside `.github/workflows/` GitHub never reads them, which is a control. The interim guard (an instruction to disable them plus an hourly local task) was not.
+- They are still the migration record `verify.rb` and `migration-map.json` pin (17 workflows, 31 source jobs), and five unit tests read them, so the remaining stages (#664–#666) can still be checked against them.
+
+**Rejected.**
+- *Delete the files and pin a hash list instead.* Loses the readable record the remaining port stages compare against, and means deleting the tests that read them. Deletion comes with #667, after the port is finished.
+- *Leave them and keep disabling by hand.* Depends on someone noticing.
+
+**Related artifacts.** #674, #667, `ci/legacy-github-workflows/`, `ci/gitlab/verify.rb`, `ci/gitlab/migration-map.json`, `ci/github/test-github-port.mjs`, [[D-412]].
+
+---
+
 ## D-412 — 2026-12-09 — GitHub cutover happens after stage 1; GitLab stops verifying and receives copies only
 
 **Decision.** ATC cut over to `github.com/John-ATC/atc` on 2026-12-09 with only the verify stage ported (D-411 planned the cutover after all four stages). The repository is public; `dev` requires the hosted `verify` check. GitLab runs no verification any more: each merge to `dev` is copied there with `git push -o ci.skip`. Releases stay on the GitLab pipeline, started by the operator, until #665; the integration and browser jobs (#664) and the scheduled jobs (#666) run nowhere automatically until ported. Dependabot version updates are paused until #666.
