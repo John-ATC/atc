@@ -1,0 +1,42 @@
+name: Set up an ATC job
+description: >
+  The GitLab `before_script` for one job: map the GitHub context onto the CI_* names the shared
+  helpers read (ci/github/env.sh), then run the listed setup steps (ci/github/before.sh).
+  Run it right after checkout.
+inputs:
+  job:
+    description: Job name; selects the reviewed tool profile in ci/gitlab/install-tools.sh.
+    required: true
+  before:
+    description: Setup steps, any of "revision tools base bootstrap".
+    required: false
+    default: revision tools base bootstrap
+runs:
+  using: composite
+  steps:
+    - name: Restore pnpm store
+      if: contains(inputs.before, 'bootstrap')
+      uses: actions/cache@v6
+      with:
+        path: .pnpm-store
+        key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+    # The job container runs as root over a checkout owned by the runner's user, which Git
+    # refuses to read. Take ownership rather than mark the directory safe: a safe.directory
+    # entry lives in one HOME's config, and helpers that run under another HOME (the bootstrap
+    # profile test does) would lose it. On GitLab the job user owns its checkout already.
+    - name: Own the checkout
+      shell: bash
+      run: chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
+    - name: Map context
+      shell: bash
+      env:
+        ATC_JOB: ${{ inputs.job }}
+      run: ci/github/env.sh "$ATC_JOB"
+    - name: Before script
+      shell: bash
+      env:
+        ATC_JOB: ${{ inputs.job }}
+        ATC_BEFORE: ${{ inputs.before }}
+      run: |
+        read -r -a steps <<<"$ATC_BEFORE"
+        ci/github/before.sh "$ATC_JOB" "${steps[@]}"

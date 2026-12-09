@@ -1,0 +1,141 @@
+// Tests for the GitHub-only parts of the port. Each case names the failure it exists to prevent.
+// Run: node ci/github/test-github-port.mjs
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { classify } from "./classify.mjs";
+
+const run = promisify(execFile);
+const root = path.resolve(import.meta.dirname, "../..");
+const tmp = mkdtempSync(path.join(tmpdir(), "atc-github-port-"));
+const ci = readFileSync(path.join(root, ".gitlab-ci.yml"), "utf8");
+
+try {
+  // --- classify: a skipped job reports as passing, so a wrong "false" is an untested merge ----
+  // Document names are assembled, not written out: they are classifier inputs here, never read,
+  // and classification_guard records any code file holding a quoted document path as its reader.
+  const md = (stem) => `${stem}.md`;
+  assert.deepEqual(classify(ci, [md("docs/runbooks/x"), md("SESSION")]), { code: false, unit: false, memory: false, deps: false });
+  assert.deepEqual(classify(ci, ["apps/main/src/a.ts"]), { code: true, unit: true, memory: false, deps: false });
+  assert.deepEqual(classify(ci, ["apps/main/.env.example"]).code, true, "dotfiles under a code tree are code");
+  assert.deepEqual(classify(ci, [md(".claude/agents/x")]), { code: false, unit: true, memory: false, deps: false }, "agent trees still need unit_tests");
+  assert.deepEqual(classify(ci, [md("MEMORY")]), { code: false, unit: false, memory: true, deps: false });
+  assert.deepEqual(classify(ci, [md("docs/a"), "pnpm-lock.yaml"]), { code: true, unit: true, memory: false, deps: true }, "one code path in a mostly-doc diff runs everything");
+  assert.equal(classify(ci, [".github/workflows/verify.yaml"]).code, true, "the workflow is code");
+  assert.equal(classify(ci, ["ci/github/env.sh"]).code, true, "the port's helpers are code");
+  assert.throws(() => classify(ci, []), /Empty diff/, "an empty diff must not read as doc-only");
+  assert.throws(() => classify("stages: []\n", ["apps/a.ts"]), /allowlist/, "a pipeline file without the allowlists must not classify");
+  // A glob this model cannot match, or an item it cannot parse, must stop the classifier. Matched
+  // as literal text or left out, it would match nothing and the heavy jobs would be skipped.
+  const rulesAt = ci.indexOf(".code_change_rules:");
+  const firstGlob = ci.slice(rulesAt).match(/^\s+- "(.+)"$/m)[1];
+  const withFirstGlob = (item) => ci.slice(0, rulesAt) + ci.slice(rulesAt).replace(`- "${firstGlob}"`, `- ${item}`);
+  assert.throws(() => classify(withFirstGlob('"apps/{main,rag}/**/*"'), ["apps/a.ts"]), /Unsupported glob syntax/);
+  assert.throws(() => classify(withFirstGlob(`'${firstGlob}'`), ["apps/a.ts"]), /Unparsed allowlist item/);
+  // The command-line wrapper turns every failure into "run everything".
+  const cli = (...args) => execFileSync("node", [path.join(root, "ci/github/classify.mjs"), ...args], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH }, stdio: ["ignore", "pipe", "ignore"] });
+  assert.equal(cli("not-a-sha", "also-not"), "code=true\nunit=true\nmemory=true\ndeps=true\n");
+  assert.equal(cli("--all"), "code=true\nunit=true\nmemory=false\ndeps=false\n", "a push runs the heavy jobs and none of the pull-request-only ones");
+
+  // --- verify: the one required check sees only the jobs it names ----
+  // A job added without a `needs` entry could fail while `verify` passes.
+  const workflow = readFileSync(path.join(root, ".github/workflows/verify.yaml"), "utf8");
+  const jobs = [...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/^ {2}([a-z0-9_]+):$/gm)].map((m) => m[1]);
+  const gate = workflow.slice(workflow.indexOf("\n  verify:\n"));
+  const needs = [...gate.slice(gate.indexOf("    needs:"), gate.indexOf("    runs-on:")).matchAll(/^ {6}- ([a-z0-9_]+)$/gm)].map((m) => m[1]);
+  assert.ok(jobs.length > 10 && jobs.at(-1) === "verify", "expected the job list, ending in verify");
+  assert.deepEqual([...needs].sort(), jobs.filter((j) => j !== "verify").sort(), "verify must need every other job");
+  assert.match(gate, /if: always\(\)/, "verify must run when a job it needs failed, or a failure reads as a missing check");
+
+  // --- pr-notes: the repository is public, so a visitor's comment must never reach the checker ----
+  const hash = "a".repeat(64), head = "b".repeat(40);
+  const marker = `<!-- prepr-audit:v1 diff:${hash} head:${head} must-fix:0 -->\n**Status**: clean`;
+  const stamp = "2026-12-08T00:00:00Z";
+  const comment = (id, author_association, body) => ({ id, author_association, body, created_at: stamp, updated_at: stamp });
+  let pages = [];
+  const seen = [];
+  const server = createServer((req, res) => {
+    seen.push({ url: req.url, auth: req.headers.authorization });
+    const page = Number(new URL(req.url, "http://x").searchParams.get("page"));
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(pages[page - 1] ?? []));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const api = `http://127.0.0.1:${server.address().port}`;
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, GH_TOKEN: "test-token" };
+  const notes = path.join(tmp, "notes.ndjson");
+  const fetchNotes = () => run("bash", ["ci/github/pr-notes.sh", api, "o/r", "7", notes], { cwd: root, env });
+  const check = required => run("node", ["ci/gitlab/check-audit-notes.mjs", notes, hash, head, required], { cwd: root }).then(() => "pass", e => e.stderr);
+  try {
+    pages = [[comment(1, "NONE", marker), comment(2, "CONTRIBUTOR", marker), comment(3, "FIRST_TIME_CONTRIBUTOR", marker)]];
+    await fetchNotes();
+    assert.match(await check("prepr-audit:v1"), /missing exact-diff\/head/, "a marker from an account that is neither owner nor collaborator must not satisfy the gate");
+    assert.equal(seen[0].url, "/repos/o/r/issues/7/comments?per_page=100&page=1");
+    assert.equal(seen[0].auth, "Bearer test-token");
+
+    // MEMBER is organization membership, which can be read-only: it is not trusted either.
+    pages = [[comment(1, "MEMBER", marker)]];
+    await fetchNotes();
+    assert.match(await check("prepr-audit:v1"), /missing exact-diff\/head/);
+
+    pages = [[comment(1, "OWNER", marker)]];
+    await fetchNotes();
+    assert.equal(await check("prepr-audit:v1"), "pass", "the owner's marker satisfies the gate");
+
+    const blocking = `<!-- prepr-audit:v1 diff:${hash} head:${head} must-fix:1 -->\n**Status**: 1 must-fix\n- 🚨 finding`;
+    const dismissal = "<!-- audit-dismiss:v1 note:1 finding:1 -->\nReason: false positive: not a real finding at all";
+    pages = [[comment(1, "COLLABORATOR", blocking), comment(2, "NONE", dismissal)]];
+    await fetchNotes();
+    assert.match(await check("prepr-audit:v1"), /neither fixed nor dismissed/, "a visitor must not be able to dismiss a finding");
+    pages = [[comment(1, "COLLABORATOR", blocking), comment(2, "OWNER", dismissal)]];
+    await fetchNotes();
+    assert.equal(await check("prepr-audit:v1"), "pass");
+
+    // Pagination: a full first page means there may be a second, and the marker can be on it.
+    pages = [Array.from({ length: 100 }, (_, i) => comment(i + 10, "OWNER", "chatter")), [comment(1, "OWNER", marker)]];
+    await fetchNotes();
+    assert.equal(await check("prepr-audit:v1"), "pass", "a marker on the second page is found");
+
+    pages = [{ message: "Bad credentials" }];
+    await assert.rejects(fetchNotes(), "an API error object must fail the fetch, not read as zero comments");
+  } finally {
+    server.close();
+  }
+
+  // --- env.sh: the helpers trust CI_* blindly, so the mapping is where a wrong event gets in ----
+  const envFile = path.join(tmp, "github-env");
+  const mapped = async extra => {
+    writeFileSync(envFile, "");
+    await run("bash", ["ci/github/env.sh", "typecheck"], { cwd: root, env: {
+      PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_ENV: envFile, GITHUB_SHA: "c".repeat(40), GITHUB_REPOSITORY_ID: "42",
+      GITHUB_REPOSITORY: "o/r", GITHUB_WORKSPACE: root, GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "9", GITHUB_RUN_ATTEMPT: "1",
+      ATC_DEFAULT_BRANCH: "dev", GITHUB_REF_TYPE: "branch", GITHUB_REF_NAME: "dev", ...extra } });
+    return Object.fromEntries(readFileSync(envFile, "utf8").trim().split("\n").map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  };
+  const push = await mapped({ GITHUB_EVENT_NAME: "push", GITHUB_REF_PROTECTED: "true" });
+  assert.equal(push.CI_PIPELINE_SOURCE, "push");
+  assert.equal(push.CI_COMMIT_SHA, "c".repeat(40));
+  assert.equal(push.CI_COMMIT_BRANCH, "dev");
+  assert.equal(push.CI_COMMIT_REF_PROTECTED, "true");
+  assert.equal((await mapped({ GITHUB_EVENT_NAME: "push" })).CI_COMMIT_REF_PROTECTED, "false", "protection is never assumed");
+  assert.equal((await mapped({ GITHUB_EVENT_NAME: "workflow_dispatch" })).CI_PIPELINE_SOURCE, "web");
+  // A pull request binds to its own head, not GitHub's merge commit, and its diff base is the
+  // merge base with the target: the audit publisher derives the same two values.
+  const headSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+  const pr = await mapped({ GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "dev", GITHUB_HEAD_REF: "feature/x", ATC_PR_NUMBER: "7", ATC_PR_HEAD_SHA: headSha, GITHUB_REF_PROTECTED: "true" });
+  assert.equal(pr.CI_PIPELINE_SOURCE, "merge_request_event");
+  assert.equal(pr.CI_COMMIT_SHA, headSha, "not GITHUB_SHA, which is the synthetic merge commit");
+  assert.equal(pr.CI_MERGE_REQUEST_DIFF_BASE_SHA, execFileSync("git", ["merge-base", "refs/remotes/origin/dev", headSha], { cwd: root, encoding: "utf8" }).trim());
+  assert.equal(pr.CI_MERGE_REQUEST_IID, "7");
+  assert.equal(pr.CI_COMMIT_REF_PROTECTED, "false", "a pull request head is never a protected ref");
+  await assert.rejects(mapped({ GITHUB_EVENT_NAME: "pull_request_target" }), /unreviewed GitHub event/, "pull_request_target runs with secrets on untrusted code; it must never map");
+  await assert.rejects(mapped({ GITHUB_EVENT_NAME: "push", GITHUB_REF_TYPE: "tag" }), /only branch refs/);
+  await assert.rejects(mapped({ GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "dev", GITHUB_HEAD_REF: "x", ATC_PR_NUMBER: "1", ATC_PR_HEAD_SHA: "short" }), /not a full Git SHA/);
+  console.log("OK: GitHub port — classifier, required-check wiring, comment author filter and context mapping.");
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}

@@ -29,6 +29,7 @@ cliui::prepare::d667b63c6480
 content-type::prepare::b335803a5aed
 cookie::prepare::9464bb71a48d
 cross-fetch::prepare::01bfe1d4d054
+cross-spawn::prepare::f92e7f3a5d37
 css-select::prepare::100ccf5605ae
 css-what::prepare::100ccf5605ae
 dingbat-to-unicode::prepare::50979f87c667

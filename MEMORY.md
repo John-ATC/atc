@@ -4,6 +4,26 @@ Newest entries on top.
 
 ---
 
+## D-411 — 2026-12-08 — ATC moves to GitHub (`John-ATC/atc`, public) with CI on GitHub-hosted runners; GitLab stays as a mirror
+
+**Decision.** ATC, and only ATC, moves from `gitlab.com/harvieux-enterprises-group/atc` to `github.com/John-ATC/atc` as a public repository, and its CI moves from the owned Mac runners to GitHub-hosted Actions runners. GitLab is kept as a mirror. The CI port is additive and staged: new `.github/workflows/*.yaml` run the existing `ci/gitlab/*` helper scripts through a small `ci/github/` shim, the verify stage first; integration, deploy/release and scheduled jobs follow. Until the release jobs are ported and proven, a production release is a manual, operator-approved procedure. This reverses [[D-387]]'s choice of host for ATC; its controls (audit gate, protected paths, pinned CI contract) carry over, with one residual that a public repository widens: a pull request runs its own copy of the workflow and of the gate scripts ([[D-409]] recorded the same for GitLab), so the gate is trustworthy only for pull requests whose code is trusted. Agents never merge a pull request from another repository, outside contributors' runs will need operator approval once that repository setting is made at cutover (it is on the checklist, not yet in force), and moving the gate out of the pull request's reach is #669. [[D-410]]'s job-token push has no GitHub equivalent yet: release automation is #665.
+
+**Why.**
+- The operator wants CI off this machine: the four runner processes and two VMs compete with interactive work, and one group runner serves every repo serially.
+- GitHub-hosted runners are free for a public repository; the GitLab group is on the Free plan with no hosted minutes worth relying on ([[D-410]] is one of its workarounds).
+- Reusing the helpers keeps one implementation of every guard during the transition, so the GitLab pipeline and the GitHub workflow cannot drift apart silently, and no byte-pinned file changes.
+- Issues were imported in order before any pull request existed, so `#1`–`#663` mean the same thing on both hosts.
+
+**Rejected.**
+- *Self-hosted Mac runners registered with GitHub.* Keeps the load on this machine, which is the thing being removed, and a public repository must not run untrusted pull requests on owned hardware.
+- *A private GitHub repository.* Hosted minutes are metered; full git history was scanned for secrets with gitleaks (no leaks; log `~/.cache/claude-raw-logs/atc/2026-12-08-gitleaks-full-history.log` on the operator's machine, summarized on #663) and six security-sensitive issues were imported as placeholders (the list is `SENSITIVE` in the import tooling, `~/.cache/atc-github-migration/build.py`), so public was acceptable.
+- *Rewriting the helpers as native Actions now.* Large churn in pinned files with no period where both pipelines run the same code. Renaming `ci/gitlab/` is a follow-up.
+- *Moving all four repositories.* aop, Harvey and ci-infrastructure stay on GitLab with the Mac runners; the cause of the old account's suspension is still unknown, so only one repo is exposed to the new account.
+
+**Related artifacts.** GitLab issues #663–#669, `docs/cicd/github-actions-port.md` (differences, stages, cutover checklist), `ci/github/`, `.github/workflows/verify.yaml`, `.github/actions/setup-job/action.yml`, [[D-387]], [[D-408]], [[D-409]], [[D-410]].
+
+---
+
 ## D-410 — 2026-11-17 — Release automation runs on CI_JOB_TOKEN, with job-token Git push enabled; no GITLAB_RELEASE_TOKEN
 
 **Decision.** The release jobs no longer use `GITLAB_RELEASE_TOKEN`.
