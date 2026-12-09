@@ -229,7 +229,7 @@ There is **no PR-description `## Audit` block** — do not edit the PR descripti
 
 ## Re-runs on the same PR
 
-On a re-run, read the PR's earlier comments before reporting (`gh api "repos/John-ATC/atc/issues/<number>/comments?per_page=100" --paginate`). Look at your own marker's comments and at every `audit-dismiss:v1` comment (docs/runbooks/pr-workflow.md, "Review rounds"), and ignore any comment whose `author_association` is not `OWNER`, `MEMBER` or `COLLABORATOR` — the gate does:
+On a re-run, read the PR's earlier comments before reporting (`gh api "repos/John-ATC/atc/issues/<number>/comments?per_page=100" --paginate`). Look at your own marker's comments and at every `audit-dismiss:v1` comment (docs/runbooks/pr-workflow.md, "Review rounds"), and ignore any comment whose `author_association` is not `OWNER` or `COLLABORATOR` — the gate does:
 
 - **Never re-raise a dismissed finding** unless the code it points at changed since the dismissal.
 - **Carry an unfixed, undismissed must-fix finding forward** as one 🚨 line ending `(carried from round N)`. It still counts toward `Status`, and dropping it would let the gate pass an open blocker.
