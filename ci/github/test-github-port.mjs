@@ -1,8 +1,8 @@
 // Tests for the GitHub-only parts of the port. Each case names the failure it exists to prevent.
 // Run: node ci/github/test-github-port.mjs
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,6 +15,34 @@ const tmp = mkdtempSync(path.join(tmpdir(), "atc-github-port-"));
 const ci = readFileSync(path.join(root, ".gitlab-ci.yml"), "utf8");
 
 try {
+  // --- protected paths: a change to the live gate scripts must need the operator (#673) ------
+  // Unlisted, a pull request could rewrite the gate that judges it, or the filter that decides
+  // whose comments count as audit markers, with no approval step at all.
+  {
+    const repo = path.join(tmp, "protected");
+    const git = (...args) => execFileSync("git", ["-c", "user.email=fixture@example.invalid", "-c", "user.name=Fixture", ...args], { cwd: repo, encoding: "utf8" }).trim();
+    const owners = readFileSync(path.join(root, ".gitlab/CODEOWNERS"), "utf8");
+    const listed = owners.split("\n").filter((line) => line.startsWith("/")).map((line) => line.split(" ")[0].slice(1));
+    for (const file of listed) {
+      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+      writeFileSync(path.join(repo, file), "fixture\n");
+    }
+    writeFileSync(path.join(repo, ".gitlab/CODEOWNERS"), owners);
+    for (const file of ["check-protected-paths.sh", "assert-git-metadata.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
+    git("init", "-q", "-b", "feature/gate"); git("add", "-A"); git("commit", "-qm", "Base");
+    const base = git("rev-parse", "HEAD");
+    const check = () => spawnSync("bash", ["ci/gitlab/check-protected-paths.sh"], { cwd: repo, encoding: "utf8",
+      env: { PATH: process.env.PATH, CI_MERGE_REQUEST_DIFF_BASE_SHA: base, CI_COMMIT_SHA: git("rev-parse", "HEAD") } });
+    for (const file of ["ci/github/verify-audit-markers.sh", "ci/github/pr-notes.sh", "ci/github/post-audit-comment.sh"]) {
+      writeFileSync(path.join(repo, file), "changed\n");
+      git("commit", "-qam", `Change ${file}`);
+      const refused = check();
+      assert.equal(refused.status, 1, `${file} changed without operator approval must fail the gate`);
+      assert.ok(refused.stderr.includes(`${file} is operator-protected`), refused.stderr);
+      git("commit", "-q", "--allow-empty", "-m", `Approve\n\nOperator-Approved-Path: ${file} ${git("rev-parse", `HEAD:${file}`)}`);
+      assert.equal(check().status, 0, `${file} with its approval line must pass`);
+    }
+  }
   // --- classify: a skipped job reports as passing, so a wrong "false" is an untested merge ----
   // Document names are assembled, not written out: they are classifier inputs here, never read,
   // and classification_guard records any code file holding a quoted document path as its reader.
