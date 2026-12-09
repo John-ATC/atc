@@ -1391,7 +1391,7 @@
       "path": "ci/gitlab/inngest-sync.sh"
     },
     {
-      "sha256": "d186a41b9f71420a3b5ad047117d2eaf4b85bfa4b4047c6f3e039ede02d554b0",
+      "sha256": "8556d35b4e7506856af174da8399c7cd2a847c3f7a4528465f1f1d5ff79cdfb0",
       "path": "ci/gitlab/install-tools.sh"
     },
     {
