@@ -1411,7 +1411,7 @@
       "path": "ci/gitlab/owned-isolation-bindings.mjs"
     },
     {
-      "sha256": "8b1f8146a17b5d752bfe3c5e0a9f059ea603c32ad9a16a2a4c89e3edf1b0fe21",
+      "sha256": "fb7a0271057c2dda719ae69ddd7add74ce1a755b1b0b6778070204cdef47ef1e",
       "path": "ci/gitlab/owned-isolation-config.mjs"
     },
     {
@@ -1527,7 +1527,7 @@
       "path": "ci/gitlab/test-owned-isolation-startup.mjs"
     },
     {
-      "sha256": "bb63614bcb199df995b64440a9826f1dc660325554dba2292f864594163f6b46",
+      "sha256": "52fdb515d054b0fae13942a19e01b2ed008f4b86ed038d61913286663d74199f",
       "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {

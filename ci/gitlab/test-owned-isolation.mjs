@@ -176,6 +176,9 @@ try {
   const { env, jwtSecret } = makeEnvironment(inputs);
   const bindings = { ...receipt, bindings: Object.fromEntries(bindingKeys.map(name => [name, env[name]])) };
   assertBindings(env, bindings);
+  // The proxy answers 404 on any host that is not the platform domain or a tenant's, so the
+  // health sentinel and the cross-tenant probe are reachable only if the two agree.
+  assert.equal(env.PLATFORM_PRIMARY_DOMAIN, new URL(env.APP_BASE_URL).hostname);
   for (const name of bindingKeys) rejects(() => assertBindings({ ...env, [name]: "https://foreign.invalid" }, bindings), /binding/);
   for (const name of ["SUPABASE_TEST_DB_URL", "SUPABASE_RAG_TEST_DB_URL"]) {
     const foreign = { ...env, [name]: "postgresql://postgres:private@production.invalid:5432/postgres" };

@@ -130,7 +130,7 @@ export function makeEnvironment(source) {
     publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
   const env = {
     ...childBase(source), NODE_ENV: "development", NODE_OPTIONS: "--max-old-space-size=1024",
-    NEXT_TELEMETRY_DISABLED: "1", PLATFORM_PRIMARY_DOMAIN: "localhost",
+    NEXT_TELEMETRY_DISABLED: "1", PLATFORM_PRIMARY_DOMAIN: "127.0.0.1",
     PLATFORM_DOMAIN_REGEX: "^([a-z0-9-]+)\\.localhost$", PLATFORM_ENV: "development",
     APP_BASE_URL: "http://127.0.0.1:3000", NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
     MAIN_APP_URL: "http://127.0.0.1:3000", RAG_SERVICE_URL: "http://127.0.0.1:3001",
