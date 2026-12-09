@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
-import { bindingKeys, images, makeEnvironment } from "./owned-isolation-config.mjs";
+import { bindingKeys, hostedRunner, images, makeEnvironment } from "./owned-isolation-config.mjs";
 import { checkedSource, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
 import { startGateway } from "./owned-isolation-gateway.mjs";
 import { createOwnedFinalizer } from "./owned-isolation-lifecycle.mjs";
@@ -22,9 +22,11 @@ let temporary;
 let log;
 let run;
 let resourceBounds;
+const hosted = hostedRunner(process.env);
 const state = { successful: false, stopping: false };
 const receiptOutput = path.join(root, "ci-receipts/database.sha");
 const status = { schema: 1, passed: false, stages: [], cleanup: false, images,
+  resourceContainment: hosted ? "not-measured-github-hosted" : "measured",
   declaredResourceCaps: { jobMiB: 3072, jobCpu: 3, serviceMiB: 2048, serviceCpu: 1,
     postgresMiB: 768, authMiB: 128, restEachMiB: 128, redisMiB: 64, appHeapEachMiB: 1024 } };
 
@@ -99,6 +101,7 @@ async function httpOk(url) {
   return (await fetch(url, { signal: AbortSignal.timeout(3000) })).ok;
 }
 function captureResources(phase) {
+  if (hosted) return;
   evidence.begin(stage, `resource-${phase}`);
   try {
     const result = resourceBounds?.capture(phase);
@@ -180,11 +183,11 @@ try {
   status.tree = source.tree;
   status.jobId = process.env.CI_JOB_ID;
   status.run = run;
-  resourceBounds = createOwnedResourceBounds({ root, ...source, jobId: process.env.CI_JOB_ID, run,
+  if (!hosted) resourceBounds = createOwnedResourceBounds({ root, ...source, jobId: process.env.CI_JOB_ID, run,
     get containers() { return resources.containers; }, docker: (args, options) => docker(args, { ...options, diagnostic: true }) });
   command("bash", ["ci/gitlab/wait-docker-api.sh"], { substage: "docker-api", env: dockerEnv(), stdio: ["ignore", log, log] });
   const info = JSON.parse(docker(["info", "--format", "{{json .}}"]));
-  if (!["aarch64", "arm64"].includes(info.Architecture) || !info.SecurityOptions.some(value => value.includes("rootless"))) {
+  if (!["aarch64", "arm64"].includes(info.Architecture) || (!hosted && !info.SecurityOptions.some(value => value.includes("rootless")))) {
     throw new Error("Owned isolation requires the ARM64 rootless job service.");
   }
   stage = "official-images";

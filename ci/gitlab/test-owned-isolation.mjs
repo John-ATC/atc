@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { assertBindings, bindingKeys, checkInputs, childBase, images, makeEnvironment, providerInputs, resolveProviderInputs } from "./owned-isolation-config.mjs";
+import { assertBindings, bindingKeys, checkInputs, childBase, hostedRunner, images, makeEnvironment, providerInputs, resolveProviderInputs } from "./owned-isolation-config.mjs";
 import { checkedSource, ownedHealth, readPrivateReceipt, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
 import { removeOwnedDockerResources, retainOwnedReceipt } from "./owned-isolation-lifecycle.mjs";
 import "./test-owned-isolation-cleanup.mjs";
@@ -83,6 +83,31 @@ try {
     MICROSOFT_GRAPH_CLIENT_ID: "unit-control-client", MICROSOFT_GRAPH_CLIENT_SECRET: "unit-control-secret",
     STRIPE_TEST_SECRET_KEY: "sk_test_unit_control_1234567890123456", NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_unit_control_1234567890123456" });
   checkInputs(inputs);
+  // A GitHub-hosted runner is the only other accepted job identity (#664), and it changes nothing
+  // else: the endpoint, the commit and the test-mode provider inputs are required exactly as on GitLab.
+  const hosted = { ...inputs, GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" };
+  delete hosted.GITLAB_CI;
+  checkInputs(hosted);
+  assert.equal(hostedRunner(hosted), true);
+  assert.deepEqual([childBase(hosted).GITHUB_ACTIONS, childBase(hosted).RUNNER_ENVIRONMENT], ["true", "github-hosted"]);
+  for (const host of [{ GITHUB_ACTIONS: undefined }, { RUNNER_ENVIRONMENT: undefined }, { RUNNER_ENVIRONMENT: "self-hosted" },
+    { GITHUB_ACTIONS: "TRUE" }, { GITHUB_ACTIONS: "1" }, { GITLAB_CI: "false", RUNNER_ENVIRONMENT: "self-hosted" }]) {
+    assert.equal(hostedRunner({ ...hosted, ...host }), false);
+    rejects(() => checkInputs({ ...hosted, ...host }), /exact CI job identity/);
+  }
+  assert.equal(hostedRunner({ ...hosted, GITLAB_CI: "true" }), false, "A job that claims both hosts is GitLab's and keeps every requirement.");
+  assert.equal(hostedRunner(inputs), false);
+  for (const [change, pattern] of [[{ DOCKER_HOST: "unix:///var/run/docker.sock" }, /DinD endpoint/], [{ CI_COMMIT_SHA: "abc" }, /exact CI job identity/],
+    [{ STRIPE_TEST_SECRET_KEY: "sk_live_unit_control_1234567890123456" }, /Stripe test-mode/], [{ ANTHROPIC_API_KEY: "ci-placeholder" }, /ANTHROPIC_API_KEY/],
+    [{ TEST_AUTH_BYPASS_TOKEN: "x" }, /auth bypass/], [{ INNGEST_SIGNING_KEY: "" }, /INNGEST_SIGNING_KEY/]]) {
+    rejects(() => checkInputs({ ...hosted, ...change }), pattern);
+  }
+  // The launcher consults the host in exactly three places: the containment proof (created and
+  // captured) and the rootless daemon. A fourth use is a wider relaxation and needs its own review.
+  const launcher = readFileSync(path.join(root, "ci/gitlab/owned-isolation.mjs"), "utf8");
+  assert.deepEqual(launcher.split("\n").filter(line => /\bhosted\b/.test(line) && !line.startsWith("const hosted = ")).map(line => line.trim().slice(0, 30)), [
+    "resourceContainment: hosted ? ", "if (hosted) return;", "if (!hosted) resourceBounds = ", 'if (!["aarch64", "arm64"].incl']);
+  assert.match(launcher, /\(!hosted && !info\.SecurityOptions\.some\(value => value\.includes\("rootless"\)\)\)/);
   const pemFile = path.join(fixture, "provider.pem");
   writeFileSync(pemFile, inputs.GITHUB_APP_PRIVATE_KEY, { mode: 0o600 });
   const fileInput = { ...inputs, ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE: pemFile };

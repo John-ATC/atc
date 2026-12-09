@@ -62,10 +62,19 @@ export function resolveProviderInputs(source) {
   return env;
 }
 
+/**
+ * A single-use GitHub-hosted VM (#664): no rootless daemon and no cgroup shared with other jobs,
+ * so only there the rootless requirement and the containment proof are not applied. GITLAB_CI
+ * wins, and a self-hosted GitHub runner is not this. @param {NodeJS.ProcessEnv} env
+ */
+export function hostedRunner(env) {
+  return env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted" && env.GITLAB_CI !== "true";
+}
+
 /** Fail before provisioning; never include values in errors. @param {NodeJS.ProcessEnv} env */
 export function checkInputs(env) {
-  if (env.CI !== "true" || env.GITLAB_CI !== "true" || !/^\d+$/.test(env.CI_JOB_ID ?? "")
-    || !/^[0-9a-f]{40}$/.test(env.CI_COMMIT_SHA ?? "")) throw new Error("Owned isolation requires an exact GitLab job identity.");
+  if (env.CI !== "true" || (env.GITLAB_CI !== "true" && !hostedRunner(env)) || !/^\d+$/.test(env.CI_JOB_ID ?? "")
+    || !/^[0-9a-f]{40}$/.test(env.CI_COMMIT_SHA ?? "")) throw new Error("Owned isolation requires an exact CI job identity.");
   if (env.DOCKER_HOST !== "tcp://docker:2375" || env.DOCKER_TLS_CERTDIR !== "") {
     throw new Error("Owned isolation requires the private job's rootless DinD endpoint.");
   }
@@ -99,7 +108,7 @@ export function localJwt(role, secret) {
 /** Explicit selection prevents recovered production aliases or bypasses leaking into children. @param {NodeJS.ProcessEnv} source */
 export function childBase(source) {
   const result = {};
-  for (const key of ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "CI", "GITLAB_CI", "CI_JOB_ID", "CI_COMMIT_SHA",
+  for (const key of ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "CI", "GITLAB_CI", "GITHUB_ACTIONS", "RUNNER_ENVIRONMENT", "CI_JOB_ID", "CI_COMMIT_SHA",
     "CI_PROJECT_DIR", "CI_PIPELINE_SOURCE", "CI_DEFAULT_BRANCH", "CI_MERGE_REQUEST_TARGET_BRANCH_NAME",
     "CI_PROJECT_ID", "CI_MERGE_REQUEST_PROJECT_ID", "ATC_SUPABASE_CLI_VERSION", "DOCKER_HOST", "DOCKER_TLS_CERTDIR",
     "ATC_COMPARISON_BASE_SHA", "ATC_COMPARISON_BASE_BRANCH", "POLICY_SNAPSHOT_BASE_REF", "MIGRATION_COLLISION_BASE_REF",
