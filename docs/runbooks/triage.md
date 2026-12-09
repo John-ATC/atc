@@ -47,7 +47,7 @@ gh pr list --state open --json number,title,mergeStateStatus,headRefName,statusC
 For each PR, classify:
 
 - **Mergeable + `verify` green** → squash-merge (`gh pr merge <number> --squash --delete-branch`), then close its issues manually with evidence. No judgement needed.
-- **Behind dev** → update exactly once, immediately before its turn to merge (`gh pr update-branch <number> --rebase`); that changes the head and stales every audit marker, so check `scripts/post-audit-comment.sh --check "$PR_URL"` and re-dispatch the audit agents if stale. Never rebase queued PRs proactively.
+- **Behind dev** → no action by itself: a PR may merge while behind (D-415). Update it (`gh pr update-branch <number> --rebase`), once and immediately before its turn to merge, only if it conflicts or `dev` has since changed a file it touches; that changes the head and stales every audit marker, so check `scripts/post-audit-comment.sh --check "$PR_URL"` and re-dispatch the audit agents if stale. Never rebase queued PRs proactively.
 - **`audit_marker_gate` red, everything else green** → read the job log. It names the cause:
   - **Markers missing or stale.** If the PR is Claude-authored, dispatch the audit agents, then re-run the gate job (`pr-workflow.md`, "Re-triggering the gate"). If it comes from anyone but `John-ATC`, surface it: a fork's pull request is never merged on an agent's judgement.
   - **An operator-protected path changed without an `Operator-Approved-Path:` trailer** (#632). Surface it to the operator. Never add the trailer on their behalf without their approval.
