@@ -5,7 +5,7 @@ useDefault = true
 
 [allowlist]
 description = "Preserve the legacy workflow exclusion and two public local-test fixture keys"
-paths = ['''^\.github/workflows/''']
+paths = ['''^\.github/workflows/''', '''^ci/legacy-github-workflows/''']
 regexTarget = "secret"
 regexes = [
   '''^YoOSb0MA3sHr9bR5Li7pLTkMNLfF01LbENEGOrYN99Y=$''',

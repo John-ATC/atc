@@ -9,7 +9,7 @@ import { GET as ragHealth } from "../../../apps/rag/src/app/api/health/route";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const script = path.join(root, "scripts/check-production-version.sh");
-const workflow = fs.readFileSync(path.join(root, ".github/workflows/deploy.yml"), "utf8");
+const workflow = fs.readFileSync(path.join(root, "ci/legacy-github-workflows/deploy.yml"), "utf8");
 const sha = "0123456789abcdef0123456789abcdef01234567";
 const staleSha = "89abcdef0123456789abcdef0123456789abcdef";
 const tempDirs: string[] = [];

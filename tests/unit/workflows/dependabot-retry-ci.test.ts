@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 
-const WORKFLOW = resolve(__dirname, "../../../.github/workflows/dependabot-retry-ci.yml");
+const WORKFLOW = resolve(__dirname, "../../../ci/legacy-github-workflows/dependabot-retry-ci.yml");
 const tempDirs: string[] = [];
 
 function workflowScript(): string {

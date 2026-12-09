@@ -101,6 +101,7 @@ Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
   %w[check-critical-rag-db.ts seed-tier2-test.ts record-contracts.ts].each { |name| FileUtils.cp(File.join(root, "scripts", name), File.join(fixture, "scripts", name)) }
   FileUtils.mkdir_p(File.join(fixture, ".github"))
   FileUtils.cp_r(File.join(root, ".github/workflows"), File.join(fixture, ".github/workflows"))
+  FileUtils.cp_r(File.join(root, "ci/legacy-github-workflows"), File.join(fixture, "ci/legacy-github-workflows"))
   FileUtils.cp(File.join(root, ".gitlab-ci.yml"), File.join(fixture, ".gitlab-ci.yml"))
   %w[renovate.json .gitleaks.toml].each { |name| FileUtils.cp(File.join(root, name), File.join(fixture, name)) }
   JSON.parse(File.read(File.join(root, "ci/gitlab/pipeline-contract.json"))).fetch("helpers").each do |helper|
@@ -109,6 +110,12 @@ Dir.mktmpdir("atc-gitlab-falsifiers-") do |dir|
     FileUtils.cp(File.join(root, name), File.join(fixture, name), preserve: true)
   end
   abort "ERROR: isolated positive contract failed" unless system("ruby", verifier, "--root", fixture)
+  # A legacy workflow copied back under .github/workflows/ is one GitHub can register and run (#674).
+  stray = File.join(fixture, ".github/workflows/deploy.yml")
+  FileUtils.cp(File.join(fixture, "ci/legacy-github-workflows/deploy.yml"), stray)
+  abort "ERROR: validator accepted a legacy workflow under .github/workflows/" if system("ruby", verifier, "--root", fixture, out: File::NULL, err: File::NULL)
+  FileUtils.rm(stray)
+  rejected += 1
   {
     "ci/gitlab/gitleaks-history.ignore" => [
       ->(bytes) { bytes.lines.reject.with_index { |line, index| index == 1 }.join },

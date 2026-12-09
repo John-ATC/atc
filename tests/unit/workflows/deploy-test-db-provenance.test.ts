@@ -9,8 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 
 function loadWorkflow(): string {
   const ref = process.env.DEPLOY_WORKFLOW_REF;
-  if (!ref) return fs.readFileSync(path.join(root, ".github/workflows/deploy.yml"), "utf8");
-  const result = spawnSync("git", ["show", `${ref}:.github/workflows/deploy.yml`], {
+  if (!ref) return fs.readFileSync(path.join(root, "ci/legacy-github-workflows/deploy.yml"), "utf8");
+  const result = spawnSync("git", ["show", `${ref}:ci/legacy-github-workflows/deploy.yml`], {
     cwd: root,
     encoding: "utf8",
   });
