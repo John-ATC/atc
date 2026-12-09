@@ -33,7 +33,7 @@ workflow. Nothing checks that yet.
 | Audit notes | MR notes, single-member private project | PR comments; the gate keeps only comments from the repository's owner or a collaborator (`OWNER`/`COLLABORATOR`: on a user-owned repository, exactly the accounts that can push), because the repository is public |
 | Diff base | `diff_refs.base_sha` | merge base with the target's current tip, fetched in the job and by the publisher |
 | Skipping heavy jobs on doc-only changes | `rules: changes:` | `classify` job outputs; one required check, `verify`, fails if any needed job failed or the classifier did not finish |
-| Unrebased merges | semi-linear merge method | branch protection: "require branches to be up to date" (to configure) |
+| Unrebased merges | semi-linear merge method | not enforced since 2026-12-09 (D-415): the Verify run on `dev` after each merge is the safeguard |
 | New workflow files | — | `.yaml`. The seventeen GitHub-era `*.yml` files, the migration record `ci/gitlab/verify.rb` pins, live in `ci/legacy-github-workflows/`, where GitHub never reads them; `verify.rb` fails if any `*.yml` appears in `.github/workflows/` |
 | `@harvieux/verify-guard` | installed with the job token | not installed (optional dependency, private GitLab repo); no CI job calls it |
 
@@ -121,7 +121,8 @@ by the operator. GitLab no longer verifies merges: each merge to `dev` is copied
 - [x] Actions settings: workflow token read-only by default; approval required for workflow runs
       from all outside collaborators.
 - [x] Make the repository public.
-- [x] Branch protection: `dev` requires the check `verify` and an up-to-date branch. `main` and
+- [x] Branch protection: `dev` requires the check `verify`. The up-to-date requirement was turned
+      off on 2026-12-09 (D-415) and is to be turned back on before #665 lands. `main` and
       `release/*` only refuse force-pushes and deletion, because releases still arrive from
       GitLab as plain copies until #665.
 - [x] Port CLAUDE.md, AGENTS.md, the runbooks and the agent prompts from `glab`/MR to `gh`/PR.

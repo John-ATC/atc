@@ -4,6 +4,24 @@ Newest entries on top.
 
 ---
 
+## D-415 — 2026-12-09 — `dev` no longer requires an up-to-date branch
+
+**Decision.** Branch protection on `dev` keeps the required `verify` check but no longer requires a PR to contain the latest `dev` before merging (`required_status_checks.strict` is `false`). A PR is updated only when it conflicts or `dev` has since changed a file it touches. The operator approved this in conversation on 2026-12-09. The requirement is to be turned back on before the release port (#665) lands.
+
+**Why.**
+- Several sessions are about to work issues in parallel. With the rule on, every merge forces every other open PR through an update, a full workflow run and a re-audit, because a head change stales the hash-bound audit markers.
+- `dev` does not deploy anywhere automatically at the moment (releases are not ported, #665), so a briefly red `dev` blocks merging but ships nothing.
+- The Verify run on `dev` after each merge still tests what `dev` became, and the rule "do not merge while the latest finished Verify run on `dev` is red" stays.
+
+**Rejected.**
+- *Keep the rule (#634).* Safe, but the churn grows with the number of sessions, and it was the main cost named when asking whether parallel sessions could start.
+- *GitHub's merge queue.* Would give both, but is believed unavailable for a repository owned by a personal account; not verified.
+- *Drop the same-file re-audit as well.* Kept: a sibling merge touching the same files genuinely changes what the PR does (#1671 finding 2).
+
+**Related artifacts.** `docs/runbooks/pr-workflow.md` ("Merge queues"), `docs/runbooks/triage.md`, `.claude/commands/issue-sweep.md`, `CLAUDE.md` ("Pull requests" step 6), `docs/cicd/github-actions-port.md`, #634, #665. `AGENTS.md` step 6 still describes the old rule and awaits operator approval to change.
+
+---
+
 ## D-414 — 2026-12-09 — Hosted-runner relaxations for the browser job (`e2e_local`)
 
 **Decision.** On GitHub-hosted runners `e2e_local` runs on `ubuntu-24.04-arm` against a rootful, privileged `docker:28.5.1-dind` service, and skips the resource containment proof through `ci/gitlab/e2e-resource-bounds.sh` (only when `GITHUB_ACTIONS=true` and `GITLAB_CI` is not `true`). It generates a throwaway GitHub App key per run, takes `CI_JOB_ID` from `job.check_run_id`, and runs automatically on every push to `dev` or a release branch, with no `pull_request` trigger and no stored secret. The Postgres client installs from `apt-archive.postgresql.org`. The operator was told of the relaxations and the automatic trigger on 2026-12-09 and had not answered when this merged; either is one line to reverse.
