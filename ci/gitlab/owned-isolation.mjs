@@ -193,7 +193,9 @@ try {
   stage = "official-images";
   for (const image of new Set(Object.values(images))) docker(["pull", "--platform", "linux/arm64", image]);
   resources.network = true;
-  docker(["network", "create", "--internal", "--label", `atc.owned-isolation=${run}`, run]);
+  // A rootful daemon publishes no ports from an internal network, and the launcher reaches every
+  // service through a published port, so on a single-use GitHub VM the network is an ordinary bridge.
+  docker(["network", "create", ...(hosted ? [] : ["--internal"]), "--label", `atc.owned-isolation=${run}`, run]);
   resources.volume = true;
   docker(["volume", "create", "--label", `atc.owned-isolation=${run}`, run]);
   stage = "managed-postgres";

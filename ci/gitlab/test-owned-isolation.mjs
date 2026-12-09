@@ -97,16 +97,34 @@ try {
   }
   assert.equal(hostedRunner({ ...hosted, GITLAB_CI: "true" }), false, "A job that claims both hosts is GitLab's and keeps every requirement.");
   assert.equal(hostedRunner(inputs), false);
+  // The consumer's first act is the protected-ref gate, so it must receive the ref it is judged by (#656).
+  const gate = env => spawnSync("bash", [path.join(root, "ci/gitlab/assert-protected-integration-ref.sh"), "push"], { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" });
+  const pushed = { CI_PIPELINE_SOURCE: "push", CI_DEFAULT_BRANCH: "dev", CI_COMMIT_BRANCH: "dev", CI_COMMIT_REF_PROTECTED: "true" };
+  for (const ref of [{ ...inputs, ...pushed }, { ...hosted, ...pushed },
+    { ...inputs, ...pushed, CI_PIPELINE_SOURCE: "pipeline", CI_COMMIT_BRANCH: "release/1.2.3" }]) {
+    assert.equal(gate(childBase(ref)).status, 0, "A protected dev push or triggered release must pass the consumer's gate.");
+    for (const name of ["CI_COMMIT_BRANCH", "CI_COMMIT_REF_PROTECTED"]) {
+      const dropped = childBase(ref);
+      delete dropped[name];
+      assert.equal(gate(dropped).status, 1, `${name} must reach the consumer.`);
+    }
+  }
+  for (const change of [{ CI_COMMIT_REF_PROTECTED: "false" }, { CI_COMMIT_BRANCH: "feature/x" }, { CI_PIPELINE_SOURCE: "pipeline" }]) {
+    assert.equal(gate(childBase({ ...hosted, ...pushed, ...change })).status, 1, "An unprotected or unreviewed ref must fail the same gate.");
+  }
   for (const [change, pattern] of [[{ DOCKER_HOST: "unix:///var/run/docker.sock" }, /DinD endpoint/], [{ CI_COMMIT_SHA: "abc" }, /exact CI job identity/],
     [{ STRIPE_TEST_SECRET_KEY: "sk_live_unit_control_1234567890123456" }, /Stripe test-mode/], [{ ANTHROPIC_API_KEY: "ci-placeholder" }, /ANTHROPIC_API_KEY/],
     [{ TEST_AUTH_BYPASS_TOKEN: "x" }, /auth bypass/], [{ INNGEST_SIGNING_KEY: "" }, /INNGEST_SIGNING_KEY/]]) {
     rejects(() => checkInputs({ ...hosted, ...change }), pattern);
   }
-  // The launcher consults the host in exactly three places: the containment proof (created and
-  // captured) and the rootless daemon. A fourth use is a wider relaxation and needs its own review.
+  // The launcher consults the host in exactly four places: the containment proof (created and
+  // captured), the rootless daemon and the internal network. A fifth use is a wider relaxation
+  // and needs its own review.
   const launcher = readFileSync(path.join(root, "ci/gitlab/owned-isolation.mjs"), "utf8");
   assert.deepEqual(launcher.split("\n").filter(line => /\bhosted\b/.test(line) && !line.startsWith("const hosted = ")).map(line => line.trim().slice(0, 30)), [
-    "resourceContainment: hosted ? ", "if (hosted) return;", "if (!hosted) resourceBounds = ", 'if (!["aarch64", "arm64"].incl']);
+    "resourceContainment: hosted ? ", "if (hosted) return;", "if (!hosted) resourceBounds = ", 'if (!["aarch64", "arm64"].incl',
+    'docker(["network", "create", .']);
+  assert.match(launcher, /\["network", "create", \.\.\.\(hosted \? \[\] : \["--internal"\]\),/);
   assert.match(launcher, /\(!hosted && !info\.SecurityOptions\.some\(value => value\.includes\("rootless"\)\)\)/);
   const pemFile = path.join(fixture, "provider.pem");
   writeFileSync(pemFile, inputs.GITHUB_APP_PRIVATE_KEY, { mode: 0o600 });
