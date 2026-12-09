@@ -31,6 +31,7 @@ runs:
       shell: bash
       env:
         ATC_JOB: ${{ inputs.job }}
+        ATC_CHECK_RUN_ID: ${{ job.check_run_id }}
       run: ci/github/env.sh "$ATC_JOB"
     - name: Before script
       shell: bash

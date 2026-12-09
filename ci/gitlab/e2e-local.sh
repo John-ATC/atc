@@ -17,7 +17,7 @@ cleanup() {
   ci/gitlab/verify-revision.sh "$CI_COMMIT_SHA" || failed=1
   node ci/gitlab/runtime-evidence.mjs finish "$result" "$exit_signal" "$container" || failed=1
   if [[ -n "$container" ]]; then
-    node ci/gitlab/owned-resource-bounds.mjs e2e final || {
+    ci/gitlab/e2e-resource-bounds.sh final || {
       failed=1
       node ci/gitlab/runtime-evidence.mjs resource-failure || true
     }
@@ -95,7 +95,7 @@ for _ in {1..60}; do
 done
 docker exec "$container" pg_isready -h 127.0.0.1 -p 5432 -U postgres
 node ci/gitlab/runtime-evidence.mjs begin resource-baseline
-node ci/gitlab/owned-resource-bounds.mjs e2e baseline
+ci/gitlab/e2e-resource-bounds.sh baseline
 
 export PGHOST=docker PGPORT=5432 PGUSER=postgres
 export PGRST_DB_URI=postgresql://postgres:postgres@docker:5432/atc_main_test

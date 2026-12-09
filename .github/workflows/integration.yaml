@@ -1,0 +1,114 @@
+# The GitLab `integration` and `browser` stages on GitHub-hosted runners (#664). Each job runs its
+# namesake's script from .gitlab-ci.yml through the shared ci/gitlab helpers; until the GitLab
+# pipeline is retired, a change to a job's commands belongs in both files.
+#
+# There is deliberately no pull_request trigger. The jobs still to come read Environment secrets,
+# and a workflow that never runs for a pull request can never hand them to one, forks included.
+# The helpers check the same thing again: they refuse any ref that is not a protected `dev` or
+# release branch.
+#
+# Not here yet (#664): `database_isolation` needs test-scoped provider credentials, and
+# `test_database_drift` needs the operator to confirm which databases it may read.
+name: Integration
+
+on:
+  push:
+    branches:
+      - dev
+      - "release/[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ATC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  POSTGREST_SHA256: "086e1ce85b597cd69d8e0ed0969abdecb4bc63572eaa63b162c6cfda993c0487"
+  ATC_PGVECTOR_IMAGE: "pgvector/pgvector@sha256:215ae4d47393a980e9ef7ff7760f7dad53ec3e84bceb9fbd45cef34e50b5ba0f"
+  ATC_SUPABASE_CLI_VERSION: "2.109.1"
+
+jobs:
+  # The browser suite against a database and apps this job starts itself. Every credential below
+  # is a placeholder, as on GitLab. The runner is ARM64 because the owned runner was, so the
+  # pinned packages and images are the ones already proven.
+  e2e_local:
+    runs-on: ubuntu-24.04-arm
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 60
+    environment: local-e2e
+    services:
+      # Rootful: the rootless image the owned runner used cannot start on a hosted runner
+      # (its user-namespace setup is refused). The daemon lives and dies with this job's VM.
+      docker:
+        image: docker:28.5.1-dind@sha256:ea9d20492ca1caaaba78e68453433895d256173c79281756e88b745647fcbcfd
+        options: --privileged
+        env:
+          DOCKER_TLS_CERTDIR: ""
+    # Never put DOCKER_HOST here or at workflow level: the runner's own Docker client inherits
+    # job-level variables and would send every step to the service. e2e-local.sh sets it itself.
+    env:
+      CI_ENVIRONMENT_NAME: local-e2e
+      PLATFORM_PRIMARY_DOMAIN: "localhost"
+      PLATFORM_DOMAIN_REGEX: '^([a-z0-9-]+)\.localhost$'
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321"
+      STRIPE_SECRET_KEY: "sk_test_ci-placeholder"
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_ci-placeholder"
+      STRIPE_WEBHOOK_SECRET: "whsec_ci-placeholder"
+      STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_ci-placeholder-connect"
+      INNGEST_SIGNING_KEY: "signkey-ci-placeholder"
+      INNGEST_EVENT_KEY: "eventkey-ci-placeholder"
+      CRON_SECRET: "cron-secret-ci-placeholder"
+      SERVICE_JWT_PRIVATE_KEY: "ci-placeholder-service-jwt-private-key"
+      SERVICE_JWT_KEY_ID_CURRENT: "v1"
+      RAG_SERVICE_URL: "http://localhost:3001"
+      RAG_WEBHOOK_SECRET: "ci-placeholder-rag-webhook-secret"
+      MAIN_APP_ADMIN_API_KEY: "ci-placeholder-admin-api-key"
+      APP_ENCRYPTION_KEY_CURRENT: "YoOSb0MA3sHr9bR5Li7pLTkMNLfF01LbENEGOrYN99Y="
+      APP_ENCRYPTION_KEY_ID_CURRENT: "app-v1"
+      INVITATION_TOKEN_HMAC_KEY: "ci-placeholder-invitation-hmac"
+      ANON_COOKIE_SECRET: "ci-placeholder-anon-cookie-secret-32chars"
+      ANTHROPIC_API_KEY: "sk-ant-ci-placeholder"
+      PLATFORM_PEPPER: "ci-placeholder-pepper"
+      FORENSICS_ENCRYPTION_KEY_CURRENT: "p4zfG+1D1S1KXF33Z9wqwfybOnOVGWe4L1dmRDmVk7s="
+      FORENSICS_ENCRYPTION_KEY_ID_CURRENT: "forensics-v1"
+      OAUTH_MICROSOFT_ENABLED: "false"
+      MICROSOFT_GRAPH_CLIENT_ID: "ci-placeholder-msgraph-client-id"
+      MICROSOFT_GRAPH_CLIENT_SECRET: "ci-placeholder-msgraph-client-secret"
+      GITHUB_APP_ID: "0"
+      GITHUB_APP_INSTALLATION_ID: "0"
+      GITHUB_REPO_OWNER: "ci-placeholder-owner"
+      GITHUB_REPO_NAME: "ci-placeholder-repo"
+      TEST_AUTH_BYPASS_TOKEN: "tier2-local-test-secret"
+      TEST_AUTH_BYPASS_TENANT_ID: "22222222-0000-0000-0000-0000000000a1"
+      TEST_AUTH_BYPASS_USER_ID: "a0000000-0000-0000-0000-0000000000a1"
+      TEST_AUTH_BYPASS_PUBLIC_USER_ID: "b0000000-0000-0000-0000-0000000000b1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-job
+        with:
+          job: e2e_local
+      # The app only needs a well-formed GitHub App key to start: its app id is the placeholder
+      # "0", so no key could authenticate. A key made here and discarded with the job stands in
+      # for the stored one GitLab used, and leaves this job with no secret at all.
+      - run: |
+          key=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null | base64 -w0)
+          echo "::add-mask::$key"
+          export ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64=$key
+          ci/gitlab/e2e-local.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-local
+          path: |
+            playwright-report/
+            test-results/
+            ci-receipts/e2e-local-diagnostic.json
+          retention-days: 7
+          if-no-files-found: ignore
+          include-hidden-files: true

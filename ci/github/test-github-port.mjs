@@ -142,7 +142,7 @@ try {
     writeFileSync(envFile, "");
     await run("bash", ["ci/github/env.sh", "typecheck"], { cwd: root, env: {
       PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_ENV: envFile, GITHUB_SHA: "c".repeat(40), GITHUB_REPOSITORY_ID: "42",
-      GITHUB_REPOSITORY: "o/r", GITHUB_WORKSPACE: root, GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "9", GITHUB_RUN_ATTEMPT: "1",
+      GITHUB_REPOSITORY: "o/r", GITHUB_WORKSPACE: root, GITHUB_SERVER_URL: "https://github.com", ATC_CHECK_RUN_ID: "77",
       ATC_DEFAULT_BRANCH: "dev", GITHUB_REF_TYPE: "branch", GITHUB_REF_NAME: "dev", ...extra } });
     return Object.fromEntries(readFileSync(envFile, "utf8").trim().split("\n").map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   };
@@ -152,6 +152,11 @@ try {
   assert.equal(push.CI_COMMIT_BRANCH, "dev");
   assert.equal(push.CI_COMMIT_REF_PROTECTED, "true");
   assert.equal((await mapped({ GITHUB_EVENT_NAME: "push" })).CI_COMMIT_REF_PROTECTED, "false", "protection is never assumed");
+  // Two jobs of one run that shared a job id would name their containers and receipts alike.
+  assert.equal(push.CI_JOB_ID, "77", "the job id is the job's own check run, not the run");
+  for (const id of ["", "run-9", "0"]) {
+    await assert.rejects(mapped({ GITHUB_EVENT_NAME: "push", ATC_CHECK_RUN_ID: id }), /check run id is missing/, "a missing job id must stop the job, not fall back to a shared one");
+  }
   assert.equal((await mapped({ GITHUB_EVENT_NAME: "workflow_dispatch" })).CI_PIPELINE_SOURCE, "web");
   // A pull request binds to its own head, not GitHub's merge commit, and its diff base is the
   // merge base with the target: the audit publisher derives the same two values.
@@ -172,7 +177,41 @@ try {
   for (const script of helpers) {
     execFileSync("bash", ["-n", path.join(root, "ci/github", script)], { stdio: "pipe" });
   }
-  console.log("OK: GitHub port — classifier, required-check wiring, comment author filter and context mapping.");
+
+  // --- stage 2 (#664): hosted-runner differences in the integration workflow ---------------------
+  // The resource containment proof is skipped only for a job that is on GitHub and not on GitLab;
+  // anywhere else the real measurement runs (and here fails, having nothing to measure).
+  {
+    const bounds = env => spawnSync("bash", ["ci/gitlab/e2e-resource-bounds.sh", "baseline"], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
+    const hosted = bounds({ GITHUB_ACTIONS: "true", GITLAB_CI: "false" });
+    assert.equal(hosted.status, 0, hosted.stderr);
+    assert.match(hosted.stdout, /^SKIP: baseline resource containment is not measured on a GitHub-hosted runner/);
+    for (const env of [{ GITLAB_CI: "true" }, { GITLAB_CI: "true", GITHUB_ACTIONS: "true" }, {}, { GITHUB_ACTIONS: "TRUE" }]) {
+      const measured = bounds(env);
+      assert.equal(measured.status, 1, `the containment proof must run under ${JSON.stringify(env)}`);
+      assert.match(measured.stderr, /owned resource evidence rejected/);
+      assert.doesNotMatch(measured.stdout, /SKIP/);
+    }
+    for (const args of [[], ["e2e"], ["baseline", "final"]]) {
+      const usage = spawnSync("bash", ["ci/gitlab/e2e-resource-bounds.sh", ...args], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, GITHUB_ACTIONS: "true" } });
+      assert.equal(usage.status, 2, "an unknown phase must not be skipped as if it had been measured");
+    }
+    const script = readFileSync(path.join(root, "ci/gitlab/e2e-local.sh"), "utf8");
+    assert.equal(script.match(/e2e-resource-bounds\.sh (baseline|final)/g)?.length, 2);
+    assert.doesNotMatch(script, /owned-resource-bounds\.mjs/, "e2e-local.sh must reach the proof only through the host check");
+  }
+  // The jobs still to come read Environment secrets, which a pull_request trigger would offer to
+  // any fork; and a job-level DOCKER_HOST redirects the runner's own Docker client and breaks every step.
+  {
+    const workflow = readFileSync(path.join(root, ".github/workflows/integration.yaml"), "utf8").split("\n").filter(line => !/^\s*#/.test(line)).join("\n");
+    const triggers = workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:"));
+    assert.match(triggers, /^\non:\n  push:\n    branches:\n      - dev\n      - "release\/\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+"\n$/, "integration.yaml may run on pushes to dev and release branches only");
+    assert.doesNotMatch(workflow, /pull_request|workflow_run|issue_comment/);
+    assert.doesNotMatch(workflow, /^\s*DOCKER_HOST:/m);
+    assert.match(workflow, /^    environment: local-e2e$/m);
+    assert.doesNotMatch(workflow, /secrets\./, "e2e_local runs on placeholders; a stored secret here needs its own review");
+  }
+  console.log("OK: GitHub port — classifier, required-check wiring, comment author filter, context mapping and the integration workflow.");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
