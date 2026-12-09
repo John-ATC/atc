@@ -12,7 +12,7 @@ const repo = path.join(temp, "repo");
 const origin = path.join(temp, "origin.git");
 mkdirSync(repo);
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-  !/^(CI_|ATC_COMPARISON_|POLICY_SNAPSHOT_BASE_REF|MIGRATION_COLLISION_BASE_REF|MEMORY_COLLISION_BASE_REF|MIGRATION_LEDGER_BASE_REF|SUPABASE_|GITLAB_CI)/.test(key)));
+  !/^(CI_|ATC_COMPARISON_|POLICY_SNAPSHOT_BASE_REF|MIGRATION_COLLISION_BASE_REF|MEMORY_COLLISION_BASE_REF|MIGRATION_LEDGER_BASE_REF|SUPABASE_|GITLAB_CI|GITHUB_ACTIONS)/.test(key)));
 env.GITLAB_CI = "true";
 env.CI_PIPELINE_SOURCE = "merge_request_event";
 env.CI_DEFAULT_BRANCH = "trunk";
@@ -89,18 +89,21 @@ try {
       cpSync(path.join(root, "scripts", file), path.join(repo, "scripts", file));
     }
     const scripts = ["check-policy-snapshot.ts", "check-migration-collision.ts", "check-memory-decision-collision.ts", "check-migration-ledger.ts"];
-    for (const script of scripts) {
+    // GitHub Actions maps its context onto the same CI_* names (ci/github/env.sh), so every
+    // case must fail closed under either host's marker (#676).
+    const hosts = [{}, { GITLAB_CI: "false", GITHUB_ACTIONS: "true" }];
+    for (const script of scripts) for (const host of hosts) {
       const command = `node --import tsx scripts/${script}${script.includes("ledger") ? " --target=rag" : ""}`;
-      const noBindings = run("bash", ["-ec", command], {}, false);
+      const noBindings = run("bash", ["-ec", command], host, false);
       assert.match(noBindings.stderr, /must bind the fetched target commit/);
       // The real ledger sees no new RAG migrations and requires no DB request.
-      const result = run("bash", ["-ec", `${before}\n${command}`], { SUPABASE_RAG_DB_URL: "postgres://unused.invalid/test" }, script.includes("ledger"));
+      const result = run("bash", ["-ec", `${before}\n${command}`], { ...host, SUPABASE_RAG_DB_URL: "postgres://unused.invalid/test" }, script.includes("ledger"));
       if (script.includes("collision")) assert.match(result.stderr, script.includes("memory") ? /already exists/ : /collides with/);
       if (script.includes("policy")) assert.match(result.stderr, /RLS snapshot not regenerated/);
-      // The origin/dev fallback remains available to historical GitHub callers.
+      // Outside CI (a local `pnpm verify`) the origin/dev fallback stays available.
       run("bash", ["-ec", command], { GITLAB_CI: "false" });
-      run("bash", ["-ec", `${before}\nexport ATC_COMPARISON_BASE_BRANCH=trunk\n${command}`], {}, false);
-      run("bash", ["-ec", `${before}\ngit update-ref refs/remotes/origin/release/1.2.3 ${common}\n${command}`], {}, false);
+      run("bash", ["-ec", `${before}\nexport ATC_COMPARISON_BASE_BRANCH=trunk\n${command}`], host, false);
+      run("bash", ["-ec", `${before}\ngit update-ref refs/remotes/origin/release/1.2.3 ${common}\n${command}`], host, false);
     }
   }
   console.log(`OK: ${checks} fresh-Git comparison-base checks; effective before_script exports preserved${consumers ? "; four actual guard consumers exercised" : ""}.`);

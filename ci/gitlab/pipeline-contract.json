@@ -1483,7 +1483,7 @@
       "path": "ci/gitlab/test-bootstrap-install-profile.mjs"
     },
     {
-      "sha256": "7d4a3c303ebcfa6aeb6d8e0943cd1b03697aa0f3493869cab6bc772a74b6d9a9",
+      "sha256": "10103ffec94469ea7c0e478bf4d53f37bf2a372b99c05417b8360b40028a9525",
       "path": "ci/gitlab/test-comparison-base.mjs"
     },
     {
@@ -1607,7 +1607,7 @@
       "path": "scripts/check-policy-snapshot.ts"
     },
     {
-      "sha256": "3bd1c6760dc77ec27f958807fb0a0e6411a14e6e43d9ac1e6f4af96428a0e290",
+      "sha256": "6e739ddc3de94ecd8179c8baf4a617c52ef8cc6cbb70a8e7f77724f07ac21a16",
       "path": "scripts/lib/ci-comparison-base.ts"
     },
     {
