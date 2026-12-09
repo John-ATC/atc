@@ -17,6 +17,7 @@ session; keep it lean.
 
 ## Entries
 
+- D-414 — 2026-12-09 — **Browser job on hosted runners.** `e2e_local` runs on every `dev`/release push on `ubuntu-24.04-arm` with rootful dind; the Mac's containment proof is skipped on GitHub only; throwaway app key, no stored secret. `test_database_drift` waits on #685.
 - D-413 — 2026-12-09 — **Legacy GitHub workflows moved, not deleted.** The seventeen pre-2026-10 `*.yml` files live in `ci/legacy-github-workflows/`; `verify.rb` fails on any `*.yml` in `.github/workflows/`. Deletion waits for #667.
 - D-412 — 2026-12-09 — **GitHub cutover done after stage 1 only; GitLab no longer verifies.** Repo public, `dev` requires hosted `verify`; each `dev` merge is copied to GitLab with `git push -o ci.skip`. Releases stay on the GitLab pipeline (operator-started) until #665; integration (#664) and scheduled (#666) jobs unported; Dependabot paused. Issues `#1`–`#671` match on both hosts; new issues go on GitHub. Follow-ups #673, #674.
 - D-411 — 2026-12-08 — **ATC moves to GitHub (`John-ATC/atc`, public); CI on GitHub-hosted runners; GitLab kept as a mirror.** ATC only. New `.github/workflows/*.yaml` run the `ci/gitlab/*` helpers through a `ci/github/` shim; no pinned file changes. Verify stage first; until release jobs are ported, production releases are manual and operator-approved. `#1`–`#663` keep their numbers. Residual: a PR runs its own gate, so agents never merge a fork's PR (#669). Reverses [[D-387]]'s host for ATC. `docs/cicd/github-actions-port.md`.

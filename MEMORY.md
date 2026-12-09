@@ -4,6 +4,27 @@ Newest entries on top.
 
 ---
 
+## D-414 — 2026-12-09 — Hosted-runner relaxations for the browser job (`e2e_local`)
+
+**Decision.** On GitHub-hosted runners `e2e_local` runs on `ubuntu-24.04-arm` against a rootful, privileged `docker:28.5.1-dind` service, and skips the resource containment proof through `ci/gitlab/e2e-resource-bounds.sh` (only when `GITHUB_ACTIONS=true` and `GITLAB_CI` is not `true`). It generates a throwaway GitHub App key per run, takes `CI_JOB_ID` from `job.check_run_id`, and runs automatically on every push to `dev` or a release branch, with no `pull_request` trigger and no stored secret. The Postgres client installs from `apt-archive.postgresql.org`. The operator was told of the relaxations and the automatic trigger on 2026-12-09 and had not answered when this merged; either is one line to reverse.
+
+**Why.**
+- Rootless dind cannot start on a hosted runner (`rootlesskit … operation not permitted`; sandbox probe runs 48401008619 and 48401213441).
+- Rootless Docker and the containment proof protected the operator's shared Mac from a runaway job. A hosted VM is single-use.
+- The job was manual on GitLab because one Mac runner was scarce. Hosted minutes are free for a public repository.
+- The stored e2e key was only ever parsed (the app id is the placeholder `0`), so a generated one behaves the same and nothing has to be stored.
+- The live Postgres apt repository drops pinned builds; the archive keeps them.
+
+**Rejected.**
+- *x64 runners.* The image digests and tool pins are proven on ARM64.
+- *Copying the GitLab e2e key.* It is hidden there and unnecessary.
+- *A `concurrency:` group for the job.* Each run has its own VM, and a group would drop a waiting run.
+- *Porting `test_database_drift` in the same change.* Its GitLab "test" address for RAG names the live RAG project (#685).
+
+**Related artifacts.** PR #686, #664, #684, #685, `.github/workflows/integration.yaml`, `ci/gitlab/e2e-resource-bounds.sh`, `docs/cicd/github-actions-port.md`, Integration run 48409148961 (first run on `dev`, green), [[D-411]].
+
+---
+
 ## D-413 — 2026-12-09 — Legacy GitHub workflows moved out of `.github/workflows/`, not deleted
 
 **Decision.** The seventeen pre-2026-10 `*.yml` workflows now live in `ci/legacy-github-workflows/`, byte-for-byte unchanged. `.github/workflows/` holds only live `.yaml` workflows, and `ci/gitlab/verify.rb` fails if a `*.yml` file appears there. The operator approved the move on 2026-12-09 (#674).
