@@ -22,6 +22,10 @@
 /ci/github/verify-audit-markers.sh @jharvieux
 /ci/github/pr-notes.sh @jharvieux
 /ci/github/post-audit-comment.sh @jharvieux
+# Two inputs the gate trusts (#679): the entry point that routes a publish to the script above,
+# and the classifier whose wrong "false" skips the heavy jobs.
+/scripts/post-audit-comment.sh @jharvieux
+/ci/github/classify.mjs @jharvieux
 /scripts/staging-fixups.sql @jharvieux
 # §28.22 NEXT_PUBLIC_* discipline — any change to the env schema or its
 # .env.example needs operator review so a new NEXT_PUBLIC_* var can't slip

@@ -15,7 +15,7 @@ const tmp = mkdtempSync(path.join(tmpdir(), "atc-github-port-"));
 const ci = readFileSync(path.join(root, ".gitlab-ci.yml"), "utf8");
 
 try {
-  // --- protected paths: a change to the live gate scripts must need the operator (#673) ------
+  // --- protected paths: a change to the live gate scripts must need the operator (#673, #679) ------
   // Unlisted, a pull request could rewrite the gate that judges it, or the filter that decides
   // whose comments count as audit markers, with no approval step at all.
   {
@@ -33,7 +33,7 @@ try {
     const base = git("rev-parse", "HEAD");
     const check = () => spawnSync("bash", ["ci/gitlab/check-protected-paths.sh"], { cwd: repo, encoding: "utf8",
       env: { PATH: process.env.PATH, CI_MERGE_REQUEST_DIFF_BASE_SHA: base, CI_COMMIT_SHA: git("rev-parse", "HEAD") } });
-    for (const file of ["ci/github/verify-audit-markers.sh", "ci/github/pr-notes.sh", "ci/github/post-audit-comment.sh"]) {
+    for (const file of ["ci/github/verify-audit-markers.sh", "ci/github/pr-notes.sh", "ci/github/post-audit-comment.sh", "scripts/post-audit-comment.sh", "ci/github/classify.mjs"]) {
       writeFileSync(path.join(repo, file), "changed\n");
       git("commit", "-qam", `Change ${file}`);
       const refused = check();
