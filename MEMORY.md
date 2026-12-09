@@ -4,6 +4,24 @@ Newest entries on top.
 
 ---
 
+## D-412 — 2026-12-09 — GitHub cutover happens after stage 1; GitLab stops verifying and receives copies only
+
+**Decision.** ATC cut over to `github.com/John-ATC/atc` on 2026-12-09 with only the verify stage ported (D-411 planned the cutover after all four stages). The repository is public; `dev` requires the hosted `verify` check. GitLab runs no verification any more: each merge to `dev` is copied there with `git push -o ci.skip`. Releases stay on the GitLab pipeline, started by the operator, until #665; the integration and browser jobs (#664) and the scheduled jobs (#666) run nowhere automatically until ported. Dependabot version updates are paused until #666.
+
+**Why.**
+- The operator plans no release soon, so the one real cost of an early cutover — releases straddling two hosts — does not bite, and porting the release automation can come last.
+- GitLab had no pipeline schedules at all, so the nightly, contract, drift and advisor jobs were already not running there; an early cutover loses nothing on that side.
+- It takes merge-request pipelines off the Mac at once, which was the point of the move, and ends the period in which every new GitLab issue needed re-importing to keep numbers aligned.
+
+**Rejected.**
+- *Cut over after stages 2–4 (the D-411 plan).* Weeks more of CI on the Mac and of dual bookkeeping, to avoid a release-time risk that is not scheduled.
+- *Keep GitLab verifying each mirrored merge.* It would keep the Mac runners busy re-checking what the hosted run already checked.
+- *Leave Dependabot running.* The audit gate exempts no author, so every one of its pull requests would fail the required check.
+
+**Related artifacts.** PR #672 (instruction files, cutover record), `docs/cicd/github-actions-port.md` (checklist as executed), [[D-411]], #663, #664, #665, #666, #673 (protected-path list does not cover the GitHub gate scripts), #674 (legacy workflows cannot be disabled until GitHub registers them).
+
+---
+
 ## D-411 — 2026-12-08 — ATC moves to GitHub (`John-ATC/atc`, public) with CI on GitHub-hosted runners; GitLab stays as a mirror
 
 **Decision.** ATC, and only ATC, moves from `gitlab.com/harvieux-enterprises-group/atc` to `github.com/John-ATC/atc` as a public repository, and its CI moves from the owned Mac runners to GitHub-hosted Actions runners. GitLab is kept as a mirror. The CI port is additive and staged: new `.github/workflows/*.yaml` run the existing `ci/gitlab/*` helper scripts through a small `ci/github/` shim, the verify stage first; integration, deploy/release and scheduled jobs follow. Until the release jobs are ported and proven, a production release is a manual, operator-approved procedure. This reverses [[D-387]]'s choice of host for ATC; its controls (audit gate, protected paths, pinned CI contract) carry over, with one residual that a public repository widens: a pull request runs its own copy of the workflow and of the gate scripts ([[D-409]] recorded the same for GitLab), so the gate is trustworthy only for pull requests whose code is trusted. Agents never merge a pull request from another repository, outside contributors' runs will need operator approval once that repository setting is made at cutover (it is on the checklist, not yet in force), and moving the gate out of the pull request's reach is #669. [[D-410]]'s job-token push has no GitHub equivalent yet: release automation is #665.

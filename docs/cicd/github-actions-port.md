@@ -90,9 +90,9 @@ by the operator. GitLab no longer verifies merges: each merge to `dev` is copied
       registered when the first pull request opened and were disabled then (ci, codeql,
       dependabot-automerge, dependency-review, deploy, e2e, pr-audit-section-check); no secret
       exists in the repository, so none could deploy.
-- [ ] Right after the first merge to `dev`: the other ten (eight scheduled, plus inngest-sync and
-      release) register on that push. List them (`gh api repos/John-ATC/atc/actions/workflows`)
-      and disable every one except `verify.yaml` before a schedule fires.
+- [ ] The other ten (eight scheduled, plus inngest-sync and release) were still unregistered after
+      the first merge to `dev` (#672), so they could not be disabled. An hourly local task
+      disables any that appears; removing the files is #674.
 - [x] Dependabot version updates paused (`open-pull-requests-limit: 0`) until #666.
 - [x] Actions settings: workflow token read-only by default; approval required for workflow runs
       from all outside collaborators.
@@ -101,12 +101,12 @@ by the operator. GitLab no longer verifies merges: each merge to `dev` is copied
       `release/*` only refuse force-pushes and deletion, because releases still arrive from
       GitLab as plain copies until #665.
 - [x] Port CLAUDE.md, AGENTS.md, the runbooks and the agent prompts from `glab`/MR to `gh`/PR.
-- [ ] Soon after, in its own pull request: `persist-credentials: false` on every `actions/checkout`. The
-      two target-branch fetches (`ci/github/env.sh`, `ci/gitlab/comparison-base.sh`) need the
-      stored token while the repository is private and nothing once it is public.
+- [x] `persist-credentials: false` on every `actions/checkout`. The two target-branch fetches
+      (`ci/github/env.sh`, `ci/gitlab/comparison-base.sh`) needed the stored token while the
+      repository was private and need nothing now that it is public.
 - [x] Point `origin` at GitHub (remote `gitlab` = the old home); keep GitLab as a push mirror.
-      GitLab `dev` accepts pushes from Maintainers. Not yet exercised: the first mirror push,
-      with `-o ci.skip`, happens when the first pull request merges.
+      GitLab `dev` accepts pushes from Maintainers. The first mirror push (#672's merge,
+      `7a958968`) created GitLab pipeline 3173246380 with status `skipped`.
 - [ ] Stages 2–4 (#664, #665, #666). Actions secrets come with them (names starting `GITHUB_` are
       not allowed there; the four `GITHUB_APP_*`/`GITHUB_REPO_*` variables need new names).
 - [ ] Delete `John-ATC/atc-ci-sandbox`.
