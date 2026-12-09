@@ -59,7 +59,7 @@ workflow. Nothing checks that yet.
      target-branch fetch needs one in a private repository).
    - `test_database_drift` — not built. On GitLab its `SUPABASE_RAG_TEST_DB_URL` points at the
      same Supabase project as the live RAG database, so copying it would put a credential for a
-     live database into GitHub. The operator decides first (#664).
+     live database into GitHub. The operator decides first (#685).
    - `database_isolation` — not built. It refuses placeholder provider credentials, the stored
      ones are hidden on GitLab and cannot be read back, and `owned-isolation.mjs` and
      `owned-resource-bounds.mjs` assert the owned runner's rootless ARM64 daemon throughout.
@@ -148,6 +148,10 @@ unit test: the sandbox runs above are their only proof.
 ## Follow-ups
 
 - #664 — stage 2: `e2e_local` is ported; `test_database_drift` and `database_isolation` remain.
+- #684 — the tool profiles' Debian package pins can vanish from the live repositories; the Postgres
+  client now comes from the apt archive, the rest does not.
+- #685 — the CI variable `SUPABASE_RAG_TEST_DB_URL` names the shared RAG database; blocks
+  `test_database_drift`.
 - #665 — stage 3: staging/production deploy and release automation. Until it lands, a production
   release is manual and operator-approved (D-411).
 - #666 — stage 4: scheduled jobs; Dependabot or Renovate.
