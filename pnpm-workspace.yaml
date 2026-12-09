@@ -11,6 +11,20 @@ overrides:
   # regardless. Pin >=11.1.1 across all transitive paths to clear audit.
   # Also patches the dev-only @lhci/cli>uuid path.
   uuid: ">=11.1.1"
+  # #663 — cross-spawn >=7.0.0 <7.1.0 has GHSA-ghv9-86vm-4v8m (critical, command injection
+  # when spawning batch files on Windows). Nothing here runs on Windows, but
+  # `pnpm audit --audit-level=critical` gates every pipeline. Stay on the 7.x line: 8.0.0
+  # shipped the same day and its parents (execa, foreground-child) declare ^7.
+  cross-spawn: ">=7.1.0 <8"
+  # #663 — dependency_review (`pnpm audit --audit-level=high`) runs on any MR that changes the
+  # lockfile, and failed on ws GHSA-37g9-w4hg-h9qr, already on dev on both the 7.x and 8.x
+  # lines (dev-only, under @lhci/cli > lighthouse). Each override stays inside the major its
+  # parent asks for. The third high on dev, unzipper GHSA-2756-j7rr-9464 under exceljs, cannot
+  # be fixed this way: exceljs declares ^0.10.11, the fix exists only in 0.12.4+, and 0.12
+  # breaks `next build` (it adds a require of @aws-sdk/client-s3 that Turbopack resolves). It is
+  # suppressed below with operator approval (#670).
+  "ws@>=7.0.0 <7.5.14": ">=7.5.14 <8"
+  "ws@>=8.0.0 <8.23.0": ">=8.23.0 <9"
   # Security patches for transitive deps flagged by Dependabot on pnpm-lock.yaml:
   #   undici  GHSA-vxpw-j846-p89q / -hm92-r4w5-c3mj / -vmh5-mc38-953g (high);
   #           #638 GHSA-2m5v-pch6-74hx / -4w7w-5xrc-9h26 / -qrxm-fqhp-jwvm / -xjj6-f33q-929c
@@ -74,9 +88,12 @@ allowBuilds:
   sharp: true
   tesseract.js: true
   unrs-resolver: true
-# Advisories with NO fixed release, suppressed with operator approval. Each entry names
+# Advisories with no fixed release, or none this repo can adopt yet, suppressed with operator approval. Each entry names
 # its removal issue and expiry; the ledger is docs/security/cve-suppressions.md.
 auditConfig:
   ignoreGhsas:
     # picomatch ReDoS: dev tooling only, no fixed release on npm (#641, expires 2026-12-17)
     - GHSA-fc5q-39xc-vjpf
+    # unzipper path-validation bypass: the fixed 0.12 breaks next build; exceljs's streaming
+    # reader, its only user, is never called (#670, expires 2027-03-08)
+    - GHSA-2756-j7rr-9464

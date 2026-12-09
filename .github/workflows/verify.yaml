@@ -1,0 +1,473 @@
+# The GitLab `verify` stage on GitHub-hosted runners. Each job runs the same commands as its
+# namesake in .gitlab-ci.yml, in the same pinned image, through the shared ci/gitlab helpers;
+# ci/github/ holds only what differs between the hosts. Until the GitLab pipeline is retired,
+# a change to a job's commands belongs in both files.
+#
+# The extension is .yaml on purpose: ci/gitlab/verify.rb pins the seventeen GitHub-era *.yml
+# workflows as the migration record, and those are disabled on GitHub (repository setting).
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches:
+      - dev
+      - "release/[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ATC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  ATC_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  ATC_PR_NUMBER: ${{ github.event.pull_request.number }}
+  INNGEST_SERVE_URL: "https://ai-travelconcierge.com/api/inngest"
+  PRODUCTION_HEALTH_URL: "https://ai-travelconcierge.com/api/health"
+  RAG_PRODUCTION_HEALTH_URL: "https://rag.ai-travelconcierge.com/api/health"
+  POSTGREST_SHA256: "086e1ce85b597cd69d8e0ed0969abdecb4bc63572eaa63b162c6cfda993c0487"
+  ATC_GITLEAKS_VERSION: "8.24.3"
+  ATC_VERCEL_CLI_VERSION: "63.1.2"
+  ATC_SEMGREP_VERSION: "1.180.0"
+  ATC_RENOVATE_VERSION: "44.149.3"
+
+jobs:
+  # Which jobs this change needs. A skipped job reports as passing, so every doubt here
+  # resolves to "run it" (ci/github/classify.mjs), and `verify` below fails if this job does.
+  classify:
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 10
+    outputs:
+      code: ${{ steps.flags.outputs.code }}
+      unit: ${{ steps.flags.outputs.unit }}
+      memory: ${{ steps.flags.outputs.memory }}
+      deps: ${{ steps.flags.outputs.deps }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: classify
+          before: revision
+      - id: flags
+        run: |
+          if [[ "$CI_PIPELINE_SOURCE" == merge_request_event ]]; then
+            node ci/github/classify.mjs "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "$CI_COMMIT_SHA"
+          else
+            node ci/github/classify.mjs --all
+          fi
+
+  guards_build:
+    needs: classify
+    if: needs.classify.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 60
+    env:
+      PLATFORM_PRIMARY_DOMAIN: "ci.example.com"
+      PLATFORM_DOMAIN_REGEX: '^([a-z0-9-]+)\.ci\.example\.com$'
+      NEXT_PUBLIC_SUPABASE_URL: "https://ci.supabase.co"
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "ci-placeholder-anon-key"
+      SUPABASE_SERVICE_ROLE_KEY: "ci-placeholder-service-role-key"
+      STRIPE_SECRET_KEY: "sk_test_ci-placeholder"
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_ci-placeholder"
+      STRIPE_WEBHOOK_SECRET: "whsec_ci-placeholder"
+      STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_ci-placeholder-connect"
+      INNGEST_SIGNING_KEY: "signkey-ci-placeholder"
+      INNGEST_EVENT_KEY: "eventkey-ci-placeholder"
+      SERVICE_JWT_PRIVATE_KEY: "ci-placeholder-service-jwt-private-key"
+      SERVICE_JWT_KEY_ID_CURRENT: "v1"
+      RAG_SERVICE_URL: "https://rag.ci.example.com"
+      RAG_WEBHOOK_SECRET: "ci-placeholder-rag-webhook-secret"
+      SUPABASE_RAG_URL: "https://ci-rag.supabase.co"
+      SUPABASE_RAG_SERVICE_ROLE_KEY: "ci-placeholder-rag-service-role-key"
+      SERVICE_JWT_PUBLIC_KEY: "ci-placeholder-service-jwt-public-key"
+      SERVICE_JWT_ACCEPTED_KEY_IDS: "v1"
+      REDIS_URL: "redis://localhost:6379"
+      MAIN_APP_URL: "https://ci.example.com"
+      MAIN_APP_ADMIN_API_KEY: "ci-placeholder-admin-api-key"
+      OPENAI_API_KEY: "ci-placeholder-openai-api-key"
+      OPENAI_EMBEDDING_MODEL: "text-embedding-3-small"
+      SUPABASE_RAG_ANON_KEY: "ci-placeholder-rag-anon-key"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: guards_build
+      - name: Script
+        run: |
+          pnpm lint:migrations
+          pnpm check:policy-snapshot
+          pnpm check:migration-collision
+          pnpm check:memory-decision-collision
+          pnpm check:dropped-columns
+          pnpm check:column-readers
+          pnpm check:ambiguous-embeds
+          pnpm check:duplication
+          pnpm check:server-only
+          pnpm check:d091
+          pnpm check:permission-matrix
+          pnpm check:admin-auth
+          pnpm check:error-egress
+          pnpm check:unbounded-select
+          pnpm check:serial-await
+          pnpm check:rls-policy-semantics
+          pnpm check:extension-manifest
+          pnpm check:mocked-tenant-tests
+          pnpm check:app-router-boundaries
+          pnpm check:pii-columns
+          pnpm check:env-schema
+          pnpm check:job-service-role-tenant
+          pnpm check:url-validator
+          pnpm check:rate-limit-store
+          pnpm check:webhook-replay
+          pnpm check:ai-purpose
+          pnpm check:auth-error
+          pnpm check:debug-routes
+          pnpm check:lifecycle-scripts
+          pnpm check:help-screenshots
+          pnpm test:error-injection
+          pnpm test:rag
+          ci/gitlab/run-workspace.sh build
+          pnpm scan:bundle-secrets
+
+  typecheck:
+    needs: classify
+    if: needs.classify.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: typecheck
+      - name: Script
+        run: |
+          node ci/gitlab/test-workspace-resources.mjs
+          ci/gitlab/run-workspace.sh typecheck
+
+  lint:
+    needs: classify
+    if: needs.classify.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: lint
+      - name: Script
+        run: |
+          pnpm -r lint
+
+  unit_tests:
+    needs: classify
+    if: needs.classify.outputs.unit == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: unit_tests
+      - name: Script
+        run: |
+          node ci/gitlab/test-bootstrap-install-profile.mjs
+          node ci/gitlab/test-comparison-base.mjs --consumers
+          node ci/gitlab/test-owned-isolation.mjs --consumers
+          node ci/gitlab/test-nightly-arguments.mjs
+          pnpm vitest run tests/unit/scripts/check-critical-rag-db.test.ts tests/unit/workflows/deploy-test-db-provenance.test.ts tests/unit/workflows/gitlab-ci-provenance.test.ts
+          pnpm test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 7
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  secret_scan:
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: secret_scan
+          before: revision tools
+      - name: Script
+        run: |
+          command -v gitleaks
+          ci/gitlab/require-vars.sh ATC_GITLEAKS_VERSION
+          test "$(gitleaks version)" = "$ATC_GITLEAKS_VERSION"
+          ci/gitlab/test-gitleaks-fail-closed.sh
+          ci/gitlab/scan-secrets.sh
+
+  cve_scan:
+    needs: classify
+    if: needs.classify.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: cve_scan
+      - name: Script
+        run: |
+          pnpm audit --audit-level=critical
+          pnpm audit --audit-level=high --json > pnpm-audit-high.json || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pnpm-audit-high
+          path: pnpm-audit-high.json
+          retention-days: 7
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  dependency_review:
+    needs: classify
+    if: needs.classify.outputs.deps == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: dependency_review
+      - name: Script
+        run: |
+          pnpm audit --audit-level=high
+
+  contract_tests:
+    needs: classify
+    if: needs.classify.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: contract_tests
+      - name: Script
+        run: |
+          pnpm test:contracts
+
+  classification_guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: classification_guard
+          before: revision
+      - name: Script
+        run: |
+          node ci/gitlab/test-docs-only-classification.mjs
+
+  memory_guard:
+    needs: classify
+    if: needs.classify.outputs.memory == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: memory_guard
+          before: revision tools base
+      - name: Script
+        run: |
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-memory-decision-collision.ts > memory-guard.log 2>&1 || { cat memory-guard.log; exit 1; }
+          cat memory-guard.log
+          grep -q "ok — no duplicate D-number vs base" memory-guard.log
+          grep -q "ok — MEMORY.md and the index files' header sets match" memory-guard.log
+
+  audit_marker_gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: audit_marker_gate
+          before: tools
+      - name: Script
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ci/github/verify-audit-markers.sh
+
+  gitlab_migration_validation:
+    needs: classify
+    if: needs.classify.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: gitlab_migration_validation
+          before: revision tools
+      - name: Script
+        run: |
+          ruby ci/gitlab/verify.rb
+          ruby ci/gitlab/verify-falsifiers.rb
+          ci/gitlab/test-pg-restore-filter.sh
+          ci/gitlab/test-docker-api-ready.sh
+          node ci/gitlab/test-audit-roundtrip.mjs
+          node ci/gitlab/test-git-metadata.mjs
+          node ci/gitlab/test-comparison-base.mjs
+          node ci/gitlab/test-test-drift.mjs
+          node ci/gitlab/test-release-branch.mjs
+          node ci/gitlab/test-release-merge-back.mjs
+          node ci/gitlab/test-owned-isolation.mjs
+          node ci/gitlab/test-e2e-github-key.mjs
+          node ci/gitlab/test-runtime-evidence.mjs
+          node ci/gitlab/test-owned-resource-bounds.mjs
+
+  semgrep_source_analysis:
+    needs: classify
+    if: needs.classify.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: semgrep_source_analysis
+      - name: Script
+        run: |
+          ci/gitlab/require-vars.sh ATC_SEMGREP_VERSION
+          test "$(printf '%s' "$ATC_SEMGREP_VERSION" | grep -Ec '^[0-9]+\.[0-9]+\.[0-9]+$')" = 1
+          python3 -m venv .semgrep-venv
+          .semgrep-venv/bin/pip install --disable-pip-version-check "semgrep==${ATC_SEMGREP_VERSION}"
+          .semgrep-venv/bin/semgrep scan --strict --error --metrics=off --config ci/gitlab/semgrep.yml --json-output=semgrep.json apps packages scripts
+          ci/gitlab/test-semgrep-fail-closed.sh .semgrep-venv/bin/semgrep
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: semgrep
+          path: semgrep.json
+          retention-days: 14
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  # GitHub-only: the pieces under ci/github/ have no GitLab namesake to inherit tests from.
+  github_port_tests:
+    needs: classify
+    if: needs.classify.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-job
+        with:
+          job: github_port_tests
+          before: revision
+      - name: Script
+        run: node ci/github/test-github-port.mjs
+
+  # The one required status check. Skipped jobs are fine (not needed for this change);
+  # a failed or cancelled one is not, and neither is a classifier that did not finish.
+  verify:
+    if: always()
+    needs:
+      - classify
+      - guards_build
+      - typecheck
+      - lint
+      - unit_tests
+      - secret_scan
+      - cve_scan
+      - dependency_review
+      - contract_tests
+      - classification_guard
+      - memory_guard
+      - audit_marker_gate
+      - gitlab_migration_validation
+      - semgrep_source_analysis
+      - github_port_tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every needed job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e '.classify.result == "success" and all(.[]; .result == "success" or .result == "skipped")' >/dev/null
