@@ -59,7 +59,8 @@ The comments are **summaries** (scope, finding one-liners, standalone `Status` l
 - the env schemas and `.env.example` files (the §28.22 `NEXT_PUBLIC_*` discipline);
 - `scripts/staging-fixups.sql`;
 - the secret-rotation and Stripe price runbooks;
-- the list itself, the checker, and the gate scripts that enforce it: `ci/github/verify-audit-markers.sh`, the comment-author filter `ci/github/pr-notes.sh`, the publisher `ci/github/post-audit-comment.sh`, and `ci/gitlab/verify-audit-markers.sh`, which the GitHub gate still takes its document classifier from.
+- the list itself, the checker, and the gate scripts that enforce it: `ci/github/verify-audit-markers.sh`, the comment-author filter `ci/github/pr-notes.sh`, the publisher `ci/github/post-audit-comment.sh`, and `ci/gitlab/verify-audit-markers.sh`, which the GitHub gate still takes its document classifier from;
+- two inputs the gate trusts: `scripts/post-audit-comment.sh` (routes a publish to the publisher) and `ci/github/classify.mjs` (decides which jobs run). The other inputs (`ci/github/env.sh`, `ci/github/before.sh`, `ci/gitlab/audit-diff-hash.sh`, `ci/gitlab/check-audit-notes.mjs`) were left off on purpose to keep the list short (#679).
 
 The list stays at `.gitlab/CODEOWNERS`, a path GitHub does not read, on purpose: the operator and the agents share one account, so a code-owner review could never be an independent approval. Enforcement is `ci/gitlab/check-protected-paths.sh`, which `audit_marker_gate` runs on every PR.
 
