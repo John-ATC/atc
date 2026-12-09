@@ -1,14 +1,19 @@
 import { execFileSync } from "node:child_process";
 
+// GitHub Actions jobs get the same CI_* names from ci/github/env.sh, so both hosts enforce (#676).
+function inCi(): boolean {
+  return process.env.GITLAB_CI === "true" || process.env.GITHUB_ACTIONS === "true";
+}
+
 export function requireGitLabComparison(ok: boolean, reason: string): void {
-  if (process.env.GITLAB_CI === "true" && !ok) {
-    throw new Error(`GitLab comparison guard: ${reason}`);
+  if (inCi() && !ok) {
+    throw new Error(`CI comparison guard: ${reason}`);
   }
 }
 
 export function comparisonBase(variable: string, root: string): string {
   const base = process.env[variable] ?? "origin/dev";
-  if (process.env.GITLAB_CI !== "true") return base;
+  if (!inCi()) return base;
   execFileSync("bash", [`${root}/ci/gitlab/assert-git-metadata.sh`], { stdio: "pipe" });
 
   requireGitLabComparison(
