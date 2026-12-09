@@ -33,7 +33,9 @@ if "$postgres"; then
   curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc --output "$tmp/pgdg.asc"
   printf '%s  %s\n' 0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 "$tmp/pgdg.asc" | sha256sum --check --strict
   install -m 644 "$tmp/pgdg.asc" /usr/share/keyrings/atc-pgdg.asc
-  printf '%s\n' "deb [arch=$arch signed-by=/usr/share/keyrings/atc-pgdg.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" >/etc/apt/sources.list.d/atc-pgdg.list
+  # The archive, not the live repository: that one keeps only the newest few builds of each
+  # package, so an exact pin there stops installing within weeks (#664).
+  printf '%s\n' "deb [arch=$arch signed-by=/usr/share/keyrings/atc-pgdg.asc] https://apt-archive.postgresql.org/pub/repos/apt bookworm-pgdg-archive main" >/etc/apt/sources.list.d/atc-pgdg.list
   packages+=(postgresql-client-17=17.11-1.pgdg12+2 postgresql-client-common=293.pgdg12+1 libpq5=18.6-1.pgdg12+2 jq=1.6-2.1+deb12u2)
 fi
 if (( ${#packages[@]} )); then
