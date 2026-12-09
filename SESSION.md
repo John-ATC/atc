@@ -19,7 +19,7 @@
 - #673: add the GitHub gate scripts to the operator-protected path list (needs approval of the list change).
 - #674: delete or move the seventeen legacy `*.yml` workflows (deletion/rename needs approval). Ten of them could not be disabled because GitHub has not registered them; an hourly local task (`atc-disable-legacy-workflows`) disables any that appears.
 - #666: Dependabot or Renovate. Dependabot version updates are paused meanwhile.
-- The picomatch suppression (#641) expires 2026-12-17; the unzipper one (#670) on 2026-03-08.
+- The picomatch suppression (#641) expires 2026-12-17; the unzipper one (#670) on 2027-03-08.
 - Whether to delete the scratch repo `John-ATC/atc-ci-sandbox` now or keep it for stages 2–4 (kept for now).
 - Two local scheduled tasks were created without a saved permission mode and may pause to ask: `atc-github-cutover-resume` (delete once this file shows the move complete) and `atc-disable-legacy-workflows`.
 
@@ -27,5 +27,6 @@
 - A release run on GitLab leaves `main`, a `release/*` branch, tags and a merge-back that GitHub lacks. Rule until #665: copy those to GitHub as-is and make the merge-back a PR on GitHub (note on #665).
 - A pull request runs its own copy of the audit gate (#669). Policy: never merge a pull request from another account on your own judgement.
 - `pnpm verify` runs neither `next build` nor `ci/gitlab/test-docs-only-classification.mjs`; each caught a defect only on the hosted runner. Worth adding both.
+- #676: on GitHub three comparison guards in `guards_build` (migration collision, policy snapshot, memory collision) warn and pass where on GitLab they fail, if the comparison breaks after a good fetch. Small fix, worth doing before stage 2.
 - `test_database_drift` fails on GitLab because the TEST Supabase project is unreachable (#645); it matters again in stage 2.
 - Worktrees safe to prune once the follow-up PR merges: `.claude/worktrees/github-actions-port`, `.claude/worktrees/session-1208`, `.claude/worktrees/github-cutover`.
