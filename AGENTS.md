@@ -4,6 +4,8 @@ Working instructions for Codex sessions in this repo. Read this first, every ses
 
 > **Branch protection — read before you commit.** `dev` and `main` are protected. Never commit directly to either. **Every change lands via a PR into `dev`** — that includes edits to this file, MEMORY/SESSION, docs, and workflow YAML, not just application code. Branch off `dev` (`feature/*` or `docs/*`), push, open the PR, let required CI pass, then squash-merge. Full rules in "Git, commits, pushes, and PRs" below.
 
+> **Hosting — GitHub (since 2026-12).** This repo lives at `github.com/John-ATC/atc`, is **public**, and its CI runs on GitHub-hosted runners (`.github/workflows/*.yaml`). Use `gh`, authenticated as `John-ATC`: the project sets `GH_CONFIG_DIR=~/.config/gh-atc`, and `gh api user --jq .login` must print `John-ATC` before any write. Remote `origin` = GitHub; `gitlab` = the old home (`gitlab.com/harvieux-enterprises-group/atc`), kept as a mirror — never open a merge request or file an issue there. **Never use a closing keyword** (`Closes #N`, `Fixes #N`): GitHub would close the issue on merge, and issues here are closed by hand with an evidence comment. Issue numbers `#1`–`#667` are the same on both hosts; `!N` is a GitLab merge request (history only). **Because the repository is public,** never put a secret, customer data, or the detail of an unfixed vulnerability in an issue, PR, comment or commit.
+
 -----
 
 ## Session start protocol
@@ -134,14 +136,14 @@ Do ask the user about:
 
 ### Model-tier compatibility mapping
 
-The GitLab labels `haiku`, `sonnet`, `opus`, and `fable` are durable workload-tier
+The issue labels `haiku`, `sonnet`, `opus`, and `fable` are durable workload-tier
 names inherited from the existing issue taxonomy. Preserve those exact names when
-reading, creating, filtering, or updating GitLab issues. They are routing inputs,
+reading, creating, filtering, or updating issues. They are routing inputs,
 not literal statements about the model provider.
 
 For Codex execution, map them as follows:
 
-| GitLab label | Codex profile | Intended work |
+| Issue label | Codex profile | Intended work |
 |---|---|---|
 | `haiku` | `gpt-5.6-luna`, `medium` reasoning | Fast, bounded, mechanical work |
 | `sonnet` | `gpt-5.6-terra`, `high` reasoning | Default implementation and review work |
@@ -151,7 +153,7 @@ For Codex execution, map them as follows:
 Keep this table as the single source of truth for Codex model IDs. Other instructions
 and skills should refer to the tier label and this table rather than duplicating model
 IDs. If a model ID becomes unavailable, select its current same-capability successor;
-do not rename, remove, or reinterpret the GitLab label.
+do not rename, remove, or reinterpret the issue label.
 
 -----
 
@@ -178,14 +180,14 @@ This doesn't shrink option-presentation, uncertainty disclosures, or other requi
 ### Never ignore a bug you find
 If you encounter a bug while doing other work, you must act on it — never leave it noted and unfixed.
 - **Trivial** (one-liner fix, obvious cause, no scope risk): fix it inline in your current PR. Note it in the commit message.
-- **Non-trivial** (requires investigation, touches multiple files, or has unclear blast radius): open a GitLab issue before the end of the session. Include: what the bug is, where it lives, what the symptom is, and what the likely fix looks like. Reference the issue in SESSION.md under "Open questions" or "Blocked on user" as appropriate.
+- **Non-trivial** (requires investigation, touches multiple files, or has unclear blast radius): open a GitHub issue before the end of the session. Include: what the bug is, where it lives, what the symptom is, and what the likely fix looks like. Reference the issue in SESSION.md under "Open questions" or "Blocked on user" as appropriate.
 
-"I'll track it as a follow-up" is only acceptable if the GitLab issue exists by the end of the session. Leaving a known bug untracked is not acceptable.
+"I'll track it as a follow-up" is only acceptable if the GitHub issue exists by the end of the session. Leaving a known bug untracked is not acceptable.
 
-### Every follow-up or deferral gets a GitLab issue
-The same "issue or it didn't happen" rule applies to anything you deliberately defer — not just bugs. If during an MR you decide to ship X without Y (image optimization left as a follow-up, DB schema cleanup deferred, a test gap noted by the reviewer, a known incomplete UX variant, a known performance opportunity), open a GitLab issue **before the MR merges**. Reference the issue from the MR description's "Follow-ups" or "Not in scope" section, and from MEMORY if the decision is significant.
+### Every follow-up or deferral gets a GitHub issue
+The same "issue or it didn't happen" rule applies to anything you deliberately defer — not just bugs. If during a PR you decide to ship X without Y (image optimization left as a follow-up, DB schema cleanup deferred, a test gap noted by the reviewer, a known incomplete UX variant, a known performance opportunity), open a GitHub issue **before the PR merges**. Reference the issue from the PR description's "Follow-ups" or "Not in scope" section, and from MEMORY if the decision is significant.
 
-Why: the MR's "deferred items" bullets get forgotten the moment the MR closes. A MEMORY note is queryable by another agent but not by the user from the GitLab UI. The issue is the durable handle the user needs to ask "what's outstanding here?" without re-reading every MR description.
+Why: the PR's "deferred items" bullets get forgotten the moment the PR closes. A MEMORY note is queryable by another agent but not by the user from the GitHub UI. The issue is the durable handle the user needs to ask "what's outstanding here?" without re-reading every PR description.
 
 Applies to:
 - Things you explicitly chose to defer ("X is a follow-up")
@@ -200,7 +202,7 @@ The acceptance bar is *not* "issue exists" — it's "issue is specific enough th
 Never close an issue on "the PR looks right." Check every acceptance criterion in the issue against the merged diff, and cite a file:line or a test name — an impression is not evidence. If the issue lists no criteria, the criterion is "the defect as described is gone."
 - **All met** → close, recording that evidence in the PR body or a closing comment.
 - **Partially met** → close and split, never leave it half-open: file the remainder issue (what shipped and in which PR, what remains with file paths, acceptance criteria; inherit the original's labels and priority), cross-link both ways, and do it BEFORE the PR merges.
-- **Not met** → don't close it. If a `Closes` link already fired, reopen it with a comment naming the criterion that failed and what you checked.
+- **Not met** → don't close it. If a closing keyword slipped through and GitHub closed it on merge, reopen it with a comment naming the criterion that failed and what you checked.
 
 Why: a wrongly-closed issue is worse than an open one — nothing looks at it again, and the next agent to touch the area re-diagnoses work that was already half-done under a stale description.
 
@@ -269,7 +271,7 @@ Do not fill gaps with plausible-sounding information. If you don't know, say you
 Applies especially to:
 
 - Library/API behavior you haven't verified in this session
-- Version-specific syntax (Next.js, Supabase, Vercel CLI, GitLab CI)
+- Version-specific syntax (Next.js, Supabase, Vercel CLI, GitHub Actions)
 - What's in spec files you haven't read or only skimmed in this session — read them, don't guess
 - Anything where being wrong would cost the user real time or money
 
@@ -301,15 +303,15 @@ When in doubt, ask. The user prefers an extra question over an unwanted change.
 ### Commit messages
 
 - Imperative mood, short summary line (≤72 chars), then optional body.
-- Reference the build prompt section or the GitLab issue if applicable (`§4: add the audit gate job`, `refs #123`). Never a closing keyword.
+- Reference the build prompt section or the issue if applicable (`§4: add the audit gate job`, `refs #123`). Never a closing keyword.
 - If commit closes work in flight from a prior session, note it.
 
 ### Branches
 
 - Feature work goes on `feature/<short-name>` branches off `dev`.
 - Never commit directly to `dev` — always via PR.
-- Never commit directly to `main` ever. `main` is updated only by the production pipeline's auto-merge step.
-- Never auto-merge `release/*` branches anywhere. Release branches go through the manual approval gate in the CI/CD pipeline. You may push to `release/*` if executing a release task, but the pipeline owns promotion.
+- Never commit directly to `main` ever. `main` is updated only by the production release automation.
+- Never auto-merge `release/*` branches anywhere. Release branches go through the manual approval gate in the CI/CD pipeline. You may push to `release/*` if executing a release task, but the pipeline owns promotion. **The release, deploy and scheduled jobs are not ported to GitHub Actions yet** (`docs/cicd/github-actions-port.md`): until they are, a production release is a manual, operator-approved procedure, never something to improvise.
 
 ### Before every push
 
@@ -319,43 +321,44 @@ The rule is mandatory for application-code PRs. For PRs touching only docs, work
 
 If `pnpm verify` fails, fix and re-verify before pushing. If a failure is pre-existing on `dev` (not caused by your branch), call it out to the user and don't block.
 
-### Migration MRs — stop-rule
+### Migration PRs — stop-rule
 
-**If your diff touches `**/supabase/migrations/` or `db/*snapshot*.sql`, follow `docs/runbooks/migrations.md` before opening the MR.** The `migration-runbook-reminder.mjs` Stop hook surfaces the checklist the moment such a diff exists (working tree or unpushed commits): act on it like the other Stop hook feedback, don't dismiss it. Snapshot regen, the test-DB ledger hazard, the no-CONCURRENTLY rule, and expand→switch→contract sequencing all live there, and two CI guards (`check:policy-snapshot`, `rls-snapshot-diff`) will block you if you skip them.
+**If your diff touches `**/supabase/migrations/` or `db/*snapshot*.sql`, follow `docs/runbooks/migrations.md` before opening the PR.** The `migration-runbook-reminder.mjs` Stop hook surfaces the checklist the moment such a diff exists (working tree or unpushed commits): act on it like the other Stop hook feedback, don't dismiss it. Snapshot regen, the test-DB ledger hazard, the no-CONCURRENTLY rule, and expand→switch→contract sequencing all live there, and two CI guards (`check:policy-snapshot`, `rls-snapshot-diff`) will block you if you skip them.
 
-### Merge requests
+### Pull requests
 
-Work lands via merge requests into `dev`, gated by the GitLab jobs in
-`.gitlab-ci.yml`. Imported GitHub issue and PR history is archival evidence,
-not native GitLab merge-request history — never infer an MR IID from a GitHub
-PR number (map old numbers via the archive's `github-issue-map.csv`).
+Work lands via pull requests into `dev`, gated by the Verify workflow
+(`.github/workflows/verify.yaml`). A `!N` is a GitLab-era merge request and a
+`#N` written before 2026-10 is a number from the suspended GitHub account:
+both are archival evidence — never read either as a current PR number (map old
+numbers via the archive's `github-issue-map.csv`).
 
-**You can open and merge MRs into `dev`** when (1) the MR pipeline is fully green, (2) the work is complete (not a WIP), and (3) the merge isn't into a protected release branch.
+**You can open and merge PRs into `dev`** when (1) the PR's `verify` check is green, (2) the work is complete (not a WIP), and (3) the merge isn't into a protected release branch.
 
-Every MR needs **hash-bound audit marker notes** posted by the audit agents (`d091-reviewer` + `pre-pr-reviewer`) — the `audit_marker_gate` pipeline job enforces them and you cannot bypass it. **The full mechanics (how the diff-hash works, what stales an audit, exemptions, hard rules) live in `docs/runbooks/pr-workflow.md`.** The essential ordering:
+Every PR needs **hash-bound audit marker comments** posted by the audit agents (`d091-reviewer` + `pre-pr-reviewer`) — the `audit_marker_gate` job of the Verify workflow enforces them and you cannot bypass it. The gate counts only comments from accounts with write access, so a marker must be posted as `John-ATC`. **The full mechanics (how the diff-hash works, what stales an audit, exemptions, hard rules) live in `docs/runbooks/pr-workflow.md`.** The essential ordering:
 
 1. `pnpm verify` passes — clean typecheck, lint, tests, slop-check.
 2. Push the branch.
-3. **Open the MR** (`glab mr create` into `dev`) with a description that follows `.gitlab/merge_request_templates/Default.md`: what changed, verification (commands and results), risk, how to revert, keyword-free issue refs. No `## Audit` body block exists — the agents' summary notes are the record.
-4. **Immediately launch BOTH audit agents in parallel** — they run concurrently with each other AND with the pipeline. Each self-posts its hash-bound marker note via `scripts/post-audit-comment.sh --gitlab "$MR_URL" <prefix> <report-file>` (from a clean checkout of the MR branch at exact head, using the operator's authenticated `glab`; `CI_JOB_TOKEN` reads notes only) and returns its full findings — never post markers manually. On a risk-trigger diff (`pr-workflow.md`, "Model selection") also launch `defect-reviewer` (`defect-audit:v1`; its 🚨 findings gate the merge too).
-5. If either agent reports findings, or the pipeline fails: fix, push, let the new pipeline go green, then **re-run both agents in parallel (plus `defect-reviewer` once it has run on the MR: the gate then requires it at every later head)** — any head change stales both markers (they bind the exact source head and the raw Git diff hash). The gate also fails while any 🚨 must-fix finding is neither fixed nor dismissed (`scripts/post-audit-comment.sh --dismiss`). After three review rounds with must-fix findings still open (rebase-only re-audits do not count), stop and report to the operator. See "Review rounds" in `pr-workflow.md`.
-6. If `audit_marker_gate` ran before both notes existed, retry that one job (`glab api -X POST projects/:id/jobs/<job-id>/retry`) — notes don't trigger pipelines. Then require every mandatory job to pass, squash-merge (`glab mr merge <iid> --squash --remove-source-branch --yes`), and close the MR's issues manually with evidence (autoclose is disabled). GitLab refuses an MR not rebased onto `dev` (semi-linear, #634): `glab mr rebase <iid>` right before merging, then re-audit. Before merging the next MR, wait for `dev`'s push pipeline on the merge commit and stop on red. Before closing an MR's issues, dispatch `acceptance-verifier` and close only on its `met` verdicts. A bug traced to a merged change gets `Introduced-by:` / `Should-have-caught:` lines (`docs/runbooks/incident-response.md`).
+3. **Open the PR** (`gh pr create --base dev`) with a description that follows `.github/pull_request_template.md`: what changed, verification (commands and results), risk, how to revert, keyword-free issue refs. No `## Audit` body block exists — the agents' summary comments are the record.
+4. **Immediately launch BOTH audit agents in parallel** — they run concurrently with each other AND with the checks. Each self-posts its hash-bound marker comment via `scripts/post-audit-comment.sh "$PR_URL" <prefix> <report-file>` (from a clean checkout of the PR branch at exact head, using the operator's `gh` authenticated as `John-ATC`; the workflow token only reads comments) and returns its full findings — never post markers manually. On a risk-trigger diff (`pr-workflow.md`, "Model selection") also launch `defect-reviewer` (`defect-audit:v1`; its 🚨 findings gate the merge too).
+5. If either agent reports findings, or a check fails: fix, push, let the new workflow run go green, then **re-run both agents in parallel (plus `defect-reviewer` once it has run on the PR: the gate then requires it at every later head)** — any head change stales both markers (they bind the exact source head and the raw Git diff hash). The gate also fails while any 🚨 must-fix finding is neither fixed nor dismissed (`scripts/post-audit-comment.sh --dismiss`). After three review rounds with must-fix findings still open (re-audits forced only by a branch update do not count), stop and report to the operator. See "Review rounds" in `pr-workflow.md`.
+6. If `audit_marker_gate` ran before both comments existed, re-run that one job (`pr-workflow.md`, "Re-triggering the gate") — comments don't trigger workflows. Then require the `verify` check to pass, squash-merge (`gh pr merge <number> --squash --delete-branch`), and close the PR's issues manually with evidence (never by keyword). GitHub refuses a PR that is behind `dev`: `gh pr update-branch <number> --rebase` right before merging, then re-audit. Before merging the next PR, wait for the Verify run on `dev`'s merge commit and stop on red. Before closing a PR's issues, dispatch `acceptance-verifier` and close only on its `met` verdicts. A bug traced to a merged change gets `Introduced-by:` / `Should-have-caught:` lines (`docs/runbooks/incident-response.md`).
 
-**Reviewed-contract rule:** `.gitlab-ci.yml` and the `ci/gitlab/*` helpers are byte-pinned in `ci/gitlab/pipeline-contract.json` (enforced by `gitlab_migration_validation`). A diff touching any pinned file must also run `ruby ci/gitlab/refresh-contract.rb --accept-reviewed-contract`, confirm the contract diff is exactly the touched files' hash rows, and commit it together.
+**Reviewed-contract rule:** `.gitlab-ci.yml` and the `ci/gitlab/*` helpers are byte-pinned in `ci/gitlab/pipeline-contract.json` (enforced by `gitlab_migration_validation`, which still runs on GitHub: the workflow jobs execute those helpers). The workflow files and `ci/github/*` are not pinned. A diff touching any pinned file must also run `ruby ci/gitlab/refresh-contract.rb --accept-reviewed-contract`, confirm the contract diff is exactly the touched files' hash rows, and commit it together.
 
 **Model selection for audit runs (D-317):** default to the `sonnet` tier; risk triggers and large diffs escalate to the `opus` tier — full criteria in `pr-workflow.md` and Codex profile mapping above.
 
-**Exemptions.** Renovate dependency MRs need no audits. **Doc-only MRs still need `pre-pr-reviewer`** and are exempt only from `d091-reviewer`, so run one agent, not two. An MR is doc-only when every changed file ends in `.md`, or sits under `docs/`/`specs/` with a document extension, and none is under `apps/main/content/help/**` (ships to users), `.claude/**`, `.agents/**` or `.codex/**` (agent instructions). Unknown and extensionless files under `docs/` count as code. A single non-doc file disqualifies the MR and both agents are required. See D-395.
+**Exemptions.** Automated dependency-update PRs need no audits. **Doc-only PRs still need `pre-pr-reviewer`** and are exempt only from `d091-reviewer`, so run one agent, not two. A PR is doc-only when every changed file ends in `.md`, or sits under `docs/`/`specs/` with a document extension, and none is under `apps/main/content/help/**` (ships to users), `.claude/**`, `.agents/**` or `.codex/**` (agent instructions). Unknown and extensionless files under `docs/` count as code. A single non-doc file disqualifies the PR and both agents are required. See D-395.
 
 **You may NOT:**
 
-- Run the audit agents in MR mode before the MR exists (the posting script requires the explicit MR URL and a clean checkout at its head — correct). Local mode (report-only, no note) is allowed pre-MR but never satisfies the gate.
-- Manually post the `<!-- d091-audit:v1 -->` / `<!-- prepr-audit:v1 -->` marker notes.
-- Merge an MR with a failing or pending pipeline.
+- Run the audit agents in PR mode before the PR exists (the posting script requires the explicit PR URL and a clean checkout at its head — correct). Local mode (report-only, no comment) is allowed pre-PR but never satisfies the gate.
+- Manually post the `<!-- d091-audit:v1 -->` / `<!-- prepr-audit:v1 -->` marker comments.
+- Merge a PR with a failing or pending check.
 - Bypass protected-branch rules.
 - Force-push to `dev`, `main`, or `release/*`.
-- Merge MRs into `main` (only the production pipeline does this).
-- Open or merge `release/*` MRs — that's the user's call and the pipeline's job (`create_release_branch` is a web-triggered manual job).
+- Merge PRs into `main` (only the production release automation does this).
+- Open or merge `release/*` PRs — cutting a release is the user's call (the release jobs are not ported to GitHub Actions yet, see "Branches").
 
 -----
 
@@ -373,7 +376,7 @@ Build prompts live in `specs/BuildPrompts/`. Each section is self-contained: man
 - **Session state:** `/SESSION.md` (repo root, uppercase).
 - **Project docs you create:** `/docs/` (repo root). Organize by concern — `/docs/evals/`, `/docs/testing/`, `/docs/cicd/`, `/docs/runbooks/`. Markdown, lowercase, hyphenated filenames.
 - **Help docs (customer-facing):** `apps/main/content/help/` — see Help Docs build prompts for authoring standards.
-- **CI files:** `.gitlab-ci.yml` (pipeline) + `ci/gitlab/` (helper scripts; byte-pinned in `ci/gitlab/pipeline-contract.json`).
+- **CI files:** `.github/workflows/*.yaml` (the live workflows) + `ci/github/` (what differs on GitHub) + `ci/gitlab/` (the shared helper scripts the jobs run; byte-pinned together with `.gitlab-ci.yml` in `ci/gitlab/pipeline-contract.json`). `docs/cicd/github-actions-port.md` says what is ported and what is not.
 - **Database / SQL:** `scripts/` for one-shot scripts (`staging-fixups.sql`); migrations in `apps/main/supabase/migrations/` and `apps/rag/supabase/migrations/`; `db/` for snapshots and exception lists (`db/rls-snapshot-main.sql`).
 
 When creating a doc the user will refer to later (design proposals, runbooks, postmortems), default to `/docs/<area>/<topic>.md` unless the user specifies otherwise.
