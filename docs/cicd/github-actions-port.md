@@ -78,23 +78,28 @@ Moving the gate to a trusted context is #669.
 
 ## Cutover checklist
 
-- [ ] Stages 2–4 built and proven in the sandbox.
-- [ ] Actions secrets created in `John-ATC/atc` (names starting `GITHUB_` are not allowed there;
-      the four `GITHUB_APP_*`/`GITHUB_REPO_*` variables need new names).
-- [ ] Freeze GitLab merges and issue creation.
-- [ ] Import GitLab issues created since the first import, in order, before any pull request is
-      opened in `John-ATC/atc` (issues and pull requests share one number sequence).
-- [ ] Sync `dev`, `main`, `release/*` and tags.
-- [ ] Enable Actions; disable the seventeen legacy `*.yml` workflows (`gh workflow disable`).
-- [ ] Branch protection on `dev`, `main`, `release/*`: required check `verify`, up-to-date branches.
-- [ ] Actions settings: require approval for workflow runs from all outside collaborators; workflow
-      token read-only by default.
-- [ ] Make the repository public.
-- [ ] Soon after that, in its own pull request: `persist-credentials: false` on every `actions/checkout`. The
+Cut over on 2026-12-09, after stage 1 only, by operator decision: no release is planned, so the
+release automation (#665) is ported last. Until then a release is started on the GitLab pipeline
+by the operator. GitLab no longer verifies merges: each merge to `dev` is copied there with
+`git push -o ci.skip`.
+
+- [x] Import GitLab issues created since the first import, in order, before any pull request is
+      opened in `John-ATC/atc` (issues and pull requests share one number sequence). `#1`–`#671`.
+- [x] Sync `dev`, `main`, `release/*` and tags.
+- [x] Enable Actions. The seventeen legacy `*.yml` workflows were pushed while Actions was off and
+      are not registered, so there was nothing to disable up front; any that registers on a
+      pull request is disabled then (`gh workflow disable`).
+- [x] Actions settings: workflow token read-only by default; approval required for workflow runs
+      from all outside collaborators.
+- [x] Make the repository public.
+- [x] Branch protection on `dev`, `main`, `release/*`: required check `verify`, up-to-date branches.
+- [x] Port CLAUDE.md, AGENTS.md, the runbooks and the agent prompts from `glab`/MR to `gh`/PR.
+- [ ] Soon after, in its own pull request: `persist-credentials: false` on every `actions/checkout`. The
       two target-branch fetches (`ci/github/env.sh`, `ci/gitlab/comparison-base.sh`) need the
       stored token while the repository is private and nothing once it is public.
-- [ ] Port CLAUDE.md, AGENTS.md, the runbooks and the agent prompts from `glab`/MR to `gh`/PR.
 - [ ] Point `origin` at GitHub; keep GitLab as a push mirror.
+- [ ] Stages 2–4 (#664, #665, #666). Actions secrets come with them (names starting `GITHUB_` are
+      not allowed there; the four `GITHUB_APP_*`/`GITHUB_REPO_*` variables need new names).
 - [ ] Delete `John-ATC/atc-ci-sandbox`.
 - [ ] After a quiet period: remove the legacy workflows, `.gitlab-ci.yml` and the GitLab-only
       contract checks, and rename `ci/gitlab/` (needs operator approval: renames and deletions).
