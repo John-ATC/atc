@@ -1503,7 +1503,7 @@
       "path": "ci/gitlab/test-drift.sh"
     },
     {
-      "sha256": "47ebdb8a3675f6dbb2a727c59e11331b67b1c7b37448676cd5720bf870b1450d",
+      "sha256": "8e2d7574f73522452246f912a8d77e5ace5f0600e1a891348352a3fc428a7318",
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
