@@ -1,5 +1,7 @@
 # Production Migration Apply
 
+> **The release pipeline below is the GitLab one and is not ported to GitHub Actions yet (#665, D-411).** Until it is, do not start a release from this runbook as written: a production release is a manual, operator-approved procedure, agreed with the operator step by step.
+
 How pending database migrations reach production, why the path is built the way
 it is, and the **only** sanctioned manual fallback. Read this before applying any
 migration to prod by hand.

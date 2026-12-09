@@ -1615,7 +1615,7 @@
       "path": "scripts/lib/is-main-module.mjs"
     },
     {
-      "sha256": "429084affe2958d63baa223b8ee033bf8a93e2be06026f0d43bb1878caa641ef",
+      "sha256": "7d6bed4779e33678a4ed7c114006242176e61ce00b8b6e19aaba044d278234d7",
       "path": "scripts/post-audit-comment.sh"
     },
     {

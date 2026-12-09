@@ -241,7 +241,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 ### 13. pr-audit-section-check (GitHub Actions) — ARCHIVAL
 
 > Describes the retired GitHub workflow. The live gate is `audit_marker_gate` in
-> `.gitlab-ci.yml`, and since **D-395** a doc-only MR is exempt from `d091-reviewer`
+> `.github/workflows/verify.yaml` (D-411), and since **D-395** a doc-only PR is exempt from `d091-reviewer`
 > only — `pre-pr-reviewer` is always required. See `docs/runbooks/pr-workflow.md`.
 
 **What it does:** Enforces that BOTH subagent marker comments exist in the PR AND embed a sha256 of the PR's current effective diff (hash-bound, not timestamp-bound). Exempts bot PRs (Dependabot) and doc-only PRs (`*.md`, `docs/**`, `specs/**`).

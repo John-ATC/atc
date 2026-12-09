@@ -1,5 +1,7 @@
 # CI runners — process topology and the one-block-per-process invariant
 
+> **ATC no longer uses these runners (D-411, 2026-12).** ATC's CI runs on GitHub-hosted runners (`.github/workflows/verify.yaml`, `docs/cicd/github-actions-port.md`). The runners described here still serve aop, Harvey and ci-infrastructure on GitLab, and they run ATC's GitLab mirror pipeline only if the mirror's CI is left enabled. Nothing below is a rule for ATC pull requests.
+
 CI runs on self-hosted `gitlab-runner` processes on the operator's Mac (10 CPU / 16 GiB), each
 driving containers inside a colima VM. **None of that configuration is in this repo** — it lives in
 `~/.gitlab-runner/*.toml` and `~/Library/LaunchAgents/harvieux-gitlab-*.plist` on one machine, where
