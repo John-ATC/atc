@@ -135,6 +135,11 @@ try {
   await assert.rejects(mapped({ GITHUB_EVENT_NAME: "pull_request_target" }), /unreviewed GitHub event/, "pull_request_target runs with secrets on untrusted code; it must never map");
   await assert.rejects(mapped({ GITHUB_EVENT_NAME: "push", GITHUB_REF_TYPE: "tag" }), /only branch refs/);
   await assert.rejects(mapped({ GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "dev", GITHUB_HEAD_REF: "x", ATC_PR_NUMBER: "1", ATC_PR_HEAD_SHA: "short" }), /not a full Git SHA/);
+  // A quoting slip in an inline node -e block is a parse error bash reports only when it reaches
+  // that line: post-audit-comment.sh once posted its comment and then failed (PR #672).
+  for (const script of ["env.sh", "pr-notes.sh", "post-audit-comment.sh", "verify-audit-markers.sh"]) {
+    execFileSync("bash", ["-n", path.join(root, "ci/github", script)], { stdio: "pipe" });
+  }
   console.log("OK: GitHub port — classifier, required-check wiring, comment author filter and context mapping.");
 } finally {
   rmSync(tmp, { recursive: true, force: true });

@@ -59,7 +59,7 @@ The comments are **summaries** (scope, finding one-liners, standalone `Status` l
 - the env schemas and `.env.example` files (the §28.22 `NEXT_PUBLIC_*` discipline);
 - `scripts/staging-fixups.sql`;
 - the secret-rotation and Stripe price runbooks;
-- the list itself, and the checker and gate script that enforce it.
+- the list itself, and the checker and gate script that enforce it. (The list still names the GitLab gate script; adding the live `ci/github/verify-audit-markers.sh` and `ci/github/pr-notes.sh` needs the operator's approval and is tracked in #673.)
 
 The list stays at `.gitlab/CODEOWNERS`, a path GitHub does not read, on purpose: the operator and the agents share one account, so a code-owner review could never be an independent approval. Enforcement is `ci/gitlab/check-protected-paths.sh`, which `audit_marker_gate` runs on every PR.
 
@@ -143,7 +143,7 @@ gh api "repos/John-ATC/atc/actions/runs/<run-id>/jobs?per_page=50" --jq '.jobs[]
 gh api -X POST "repos/John-ATC/atc/actions/jobs/<job-id>/rerun"
 ```
 
-Re-running the job also re-runs `verify`, the job that depends on it and the one required status check. (When the markers were posted while the gate was still queued — the common case, since the agents run concurrently with the workflow — no re-run is needed.)
+Re-running the job also re-runs `verify`, the job that depends on it and the one required status check. (Expect to re-run it: the gate job starts at once and finishes in under a minute, before any agent has posted.)
 
 **What runs on a pull request.** The `classify` job (`ci/github/classify.mjs`) sorts the changed paths with the same allowlists GitLab used, read from `.gitlab-ci.yml` (`.code_change_rules`, D-397). The heavy jobs run only when the diff touches a code path. `unit_tests` also runs for a change under `.claude/**`, `.codex/**` or `.agents/**`, because tests read `.claude/agents` and `.claude/hooks`; those trees remain code for the audit markers, so both markers stay required. `secret_scan`, `audit_marker_gate` and `classification_guard` always run, and `memory_guard` runs when the MEMORY files change. A skipped job counts as passed in `verify`; a failed or cancelled one does not, and if `classify` itself fails every job runs. On a push to `dev` or a release branch everything runs.
 

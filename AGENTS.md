@@ -415,7 +415,7 @@ The v6 spec and the CI/CD pipeline spec together are the source of truth.
 
 - Read any file in the repo
 - Run typecheck, lint, tests, build locally
-- Create new files in `/docs/`, `scripts/`, `tests/`, `ci/gitlab/` (per build prompts)
+- Create new files in `/docs/`, `scripts/`, `tests/`, `ci/gitlab/`, `ci/github/` (per build prompts)
 - Add new entries to `MEMORY.md`
 - Overwrite `SESSION.md` (it's transient state, not history)
 - Commit and push to feature branches

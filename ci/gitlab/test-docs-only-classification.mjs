@@ -156,6 +156,7 @@ assert.deepEqual(
 // exact so that a new document under a code path has to be acknowledged here, the same way
 // the scripts/*-baseline.txt guards work.
 const KNOWN_OVERTRIGGERS = [
+  ".github/pull_request_template.md",
   "apps/main/load-tests/README.md",
   "apps/main/test/error-injection/README.md",
   "apps/rag/README.md",

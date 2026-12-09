@@ -4,7 +4,7 @@
 # a change to a job's commands belongs in both files.
 #
 # The extension is .yaml on purpose: ci/gitlab/verify.rb pins the seventeen GitHub-era *.yml
-# workflows as the migration record, and those are disabled on GitHub (repository setting).
+# workflows as the migration record, and each of those is disabled on GitHub as it registers.
 name: Verify
 
 on:

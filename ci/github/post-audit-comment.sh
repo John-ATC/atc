@@ -107,6 +107,6 @@ gh api --method POST "repos/${repo}/issues/${number}/comments" --input "$tmp/pay
 node -e '
   const fs=require("node:fs"), c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
   if(!Number.isInteger(c.id) || c.body!==fs.readFileSync(process.argv[2],"utf8")) throw new Error("GitHub did not return the exact posted audit comment");
-  if(!["OWNER","COLLABORATOR"].includes(c.author_association)) throw new Error(`Posted as ${c.author_association}: the gate counts comments from the repository's owner or a collaborator only`);
+  if(!["OWNER","COLLABORATOR"].includes(c.author_association)) throw new Error(`Posted as ${c.author_association}: the gate counts comments only from the repository owner or a collaborator`);
   console.log(`Posted audit comment ${c.id}.`);
 ' "$tmp/posted.json" "$tmp/body"
