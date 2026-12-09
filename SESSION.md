@@ -1,31 +1,31 @@
-# Session state — last updated 2026-12-08 23:20 CST
+# Session state — last updated 2026-12-09 00:50 CST
 
 ## Just completed
-- ATC move to GitHub (D-411, #663), stage 1. MR !46 merged (`9e5c0753`): `.github/workflows/verify.yaml` + `ci/github/` run the verify stage on GitHub-hosted runners. Three review rounds, 0 must-fix each. Proven in the scratch repo `John-ATC/atc-ci-sandbox`.
-- `John-ATC/atc` exists on GitHub: **private, Actions disabled**, `dev` synced to `9e5c0753`, plus `main`, the `release/*` branches and tags as of 2026-12-08.
-- `cross-spawn` (critical) and `ws` (high) fixed by overrides. `unzipper` GHSA-2756-j7rr-9464 suppressed for 90 days with operator approval (#670, expires 2027-03-08): the fixed 0.12 breaks `next build`.
-- ATC has its own `gh` login folder, `~/.config/gh-atc` (John-ATC), set through `GH_CONFIG_DIR` in the main checkout's untracked `.claude/settings.local.json`. A session started in a worktree may not have it: check `gh api user --jq .login`.
-- Follow-ups filed: #664 (integration/browser jobs), #665 (deploy/release), #666 (scheduled jobs; Dependabot or Renovate), #667 (rename `ci/gitlab/`, drift between the two pipelines), #668 (review-tally scripts), #669 (audit gate in a context a pull request cannot edit), #670 (remove the unzipper suppression), #671 (random failure in `test-owned-isolation.mjs`).
+- **ATC is on GitHub** (D-411, D-412; tracking #663). `github.com/John-ATC/atc` is public; `dev` is the default branch and requires the hosted `verify` check; `main` and `release/*` refuse force-pushes and deletion. Local remotes: `origin` = GitHub, `gitlab` = the old home.
+- Issues `#1`–`#671` carry the same numbers on both hosts (first 663 checked independently for number, title, state and labels; comments and full bodies were not compared). New issues and PRs go on GitHub only.
+- PR #672 merged (`7a958968`): CLAUDE.md, AGENTS.md, runbooks, agent prompts, sweep commands and the PR template ported to `gh`/PR; cutover recorded in `docs/cicd/github-actions-port.md`. Two review rounds, 0 must-fix at the end.
+- Mirror proven: `git push -o ci.skip gitlab origin/dev:dev` updated GitLab `dev` and its pipeline (3173246380) was `skipped`.
+- Full-history secret scan before going public (gitleaks 8.30.1, 1,859 commits): no real credential. Two encryption keys in the CI config are local-stack dummies; they were not compared against live Vercel values.
+- `gh` for ATC: `GH_CONFIG_DIR=~/.config/gh-atc` (login `John-ATC`); set in the main checkout's untracked `.claude/settings.local.json`, so check `gh api user --jq .login` in a worktree session.
 
 ## In flight
-- Issue import into `John-ATC/atc`: `~/.cache/atc-github-migration/import.py 663` (resumable; log `import.log` beside it). Verify when done: 663 issues, numbers equal GitLab iids, states and labels match, six placeholders. Then import #664 onward the same way.
-- Local branch `docs/github-cutover` (worktree `.claude/worktrees/github-cutover`, NOT pushed, rebased on `9e5c0753`): CLAUDE.md, AGENTS.md, the runbooks, the agent prompts, the sweep commands, the PR template and `scripts/post-audit-comment.sh` ported to GitHub. It describes the post-cutover world, so it lands at cutover as the first GitHub pull request, not before.
+- Follow-up PR from branch `feature/post-cutover`: `persist-credentials: false` on every checkout in `verify.yaml`, the public-repo rules copied into AGENTS.md, the parse test over every `ci/github/*.sh`, D-412. If it is not merged, finish it.
 
 ## Next step
-- Stages 2–4 of the port (#664, #665, #666), each proven in the sandbox repo, then the cutover checklist in `docs/cicd/github-actions-port.md`. If the operator chooses to cut over earlier, the GitLab mirror keeps running the deploy, integration and scheduled jobs meanwhile.
-- **Until cutover: create no issue or pull request in `John-ATC/atc`** (issue numbers must keep matching GitLab), keep filing on GitLab, keep using `glab` and MRs. CLAUDE.md on `dev` is still the GitLab version and is correct until then.
+- Stage 2 (#664, integration and browser jobs), then #666 (scheduled jobs, Dependabot or Renovate), then #665 (deploy and release) last. Prove each in the scratch repo `John-ATC/atc-ci-sandbox` first.
+- After every merge to `dev`: `git fetch origin dev && git push -o ci.skip gitlab origin/dev:dev`.
 
 ## Blocked on user
-- Cut over after stage 1 (now) or after stages 2–4.
-- Dependabot or Renovate on GitHub (#666): `.github/dependabot.yml` starts opening pull requests the moment Actions is enabled.
-- The picomatch suppression (#641) expires 2026-12-17.
-- Production releases stay on the GitLab pipeline until #665; after cutover they are manual and operator-approved until it lands.
-- The cause of the old GitHub account's suspension is still unknown (operator is working on it).
+- #673: add the GitHub gate scripts to the operator-protected path list (needs approval of the list change).
+- #674: delete or move the seventeen legacy `*.yml` workflows (deletion/rename needs approval). Ten of them could not be disabled because GitHub has not registered them; an hourly local task (`atc-disable-legacy-workflows`) disables any that appears.
+- #666: Dependabot or Renovate. Dependabot version updates are paused meanwhile.
+- The picomatch suppression (#641) expires 2026-12-17; the unzipper one (#670) on 2026-03-08.
+- Whether to delete the scratch repo `John-ATC/atc-ci-sandbox` now or keep it for stages 2–4 (kept for now).
+- Two local scheduled tasks were created without a saved permission mode and may pause to ask: `atc-github-cutover-resume` (delete once this file shows the move complete) and `atc-disable-legacy-workflows`.
 
 ## Open questions
-- A pull request on GitHub runs its own copy of the gate (#669). Policy until fixed: agents never merge a pull request from another repository.
-- On a public repository anyone can file issues; `/issue-sweep` has no author filter of its own. The ported CLAUDE.md treats text from accounts other than `John-ATC` as untrusted.
-- `pnpm verify` does not run `next build`; only `guards_build` does. The unzipper override passed verify and two reviews and failed the build. Worth adding the build to verify, or running `pnpm build` before pushing dependency changes.
-- `gitlab-ci-provenance.test.ts` times out (90 s) when the machine is above about 2.5x core load (#586), which happens when an MR's own pipeline runs on the local runners during `pnpm verify`.
-- `dev`'s pipeline on `9e5c0753`: verify jobs green; `test_database_drift` failed as it did on the previous `dev` pipeline (#645, TEST project unreachable); `database_isolation`, `e2e_local` and `deploy_rag_beta` wait on their manual gates.
-- Scratch items to delete after cutover: repo `John-ATC/atc-ci-sandbox`; worktrees `.claude/worktrees/github-actions-port` and the `sbx` worktree in the 2026-12-08 session scratchpad.
+- A release run on GitLab leaves `main`, a `release/*` branch, tags and a merge-back that GitHub lacks. Rule until #665: copy those to GitHub as-is and make the merge-back a PR on GitHub (note on #665).
+- A pull request runs its own copy of the audit gate (#669). Policy: never merge a pull request from another account on your own judgement.
+- `pnpm verify` runs neither `next build` nor `ci/gitlab/test-docs-only-classification.mjs`; each caught a defect only on the hosted runner. Worth adding both.
+- `test_database_drift` fails on GitLab because the TEST Supabase project is unreachable (#645); it matters again in stage 2.
+- Worktrees safe to prune once the follow-up PR merges: `.claude/worktrees/github-actions-port`, `.claude/worktrees/session-1208`, `.claude/worktrees/github-cutover`.

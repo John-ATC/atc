@@ -2,7 +2,7 @@
 // Run: node ci/github/test-github-port.mjs
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -137,7 +137,9 @@ try {
   await assert.rejects(mapped({ GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "dev", GITHUB_HEAD_REF: "x", ATC_PR_NUMBER: "1", ATC_PR_HEAD_SHA: "short" }), /not a full Git SHA/);
   // A quoting slip in an inline node -e block is a parse error bash reports only when it reaches
   // that line: post-audit-comment.sh once posted its comment and then failed (PR #672).
-  for (const script of ["env.sh", "pr-notes.sh", "post-audit-comment.sh", "verify-audit-markers.sh"]) {
+  const helpers = readdirSync(path.join(root, "ci/github")).filter(name => name.endsWith(".sh"));
+  assert.ok(helpers.includes("post-audit-comment.sh"));
+  for (const script of helpers) {
     execFileSync("bash", ["-n", path.join(root, "ci/github", script)], { stdio: "pipe" });
   }
   console.log("OK: GitHub port — classifier, required-check wiring, comment author filter and context mapping.");
