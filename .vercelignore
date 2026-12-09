@@ -1,7 +1,7 @@
 # Defense-in-depth: keep documentation, specs, non-runtime scripts, and tests
 # out of any `vercel deploy` upload bundle.
 #
-# The CI/CD pipeline (`.github/workflows/deploy.yml`) already uses
+# The CI/CD pipeline (`ci/legacy-github-workflows/deploy.yml`) already uses
 # `vercel deploy --prebuilt`, which uploads only `.vercel/output/` build
 # artifacts — source files (including this list) are NOT included by that
 # flow. This file guards against an accidental `vercel deploy` without
@@ -40,4 +40,5 @@
 
 # Workflows, CI, and local-dev orchestration
 /.github/
+/ci/legacy-github-workflows/
 /.husky/

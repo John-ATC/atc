@@ -31,7 +31,11 @@ begin
   end
   map = JSON.parse(File.read(options[:map] || File.join(root, "ci/gitlab/migration-map.json")))
   raise "unreviewed migration-map contract change" unless map == contract.fetch("migration_map")
-  source = Dir.glob(File.join(root, ".github/workflows/*.yml")).map { |p| ".github/workflows/#{File.basename(p)}" }.sort
+  # The pre-2026-10 workflows were moved out of .github/workflows/ (#674) so GitHub can never
+  # register or run them; they stay here as the migration record this map describes.
+  source = Dir.glob(File.join(root, "ci/legacy-github-workflows/*.yml")).map { |p| "ci/legacy-github-workflows/#{File.basename(p)}" }.sort
+  stray = Dir.glob(File.join(root, ".github/workflows/*.yml")).map { |p| File.basename(p) }.sort
+  raise "*.yml under .github/workflows/, where GitHub would run it (live workflows use .yaml): #{stray.join(', ')}" unless stray.empty?
   mapped = map.fetch("workflows").map { |entry| entry.fetch("source") }.sort
   raise "migration map must preserve all 17 source workflows" unless source.length == 17 && mapped == source
   raise "migration map must preserve all 31 source jobs" unless map.fetch("workflows").sum { |e| e.fetch("source_jobs").length } == 31

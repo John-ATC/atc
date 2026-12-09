@@ -104,8 +104,8 @@ describe("criticalRagDbDecision", () => {
 
 describe("deploy workflow wiring", () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-  const workflow = fs.readFileSync(path.join(root, ".github/workflows/deploy.yml"), "utf8");
-  const nightly = fs.readFileSync(path.join(root, ".github/workflows/nightly-full-test.yml"), "utf8");
+  const workflow = fs.readFileSync(path.join(root, "ci/legacy-github-workflows/deploy.yml"), "utf8");
+  const nightly = fs.readFileSync(path.join(root, "ci/legacy-github-workflows/nightly-full-test.yml"), "utf8");
 
   it("preflights every main RLS credential before invoking the suite", () => {
     for (const line of [

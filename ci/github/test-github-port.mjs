@@ -78,6 +78,8 @@ try {
   assert.ok(jobs.length > 10 && jobs.at(-1) === "verify", "expected the job list, ending in verify");
   assert.deepEqual([...needs].sort(), jobs.filter((j) => j !== "verify").sort(), "verify must need every other job");
   assert.match(gate, /if: always\(\)/, "verify must run when a job it needs failed, or a failure reads as a missing check");
+  // GitHub registers every file in .github/workflows/; a pre-2026-10 *.yml there would run without its secrets (#674).
+  assert.deepEqual(readdirSync(path.join(root, ".github/workflows")).filter((name) => name.endsWith(".yml")), [], "legacy workflows live in ci/legacy-github-workflows/");
 
   // --- pr-notes: the repository is public, so a visitor's comment must never reach the checker ----
   const hash = "a".repeat(64), head = "b".repeat(40);

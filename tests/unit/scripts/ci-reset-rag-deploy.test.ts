@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const resetSource = fs.readFileSync(path.join(root, "scripts/ci-reset-test-db.ts"), "utf8");
-const deployWorkflow = fs.readFileSync(path.join(root, ".github/workflows/deploy.yml"), "utf8");
-const nightlyWorkflow = fs.readFileSync(path.join(root, ".github/workflows/nightly-full-test.yml"), "utf8");
+const deployWorkflow = fs.readFileSync(path.join(root, "ci/legacy-github-workflows/deploy.yml"), "utf8");
+const nightlyWorkflow = fs.readFileSync(path.join(root, "ci/legacy-github-workflows/nightly-full-test.yml"), "utf8");
 const vercelIgnore = fs.readFileSync(path.join(root, ".vercelignore"), "utf8");
 const pnpmfile = fs.readFileSync(path.join(root, ".pnpmfile.mjs"), "utf8");
 

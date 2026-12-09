@@ -34,7 +34,7 @@ workflow. Nothing checks that yet.
 | Diff base | `diff_refs.base_sha` | merge base with the target's current tip, fetched in the job and by the publisher |
 | Skipping heavy jobs on doc-only changes | `rules: changes:` | `classify` job outputs; one required check, `verify`, fails if any needed job failed or the classifier did not finish |
 | Unrebased merges | semi-linear merge method | branch protection: "require branches to be up to date" (to configure) |
-| New workflow files | — | `.yaml`, because `ci/gitlab/verify.rb` pins the seventeen GitHub-era `*.yml` files as the migration record; each is disabled on GitHub (`gh workflow disable`) as it registers |
+| New workflow files | — | `.yaml`. The seventeen GitHub-era `*.yml` files, the migration record `ci/gitlab/verify.rb` pins, live in `ci/legacy-github-workflows/`, where GitHub never reads them; `verify.rb` fails if any `*.yml` appears in `.github/workflows/` |
 | `@harvieux/verify-guard` | installed with the job token | not installed (optional dependency, private GitLab repo); no CI job calls it |
 
 ## Stages
@@ -90,9 +90,9 @@ by the operator. GitLab no longer verifies merges: each merge to `dev` is copied
       registered when the first pull request opened and were disabled then (ci, codeql,
       dependabot-automerge, dependency-review, deploy, e2e, pr-audit-section-check); no secret
       exists in the repository, so none could deploy.
-- [ ] The other ten (eight scheduled, plus inngest-sync and release) were still unregistered after
-      the first merge to `dev` (#672), so they could not be disabled. An hourly local task
-      disables any that appears; removing the files is #674.
+- [x] The other ten (eight scheduled, plus inngest-sync and release) were still unregistered after
+      the first merge to `dev` (#672), so they could not be disabled. #674 moved all seventeen to
+      `ci/legacy-github-workflows/`, outside the directory GitHub reads, so none can register or run.
 - [x] Dependabot version updates paused (`open-pull-requests-limit: 0`) until #666.
 - [x] Actions settings: workflow token read-only by default; approval required for workflow runs
       from all outside collaborators.

@@ -319,6 +319,9 @@ reasons and falsifiers; they cannot be mistaken for completed parity.
 
 WORKFLOW ACCOUNTING
 
+The source workflows live in ci/legacy-github-workflows/, moved out of
+.github/workflows/ (#674) so GitHub can never register or run them.
+
 - ci.yml -> guards_build
 - codeql.yml -> semgrep_source_analysis (source analysis replacement; no CodeQL upload claim)
 - contracts-canary.yml -> contract_canary
