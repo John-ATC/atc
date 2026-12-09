@@ -1367,8 +1367,12 @@
       "path": "ci/gitlab/e2e-github-key.mjs"
     },
     {
-      "sha256": "46377fe9a52cd65c8d524a70f5efb505872d21a6cd36be4f2a317575128a9f18",
+      "sha256": "b4623d23b6c6aebb2f14891245e7d763c09b67b07cd98876dc22ada5a3c71ce3",
       "path": "ci/gitlab/e2e-local.sh"
+    },
+    {
+      "sha256": "d812e62da71fe6149f8239e326b8a0e1319e208fb0682613912ac4caafeed894",
+      "path": "ci/gitlab/e2e-resource-bounds.sh"
     },
     {
       "sha256": "1e0079e420d91e6204ecb841bed8f8abd686417033b3405dff478e240ba419f6",
@@ -1387,7 +1391,7 @@
       "path": "ci/gitlab/inngest-sync.sh"
     },
     {
-      "sha256": "9a8b805287bb19760e17ffa39a1c3e0435190a7c90965042e39354902cdfce08",
+      "sha256": "8556d35b4e7506856af174da8399c7cd2a847c3f7a4528465f1f1d5ff79cdfb0",
       "path": "ci/gitlab/install-tools.sh"
     },
     {
@@ -1499,7 +1503,7 @@
       "path": "ci/gitlab/test-drift.sh"
     },
     {
-      "sha256": "47ebdb8a3675f6dbb2a727c59e11331b67b1c7b37448676cd5720bf870b1450d",
+      "sha256": "8e2d7574f73522452246f912a8d77e5ace5f0600e1a891348352a3fc428a7318",
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {

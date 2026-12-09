@@ -71,7 +71,7 @@ function rejectedBeforeServices(changes) {
 }
 try {
   mkdirSync(path.join(fixture, "ci/gitlab"), { recursive: true }); mkdirSync(bin);
-  for (const file of ["e2e-local.sh", "e2e-github-key.mjs", "owned-isolation-config.mjs", "runtime-evidence.mjs", "assert-protected-integration-ref.sh", "assert-git-metadata.sh", "require-vars.sh", "wait-docker-api.sh"])
+  for (const file of ["e2e-local.sh", "e2e-resource-bounds.sh", "e2e-github-key.mjs", "owned-isolation-config.mjs", "runtime-evidence.mjs", "assert-protected-integration-ref.sh", "assert-git-metadata.sh", "require-vars.sh", "wait-docker-api.sh"])
     copyFileSync(path.join(root, "ci/gitlab", file), path.join(fixture, "ci/gitlab", file));
   // Collection policy has its own production tests; this fixture checks that both shell gates are mandatory.
   writeFileSync(path.join(fixture, "ci/gitlab/owned-resource-bounds.mjs"), `process.exit(process.env.FIXTURE_RESOURCE_FAILURE === process.argv[3] ? 41 : 0);`);
@@ -209,6 +209,14 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
     diagnostic = JSON.parse(readFileSync(diagnosticFile, "utf8"));
     assert.equal(diagnostic.passed, false); assert.equal(diagnostic.failure.stage, `resource-${phase}`);
   }
+  // A hosted runner is a single-use VM with no shared cgroup, so only there is the proof not
+  // taken. A job that also claims GitLab, or misspells the flag, is still measured.
+  for (const phase of ["baseline", "final"]) {
+    assert.equal(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase, GITLAB_CI: undefined, GITHUB_ACTIONS: "true" }).status, 0, `A hosted runner must not need the ${phase} resource proof.`);
+    for (const host of [{ GITHUB_ACTIONS: "true" }, { GITLAB_CI: undefined }, { GITLAB_CI: undefined, GITHUB_ACTIONS: "1" }]) {
+      assert.notEqual(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase, ...host }).status, 0, `Only a GitHub-only job may skip the ${phase} resource proof.`);
+    }
+  }
   for (const alias of ["DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "DOCKER_AUTH_CONFIG", "DOCKER_API_VERSION"]) {
     rmSync(calls, { force: true });
     assert.equal(run("bash", [shell], { [alias]: "" }).status, 1);
@@ -227,7 +235,7 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
   writeFileSync(path.join(fixture, shell), productionShell.replace('[[ -z "$remaining" ]] || failed=1', 'true'));
   assert.throws(() => assert.notEqual(run("bash", [shell], { FIXTURE_VOLUME_LEAK: "true" }).status, 0), /Expected "actual" to be strictly unequal/, "Reverting the retained-volume check must break the unchanged cleanup-failure control.");
   for (const phase of ["baseline", "final"]) {
-    const changed = productionShell.replace(`node ci/gitlab/owned-resource-bounds.mjs e2e ${phase}`, "true");
+    const changed = productionShell.replace(`ci/gitlab/e2e-resource-bounds.sh ${phase}`, "true");
     assert.notEqual(changed, productionShell);
     writeFileSync(path.join(fixture, shell), changed);
     assert.equal(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase }).status, 0, `Removing the production ${phase} gate must reproduce false acceptance.`);

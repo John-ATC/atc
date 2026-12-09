@@ -23,10 +23,10 @@ esac
 
 emit CI_PIPELINE_SOURCE "$source"
 emit CI_JOB_NAME "$job"
-# Per run, not per job: every job of a run gets the same value. Nothing in the verify stage needs
-# more, but the owned-isolation and e2e helpers bind receipts to it, so stage 2 (#664) must
-# replace it with a per-job number first.
-emit CI_JOB_ID "${GITHUB_RUN_ID:?}${GITHUB_RUN_ATTEMPT:?}"
+# Per job: the owned-isolation and e2e helpers name containers and bind receipts with it, so two
+# jobs of one run must never share a value. The check run's id is unique to this job attempt.
+[[ "${ATC_CHECK_RUN_ID:-}" =~ ^[1-9][0-9]{0,19}$ ]] || { echo "ERROR: the job's check run id is missing." >&2; exit 1; }
+emit CI_JOB_ID "$ATC_CHECK_RUN_ID"
 emit CI_DEFAULT_BRANCH "$ATC_DEFAULT_BRANCH"
 emit CI_PROJECT_ID "$GITHUB_REPOSITORY_ID"
 emit CI_PROJECT_PATH "${GITHUB_REPOSITORY:?}"

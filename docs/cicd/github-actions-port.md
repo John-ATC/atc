@@ -50,9 +50,33 @@ workflow. Nothing checks that yet.
      `classification_guard` and `dependency_review` failed for real reasons, both fixed in the
      same change (a test that looked like a document reader; three high-severity advisories).
    Not observed: a pull request from a fork, and `persist-credentials: false` (see below).
-2. **Integration and browser** (`database_isolation`, `test_database_drift`, `e2e_local`) — not
-   built. Needs a Docker service and a decision on `owned-resource-bounds.mjs`, which asserts the
-   owned runner's cgroup caps. Serialise with `concurrency:` in place of `resource_group`.
+2. **Integration and browser** — partly built, in `.github/workflows/integration.yaml`.
+   - `e2e_local` — built. Observed in the sandbox on an ARM64 hosted runner: run 48403872095
+     passed (58 browser tests passed, 27 skipped by the suite itself); run 48404799425, the same
+     content plus one seeded failing test, failed. The sandbox is private and on the free plan, so
+     those runs carried two sandbox-only changes that are not in this repository: its `dev` was
+     treated as protected (it cannot be protected there), and the checkout kept its token (the
+     target-branch fetch needs one in a private repository).
+   - `test_database_drift` — not built. On GitLab its `SUPABASE_RAG_TEST_DB_URL` points at the
+     same Supabase project as the live RAG database, so copying it would put a credential for a
+     live database into GitHub. The operator decides first (#685).
+   - `database_isolation` — not built. It refuses placeholder provider credentials, the stored
+     ones are hidden on GitLab and cannot be read back, and `owned-isolation.mjs` and
+     `owned-resource-bounds.mjs` assert the owned runner's rootless ARM64 daemon throughout.
+
+   What differs from GitLab for `e2e_local`:
+
+   | Topic | GitLab (owned runner) | GitHub (hosted runner) |
+   | --- | --- | --- |
+   | When it runs | manual job on a push to `dev` or a release branch, after `typecheck`, `lint` and `unit_tests` | every push to `dev` or a release branch, alongside the Verify workflow (a job cannot wait on another workflow's jobs; the pull request already passed `verify`) |
+   | Pull requests | never | never: the workflow has no `pull_request` trigger, so no run for a pull request, fork or not, can reach its Environment |
+   | Docker | `docker:28.5.1-dind-rootless` service | `docker:28.5.1-dind` (rootful, digest pinned, `--privileged`): the rootless image cannot start on a hosted runner. The daemon is discarded with the job's VM |
+   | Resource containment proof | `owned-resource-bounds.mjs e2e baseline` and `final` must pass | skipped by `ci/gitlab/e2e-resource-bounds.sh`, only when `GITHUB_ACTIONS=true` and `GITLAB_CI` is not `true`. The proof shows the job stayed inside the cgroup it shares with other jobs on the operator's machine; a hosted VM is used once and shared with nothing |
+   | GitHub App key | stored variable `ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64` | an RSA key generated in the job and discarded. The app id is the placeholder `0`, so no key could authenticate; the app only needs a well-formed one to start. The job holds no secret |
+   | Serialising runs | `resource_group: atc-local-e2e-service` | none: each run has its own VM and daemon, and a `concurrency:` group would drop a waiting run when a newer one arrives |
+   | Job id | `CI_JOB_ID` | the job's check run id (`job.check_run_id`), so two jobs of one run never share container or receipt names |
+   | `DOCKER_HOST` | job variable | never set at job or workflow level: the runner's own Docker client inherits it and every step fails. `e2e-local.sh` exports it for itself |
+
 3. **Deploy and release** (`deploy_rag_beta`, `deploy_staging`, `deploy_production`,
    `release_merge_back`, `create_release_branch`, `inngest_sync`) — not built. Manual gates become
    Environments with required reviewers; the release, branch push and merge-back check need the
@@ -123,7 +147,11 @@ unit test: the sandbox runs above are their only proof.
 
 ## Follow-ups
 
-- #664 — stage 2: integration and browser jobs.
+- #664 — stage 2: `e2e_local` is ported; `test_database_drift` and `database_isolation` remain.
+- #684 — the tool profiles' Debian package pins can vanish from the live repositories; the Postgres
+  client now comes from the apt archive, the rest does not.
+- #685 — the CI variable `SUPABASE_RAG_TEST_DB_URL` names the shared RAG database; blocks
+  `test_database_drift`.
 - #665 — stage 3: staging/production deploy and release automation. Until it lands, a production
   release is manual and operator-approved (D-411).
 - #666 — stage 4: scheduled jobs; Dependabot or Renovate.
