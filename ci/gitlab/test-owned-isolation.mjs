@@ -126,6 +126,10 @@ try {
     'docker(["network", "create", .']);
   assert.match(launcher, /\["network", "create", \.\.\.\(hosted \? \[\] : \["--internal"\]\),/);
   assert.match(launcher, /\(!hosted && !info\.SecurityOptions\.some\(value => value\.includes\("rootless"\)\)\)/);
+  // The template copy fails while any session is attached, and the image's own workers always are:
+  // they must be refused before they are ended, and admitted again only after the copy.
+  const clone = ["ALLOW_CONNECTIONS false", "pg_terminate_backend(pid)", "CREATE DATABASE atc_rag_test WITH TEMPLATE postgres", "ALLOW_CONNECTIONS true"].map(text => launcher.indexOf(text));
+  assert.deepEqual(clone, [...clone].sort((a, b) => a - b).filter(index => index >= 0));
   const pemFile = path.join(fixture, "provider.pem");
   writeFileSync(pemFile, inputs.GITHUB_APP_PRIVATE_KEY, { mode: 0o600 });
   const fileInput = { ...inputs, ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE: pemFile };

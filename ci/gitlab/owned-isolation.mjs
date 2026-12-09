@@ -221,7 +221,12 @@ try {
   await ready("gotrue", () => httpOk("http://docker:19999/health"));
   docker(["stop", "--time", "15", auth]);
   // Clone the real managed schemas before either application's migrations are applied.
-  sql("template1", "CREATE DATABASE atc_rag_test WITH TEMPLATE postgres;");
+  // The image's pg_net and pg_cron workers stay attached to `postgres`, and a template may have no
+  // other session: refuse them for the copy alone, then let them return.
+  sql("template1", ["ALTER DATABASE postgres WITH ALLOW_CONNECTIONS false;",
+    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'postgres';",
+    "CREATE DATABASE atc_rag_test WITH TEMPLATE postgres;",
+    "ALTER DATABASE postgres WITH ALLOW_CONNECTIONS true;"].join("\n"));
   docker(["start", auth]);
   for (const [name, database, port] of [["rest-main", "postgres", 13000], ["rest-rag", "atc_rag_test", 13001]]) {
     service(name, images.rest, 128, { PGRST_DB_URI: `postgres://authenticator:${generated.password}@db:5432/${database}`,
