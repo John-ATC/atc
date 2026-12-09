@@ -59,7 +59,7 @@ The comments are **summaries** (scope, finding one-liners, standalone `Status` l
 - the env schemas and `.env.example` files (the §28.22 `NEXT_PUBLIC_*` discipline);
 - `scripts/staging-fixups.sql`;
 - the secret-rotation and Stripe price runbooks;
-- the list itself, and the checker and gate script that enforce it. (The list still names the GitLab gate script; adding the live `ci/github/verify-audit-markers.sh` and `ci/github/pr-notes.sh` needs the operator's approval and is tracked in #673.)
+- the list itself, the checker, and the gate scripts that enforce it: `ci/github/verify-audit-markers.sh`, the comment-author filter `ci/github/pr-notes.sh`, the publisher `ci/github/post-audit-comment.sh`, and `ci/gitlab/verify-audit-markers.sh`, which the GitHub gate still takes its document classifier from.
 
 The list stays at `.gitlab/CODEOWNERS`, a path GitHub does not read, on purpose: the operator and the agents share one account, so a code-owner review could never be an independent approval. Enforcement is `ci/gitlab/check-protected-paths.sh`, which `audit_marker_gate` runs on every PR.
 
