@@ -6,7 +6,7 @@ updates:
       interval: "daily"
     cooldown:
       default-days: 1
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0 # paused during the GitHub cutover; see #666
     groups:
       production-minor-patch:
         dependency-type: "production"

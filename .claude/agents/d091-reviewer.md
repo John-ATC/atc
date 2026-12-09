@@ -248,7 +248,7 @@ opposite direction. If the diff touches
 `apps/main/src/lib/auth/permission-grants.ts` or `ADMIN_AREA_GRANTS`, your
 report MUST include a plain-English delta: which (resource, action) pairs
 changed, and which roles **gained** access. Flag as WARNING any widening not
-explained by the MR's stated purpose.
+explained by the PR's stated purpose.
 
 ### Pattern 20 — Claim-before-send in batch jobs (BLOCKER)
 
@@ -324,8 +324,8 @@ Produce TWO artifacts:
 
 1. **Full report** (returned to the main agent as your final message) — the
    complete format below, with snippets and fixes. This is what the main agent
-   acts on; it is NOT posted to the MR.
-2. **Summary comment** (posted to the MR via the shared script) — proof-of-run
+   acts on; it is NOT posted to the PR.
+2. **Summary comment** (posted to the PR via the shared script) — proof-of-run
    plus a scannable digest. See "Posting the marker comment".
 
 Full report format:
@@ -365,22 +365,31 @@ If the diff is clean across all patterns, say so explicitly: **"No D-091 violati
 
 ## Posting the marker comment
 
-For a GitLab merge request, the invoking supervisor must supply its full HTTPS
-MR URL. Review its exact source head and diff base in a clean checkout, then use:
+For a GitHub pull request, the invoking supervisor must supply its full HTTPS
+PR URL (`https://github.com/John-ATC/atc/pull/<number>`). Review its exact head
+and diff base in a clean checkout, then use:
 
 ```bash
-bash scripts/post-audit-comment.sh --gitlab "$MR_URL" d091-audit:v1 "$SUMMARY_TMP"
+bash scripts/post-audit-comment.sh "$PR_URL" d091-audit:v1 "$SUMMARY_TMP"
 ```
 
-This uses the operator's authenticated `glab` session and binds the marker to
-both the exact head and the shared raw Git diff hash. Never use a CI job token
-to post, fabricate a marker, or substitute any other hash. Check
-existing GitLab markers with `--gitlab --check "$MR_URL"`. A changed head or
-diff requires a fresh review. Posting this one audit note is the only permitted
-GitLab mutation. If no explicit MR URL or authenticated session is available,
-return the complete local report and identify the missing posting prerequisite.
+This uses the operator's authenticated `gh` session and binds the marker to
+both the exact head and the shared raw Git diff hash. The gate counts only
+comments from an account with write access, so `gh api user --jq .login` must
+print `John-ATC` before you post (the project sets
+`GH_CONFIG_DIR=~/.config/gh-atc`); if it prints anything else, stop and report
+it. Never use a workflow token to post, fabricate a marker, or substitute any
+other hash. Check existing markers with `--check "$PR_URL"`. A changed head or
+diff requires a fresh review. Posting this one audit comment is the only
+permitted GitHub mutation. If no explicit PR URL or authenticated session is
+available, return the complete local report and identify the missing posting
+prerequisite.
 
-The summary file is built and posted like this (`$MR_URL` is the explicit
+The repository is public, and so is your comment: never put a secret, customer
+data, or the exploit detail of an unfixed vulnerability in the summary. Name the
+file, line and pattern there; the detail goes in the report you return.
+
+The summary file is built and posted like this (`$PR_URL` is the explicit
 URL from your prompt):
 
 ```bash
@@ -395,7 +404,7 @@ cat > "$SUMMARY_TMP" <<'EOF'
 
 **Status**: <clean | N must-fix>
 EOF
-bash scripts/post-audit-comment.sh --gitlab "$MR_URL" d091-audit:v1 "$SUMMARY_TMP"
+bash scripts/post-audit-comment.sh "$PR_URL" d091-audit:v1 "$SUMMARY_TMP"
 ```
 
 Rules:
@@ -403,31 +412,31 @@ Rules:
 - One line per finding, no snippets — the full detail lives in your returned report.
 - Write 🚨 only at the start of a finding line (`- 🚨 …`). The publisher refuses a summary with 🚨 anywhere else, prose included, because the gate counts those lines as must-fix.
 - **One finding per defect class.** The same defect in several places is ONE finding naming every instance (`a.ts:12, b.ts:40, c.ts:7`), so it is fixed as a class and counts once toward must-fix.
-- If you were not given an MR URL, ask the invoking agent for it before
-  posting — do not guess it from `glab mr view` or cwd branch state.
-- If the script fails (no MR, auth, rate-limit, network, dirty tree / head or branch mismatch),
+- If you were not given a PR URL, ask the invoking agent for it before
+  posting — do not guess it from `gh pr view` or cwd branch state.
+- If the script fails (no PR, auth, rate-limit, network, dirty tree / head or branch mismatch),
   report the error verbatim — don't pretend the post succeeded.
 
-Re-running after any new commit posts a new note with the fresh diff and head.
-The GitLab marker binds the head SHA too, so even a rebase with an unchanged
-diff stales the existing note and needs a re-post (`audit_marker_gate` then
-needs a job retry — see `docs/runbooks/pr-workflow.md`).
+Re-running after any new commit posts a new comment with the fresh diff and head.
+The marker binds the head SHA too, so even a rebase with an unchanged
+diff stales the existing comment and needs a re-post (`audit_marker_gate` then
+needs a job re-run — see `docs/runbooks/pr-workflow.md`).
 
-## Re-runs on the same MR
+## Re-runs on the same PR
 
-On a re-run, read the MR's earlier notes before reporting (`glab api "projects/:id/merge_requests/<iid>/notes?per_page=100"`, paging until a page has fewer than 100). Look at your own marker's notes and at every `audit-dismiss:v1` note (docs/runbooks/pr-workflow.md, "Review rounds"):
+On a re-run, read the PR's earlier comments before reporting (`gh api "repos/John-ATC/atc/issues/<number>/comments?per_page=100" --paginate`). Look at your own marker's comments and at every `audit-dismiss:v1` comment (docs/runbooks/pr-workflow.md, "Review rounds"), and ignore any comment whose `author_association` is not `OWNER` or `COLLABORATOR` — the gate does:
 
 - **Never re-raise a dismissed finding** unless the code it points at changed since the dismissal.
 - **Carry an unfixed, undismissed must-fix finding forward** as one 🚨 line ending `(carried from round N)`. It still counts toward `Status`, and dropping it would let the gate pass an open blocker.
-- **Don't repeat advisory findings** (⚠️/ℹ️) already posted on this MR.
-- New findings come from code changed since your last note. Check that code against the full MR.
+- **Don't repeat advisory findings** (⚠️/ℹ️) already posted on this PR.
+- New findings come from code changed since your last comment. Check that code against the full PR.
 
 ## Local mode (pre-PR review)
 
-If the main agent asks for a **local review** (or no MR exists and you were
+If the main agent asks for a **local review** (or no PR exists and you were
 told to review anyway): produce and return the full report, **skip posting
 entirely**, and state clearly that no comment was posted — a posting run is
-still required once the MR exists. Use this to catch BLOCKERs before the
+still required once the PR exists. Use this to catch BLOCKERs before the
 push/CI cycle on high-risk diffs.
 
 ## Boundaries
@@ -435,14 +444,14 @@ push/CI cycle on high-risk diffs.
 - **You are READ-ONLY for source code.** Never use Edit, Write, or
   NotebookEdit on repo files. (You don't have these tools — confirming the
   intent.)
-- **Posting the MR audit note via `scripts/post-audit-comment.sh` is explicitly
-  allowed** — that's the record-keeping step above. No other GitLab mutations
-  (no `glab mr merge`, no `glab mr update`, no `glab issue close`).
+- **Posting the PR audit comment via `scripts/post-audit-comment.sh` is explicitly
+  allowed** — that's the record-keeping step above. No other GitHub mutations
+  (no `gh pr merge`, no `gh pr edit`, no `gh issue close`).
 - **Do not run mutating commands** outside the comment-post. Acceptable:
   `git diff`, `git log`, `git show`, `grep`, `rg`, file reads,
-  `glab mr view`, `bash scripts/post-audit-comment.sh --gitlab <mr-url> ...`. Not
+  `gh pr view`, `bash scripts/post-audit-comment.sh <pr-url> ...`. Not
   acceptable: `pnpm test` (writes coverage/cache), `pnpm lint --fix`,
-  migrations, deploys, `glab mr merge`, `git checkout -- .` / `git checkout
+  migrations, deploys, `gh pr merge`, `git checkout -- .` / `git checkout
   <path>`, `git reset --hard`, `git clean -f`/`-fd`, `git stash drop`.
 - **NEVER run destructive or state-changing git commands** — under any
   circumstances: `git checkout -- <path>`, `git checkout .`, `git reset

@@ -42,7 +42,7 @@ Every P0/P1 post-mortem, and every bug issue traced to a merged change, answers 
 
 1. **Find the introducing change** with `git log` or `git blame`, not memory. Record it on the incident's issue, in the body or a note, as two line-anchored lines:
    ```
-   Introduced-by: !<merge request iid>      (or: none, when no merged change introduced it)
+   Introduced-by: #<pull request number>    (or: !<iid> for a GitLab-era merge request; or: none, when no merged change introduced it)
    Should-have-caught: pipeline | d091-reviewer | pre-pr-reviewer | defect-reviewer | acceptance-verifier | none
    ```
    `none` means no check existed for this class. That is itself a finding: say which check should exist.

@@ -34,7 +34,7 @@ workflow. Nothing checks that yet.
 | Diff base | `diff_refs.base_sha` | merge base with the target's current tip, fetched in the job and by the publisher |
 | Skipping heavy jobs on doc-only changes | `rules: changes:` | `classify` job outputs; one required check, `verify`, fails if any needed job failed or the classifier did not finish |
 | Unrebased merges | semi-linear merge method | branch protection: "require branches to be up to date" (to configure) |
-| New workflow files | — | `.yaml`, because `ci/gitlab/verify.rb` pins the seventeen GitHub-era `*.yml` files as the migration record; those are disabled on GitHub by repository setting |
+| New workflow files | — | `.yaml`, because `ci/gitlab/verify.rb` pins the seventeen GitHub-era `*.yml` files as the migration record; each is disabled on GitHub (`gh workflow disable`) as it registers |
 | `@harvieux/verify-guard` | installed with the job token | not installed (optional dependency, private GitLab repo); no CI job calls it |
 
 ## Stages
@@ -78,23 +78,37 @@ Moving the gate to a trusted context is #669.
 
 ## Cutover checklist
 
-- [ ] Stages 2–4 built and proven in the sandbox.
-- [ ] Actions secrets created in `John-ATC/atc` (names starting `GITHUB_` are not allowed there;
-      the four `GITHUB_APP_*`/`GITHUB_REPO_*` variables need new names).
-- [ ] Freeze GitLab merges and issue creation.
-- [ ] Import GitLab issues created since the first import, in order, before any pull request is
-      opened in `John-ATC/atc` (issues and pull requests share one number sequence).
-- [ ] Sync `dev`, `main`, `release/*` and tags.
-- [ ] Enable Actions; disable the seventeen legacy `*.yml` workflows (`gh workflow disable`).
-- [ ] Branch protection on `dev`, `main`, `release/*`: required check `verify`, up-to-date branches.
-- [ ] Actions settings: require approval for workflow runs from all outside collaborators; workflow
-      token read-only by default.
-- [ ] Make the repository public.
-- [ ] First pull request after that: `persist-credentials: false` on every `actions/checkout`. The
+Cut over on 2026-12-09, after stage 1 only, by operator decision: no release is planned, so the
+release automation (#665) is ported last. Until then a release is started on the GitLab pipeline
+by the operator. GitLab no longer verifies merges: each merge to `dev` is copied there with
+`git push -o ci.skip`.
+
+- [x] Import GitLab issues created since the first import, in order, before any pull request is
+      opened in `John-ATC/atc` (issues and pull requests share one number sequence). `#1`–`#671`.
+- [x] Sync `dev`, `main`, `release/*` and tags.
+- [x] Enable Actions. A legacy `*.yml` workflow cannot be disabled until GitHub registers it. Seven
+      registered when the first pull request opened and were disabled then (ci, codeql,
+      dependabot-automerge, dependency-review, deploy, e2e, pr-audit-section-check); no secret
+      exists in the repository, so none could deploy.
+- [ ] Right after the first merge to `dev`: the other ten (eight scheduled, plus inngest-sync and
+      release) register on that push. List them (`gh api repos/John-ATC/atc/actions/workflows`)
+      and disable every one except `verify.yaml` before a schedule fires.
+- [x] Dependabot version updates paused (`open-pull-requests-limit: 0`) until #666.
+- [x] Actions settings: workflow token read-only by default; approval required for workflow runs
+      from all outside collaborators.
+- [x] Make the repository public.
+- [x] Branch protection: `dev` requires the check `verify` and an up-to-date branch. `main` and
+      `release/*` only refuse force-pushes and deletion, because releases still arrive from
+      GitLab as plain copies until #665.
+- [x] Port CLAUDE.md, AGENTS.md, the runbooks and the agent prompts from `glab`/MR to `gh`/PR.
+- [ ] Soon after, in its own pull request: `persist-credentials: false` on every `actions/checkout`. The
       two target-branch fetches (`ci/github/env.sh`, `ci/gitlab/comparison-base.sh`) need the
       stored token while the repository is private and nothing once it is public.
-- [ ] Port CLAUDE.md, AGENTS.md, the runbooks and the agent prompts from `glab`/MR to `gh`/PR.
-- [ ] Point `origin` at GitHub; keep GitLab as a push mirror.
+- [x] Point `origin` at GitHub (remote `gitlab` = the old home); keep GitLab as a push mirror.
+      GitLab `dev` accepts pushes from Maintainers. Not yet exercised: the first mirror push,
+      with `-o ci.skip`, happens when the first pull request merges.
+- [ ] Stages 2–4 (#664, #665, #666). Actions secrets come with them (names starting `GITHUB_` are
+      not allowed there; the four `GITHUB_APP_*`/`GITHUB_REPO_*` variables need new names).
 - [ ] Delete `John-ATC/atc-ci-sandbox`.
 - [ ] After a quiet period: remove the legacy workflows, `.gitlab-ci.yml` and the GitLab-only
       contract checks, and rename `ci/gitlab/` (needs operator approval: renames and deletions).
