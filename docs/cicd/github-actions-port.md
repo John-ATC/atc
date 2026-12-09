@@ -90,7 +90,7 @@ Moving the gate to a trusted context is #669.
 - [ ] Actions settings: require approval for workflow runs from all outside collaborators; workflow
       token read-only by default.
 - [ ] Make the repository public.
-- [ ] First pull request after that: `persist-credentials: false` on every `actions/checkout`. The
+- [ ] Soon after that, in its own pull request: `persist-credentials: false` on every `actions/checkout`. The
       two target-branch fetches (`ci/github/env.sh`, `ci/gitlab/comparison-base.sh`) need the
       stored token while the repository is private and nothing once it is public.
 - [ ] Port CLAUDE.md, AGENTS.md, the runbooks and the agent prompts from `glab`/MR to `gh`/PR.
