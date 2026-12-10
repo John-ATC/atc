@@ -308,7 +308,7 @@ describe("DELETE /api/crm/contacts/[id]/relationships/[rel_id]", () => {
     expect(res.status).toBe(204);
   });
 
-  it("returns 404 when no row was deleted (unknown id, another contact's, or another tenant's)", async () => {
+  it("returns 404 when no row was deleted", async () => {
     // WHY: a delete that matches nothing returns error: null, so without the row count a
     // caller would be told a relationship was removed when nothing was.
     mocks.dbDelete.mockResolvedValue({ data: [], error: null });
