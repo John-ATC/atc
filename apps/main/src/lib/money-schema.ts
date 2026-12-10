@@ -4,7 +4,9 @@
 import { z } from "zod";
 import { isTwoDecimalCurrency } from "./money";
 
+export const UNSUPPORTED_CURRENCY_MESSAGE = "Unsupported currency: only 2-decimal ISO-4217 currencies are supported";
+
 export const twoDecimalCurrencySchema = z
   .string()
-  .refine(isTwoDecimalCurrency, { message: "Unsupported currency: only 2-decimal ISO-4217 currencies are supported" })
+  .refine(isTwoDecimalCurrency, { message: UNSUPPORTED_CURRENCY_MESSAGE })
   .transform((code) => code.toUpperCase());

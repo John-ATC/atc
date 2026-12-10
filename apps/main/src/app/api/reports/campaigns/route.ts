@@ -7,7 +7,7 @@ import { tenantClient } from "@/lib/db/tenant-client";
 import { assertReportsAccessible } from "@/lib/reporting/tier-gate";
 import { parseReportFilters } from "@/lib/reporting/parse-filters";
 import { respondCsvOrJson } from "@/lib/reporting/csv";
-import { twoDecimalCurrencySchema } from "@/lib/money-schema";
+import { twoDecimalCurrencySchema, UNSUPPORTED_CURRENCY_MESSAGE } from "@/lib/money-schema";
 import { respondToAuthError } from "@/lib/auth/respond";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 
@@ -124,7 +124,7 @@ export async function POST(req: Request): Promise<Response> {
     if (typeof body.currency === "string") {
       const parsed = twoDecimalCurrencySchema.safeParse(body.currency);
       if (!parsed.success) {
-        return Response.json({ error: "invalid_currency", message: parsed.error.issues[0]?.message }, { status: 400 });
+        return Response.json({ error: "invalid_currency", message: UNSUPPORTED_CURRENCY_MESSAGE }, { status: 400 });
       }
       currency = parsed.data;
     }

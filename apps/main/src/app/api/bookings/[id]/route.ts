@@ -10,7 +10,7 @@ import { respondToAuthError } from "@/lib/auth/respond";
 import { safeAwait } from "@/lib/db/safe-mutation";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 import { fromCents } from "@/lib/money";
-import { twoDecimalCurrencySchema } from "@/lib/money-schema";
+import { twoDecimalCurrencySchema, UNSUPPORTED_CURRENCY_MESSAGE } from "@/lib/money-schema";
 import { isStatusPatchable, isFieldPatchable } from "@/lib/bookings/patchable-fields";
 import { resolveCanonical } from "@/lib/canonical/resolve-canonical";
 
@@ -170,7 +170,7 @@ export async function PATCH(
   if ("currency" in patch) {
     const currency = twoDecimalCurrencySchema.safeParse(patch.currency);
     if (!currency.success) {
-      return Response.json({ error: "invalid_currency", message: currency.error.issues[0]?.message }, { status: 400 });
+      return Response.json({ error: "invalid_currency", message: UNSUPPORTED_CURRENCY_MESSAGE }, { status: 400 });
     }
     patch.currency = currency.data;
   }
