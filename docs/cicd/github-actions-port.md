@@ -57,12 +57,49 @@ workflow. Nothing checks that yet.
      those runs carried two sandbox-only changes that are not in this repository: its `dev` was
      treated as protected (it cannot be protected there), and the checkout kept its token (the
      target-branch fetch needs one in a private repository).
-   - `test_database_drift` — not built. RAG half ready: on GitLab `SUPABASE_RAG_TEST_DB_URL`
-     names the live RAG database, and the operator chose to keep checking it read-only (#685),
-     so a login with no table privileges was created there and its address is a secret of the
-     Environment `test-drift` (`dev` only); `pnpm rls:check` and `pnpm grants:check` report no
-     drift with it. Main half blocked: the main app's test database does not accept connections
-     (#689). `prepare-test-db.sh` does not yet refuse to reset the shared RAG database (#685).
+   - `test_database_drift` — built **for the RAG target only**. It runs on pushes to `dev`, on an
+     ordinary hosted runner (no Docker), and compares the RAG database's row-level-security
+     policies and grants with the snapshots in `db/`. What it does and does not cover:
+     - **RAG:** on GitLab `SUPABASE_RAG_TEST_DB_URL` names the shared, live RAG database, and the
+       operator chose to keep checking it read-only (#685). The job reads one stored secret, that
+       address, for a login with no table privileges, from the Environment `test-drift` (`dev`
+       only). GitHub's Environment cannot be called `monitoring/test-drift` (the slash breaks the
+       tooling that stores its secrets), so the job sets `CI_ENVIRONMENT_NAME` to that name
+       itself and `test-drift.sh` checks it unchanged.
+     - **Main: not checked.** The main app's test database does not accept connections (#689).
+       The job asks for this by name, `ATC_TEST_DRIFT_TARGETS: rag`; `test-drift.sh` then runs
+       both checks with `--target=rag`, prints that main is not checked, and writes
+       `"main":"not-checked"` into `ci-receipts/test-drift.json`. Without that variable both
+       addresses are still required (GitLab's behaviour), and with it a stored main address is
+       refused, so the line has to be deleted when #689 is resolved. An unset RAG address fails
+       both checks: with an explicit target, "no target checked" is a failure.
+     - **Reset guard (#685):** `prepare-test-db.sh` asks `ci/gitlab/reset-target-guard.mjs`
+       before its first database command, and `scripts/ci-reset-test-db.ts` asks it again before
+       it connects. The URL decides, never the target or the variable's name:
+       - the job's own local database (`docker`, `localhost`, `127.0.0.1`, `[::1]`) is allowed;
+       - any other database is refused under either target unless `ATC_SHARED_RAG_PROJECT_REF`
+         names the shared RAG project, the URL shows which Supabase project it reaches (a direct
+         `db.<reference>.supabase.co` host, or a pooler host with the reference in the user
+         name), and that project is a different one;
+       - a URL that contains the shared reference anywhere is refused;
+       - a URL that the reset client could read differently from the guard is refused: any
+         parameters or fragment, more than one `@`, several hosts, a percent-encoded host. A raw
+         IP address or an unfamiliar host name shows no project, so it is refused too.
+
+       The reference is not committed here. No job on GitHub prepares a remote database today
+       (`database_isolation` prepares its own, at `docker:15432`), so the variable is set
+       nowhere yet. **Any job that resets a remote database must set it** — the scheduled jobs
+       (#666), and GitLab's nightly job if it is ever run again — or both its main and RAG
+       preparation fail closed. A test database URL stored with `?sslmode=…` or other
+       parameters has to be stored without them.
+     - **Observed** in the sandbox, with the drift job alone and the sandbox-only changes
+       described for `e2e_local`: run 48466592315 printed `[rag] no drift` for both checks and the
+       not-checked notice (receipt `rls: 0, grants: 0`); run 48466884493, with two lines added to
+       the committed `db/rls-snapshot-rag.sql` and nothing changed in the database, failed with
+       `[rag] RLS DRIFT DETECTED` (receipt `rls: 1, grants: 0`). Not observed: a run on this
+       repository's `dev`, and the guard refusing a real reset (unit tests only).
+     - A drift prints the differing policy or grant lines in the job log, which is public here.
+       The same text is what a snapshot update would commit to `db/`.
    - `database_isolation` — built, and **red until #696 is fixed**: six of its seven check
      families pass and the seventh, the live cross-tenant probe, fails. Observed in the sandbox on
      an ARM64 hosted runner, run 48441862249: `rls-snapshots` and `grants` report no drift for
@@ -198,7 +235,8 @@ unit test: the sandbox runs above are their only proof.
 
 ## Follow-ups
 
-- #664 — stage 2: `e2e_local` and `database_isolation` are ported; `test_database_drift` remains.
+- #664 — stage 2: `e2e_local`, `database_isolation` and the RAG half of `test_database_drift` are
+  ported; the main half of the drift check remains (#689).
 - #696 — the live cross-tenant probe fails now that it reaches a tenant; `database_isolation` is red
   on `dev` until it is fixed.
 - #689 — the main app's test database is unreachable; blocks the main half of `test_database_drift`.
@@ -206,7 +244,8 @@ unit test: the sandbox runs above are their only proof.
 - #684 — the tool profiles' Debian package pins can vanish from the live repositories; the Postgres
   client now comes from the apt archive, the rest does not.
 - #685 — the CI variable `SUPABASE_RAG_TEST_DB_URL` names the shared RAG database. Decided:
-  read-only check through a no-privilege login; the reset guard in `prepare-test-db.sh` remains.
+  read-only check through a no-privilege login, with a reset guard in `prepare-test-db.sh` and
+  `scripts/ci-reset-test-db.ts`.
 - #665 — stage 3: staging/production deploy and release automation. Until it lands, a production
   release is manual and operator-approved (D-411).
 - #666 — stage 4: scheduled jobs; Dependabot or Renovate.

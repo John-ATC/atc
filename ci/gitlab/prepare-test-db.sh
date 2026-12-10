@@ -12,6 +12,9 @@ case "$target" in
   rag) database_url=${SUPABASE_RAG_DB_URL:?} ;;
   *) echo "ERROR: unknown test database target." >&2; exit 1 ;;
 esac
+# Before anything touches the database: the RAG database behind a TEST-named variable is the
+# shared, live one (#685), so the URL itself decides, not the variable's name.
+RESET_GUARD_DB_URL="$database_url" node "$script_dir/reset-target-guard.mjs" "$target"
 evidence_helper="$PWD/ci/gitlab/isolation-step.mjs"
 step() {
   local label=$1

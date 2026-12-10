@@ -2,13 +2,13 @@
 # namesake's script from .gitlab-ci.yml through the shared ci/gitlab helpers; until the GitLab
 # pipeline is retired, a change to a job's commands belongs in both files.
 #
-# There is deliberately no pull_request trigger. `database_isolation` reads Environment secrets,
-# and a workflow that never runs for a pull request can never hand them to one, forks included.
-# The helpers check the same thing again: they refuse any ref that is not a protected `dev` or
-# release branch.
+# There is deliberately no pull_request trigger. `database_isolation` and `test_database_drift`
+# read Environment secrets, and a workflow that never runs for a pull request can never hand them
+# to one, forks included. The helpers check the same thing again: they refuse any ref that is not
+# a protected `dev` or release branch.
 #
-# Not here yet (#664): `test_database_drift`. Its RAG half is ready (#685); the main app's test
-# database is unreachable (#689).
+# Not here yet (#664): the main-app half of `test_database_drift`. No main test database exists
+# (#689), so that job compares the RAG database only and says so in its output and its receipt.
 name: Integration
 
 on:
@@ -179,5 +179,43 @@ jobs:
             ci-receipts/isolation-families.json
             ci-receipts/isolation-preparation.json
           retention-days: 7
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  # Compares the RAG database's row-level-security policies and grants with the snapshots committed
+  # in db/, reading catalogs only. That database is the shared, live one (#685): the stored address
+  # belongs to a login with no table privileges, and nothing in this job can write.
+  test_database_drift:
+    # GitLab runs this for the default branch only, and the Environment admits no other branch.
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 20
+    # Holds the one address below and is limited to `dev`. A GitHub Environment name cannot carry
+    # GitLab's `monitoring/test-drift`: the slash breaks the tooling that stores its secrets.
+    environment: test-drift
+    env:
+      # The name test-drift.sh insists on. It is GitLab's scope name, so the script is unchanged.
+      CI_ENVIRONMENT_NAME: monitoring/test-drift
+      # RAG only, by request rather than by omission: no main test database exists (#689). Delete
+      # this line when SUPABASE_TEST_DB_URL is stored; the script refuses to run with both.
+      ATC_TEST_DRIFT_TARGETS: rag
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-job
+        with:
+          job: test_database_drift
+      - env:
+          SUPABASE_RAG_TEST_DB_URL: ${{ secrets.SUPABASE_RAG_TEST_DB_URL }}
+        run: ci/gitlab/test-drift.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-database-drift
+          path: ci-receipts/test-drift.json
+          retention-days: 14
           if-no-files-found: ignore
           include-hidden-files: true
