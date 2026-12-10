@@ -24,3 +24,4 @@
 - D-422 reads spec §23.6 "must-send" as "an unsubscribe never stops transactional mail" without an operator ruling.
 - `apps/main/instrumentation.ts` validates the environment at start-up; with a variable missing every request fails. Already on `dev`; noted on #640.
 - Digest nit: it says PR #700 "adds tests" asserting on `.gitlab-ci.yml`; #700 modified existing tests.
+- Decision-log entry not yet written: the #640 scrubber design (drop every query value and fragment by default; browser collectors removed instead of scrubbed; name lists rejected after four review rounds). Add it with the PR #694 merge, in a follow-up docs PR.
