@@ -94,7 +94,9 @@ export function pushBranch(input) {
   const header = `Authorization: Basic ${Buffer.from(`x-access-token:${input.token}`).toString("base64")}`;
   // An empty lease makes the push create-only: a branch created since the check is refused, not moved.
   input.git(["push", `--force-with-lease=refs/heads/release/${version}:`, `https://github.com/${repository}.git`, `${sha}:refs/heads/release/${version}`],
-    { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader", GIT_CONFIG_VALUE_0: header, GIT_TERMINAL_PROMPT: "0" });
+    // The empty value first drops any header a checkout stored, which git would otherwise send as well.
+    { GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader", GIT_CONFIG_VALUE_0: "",
+      GIT_CONFIG_KEY_1: "http.https://github.com/.extraheader", GIT_CONFIG_VALUE_1: header, GIT_TERMINAL_PROMPT: "0" });
   return `pushed release/${version} at ${sha}`;
 }
 

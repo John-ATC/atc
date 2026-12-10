@@ -79,15 +79,31 @@ const matching = ref => `repos/${repository}/git/matching-refs/${ref}`;
   const git = (args, env) => calls.push({ args, env });
   assert.equal(pushBranch({ version: "1.2.3", sha: a, repository, token, git }), `pushed release/1.2.3 at ${a}`);
   assert.deepEqual(calls[0].args, ["push", "--force-with-lease=refs/heads/release/1.2.3:", "https://github.com/example/repo.git", `${a}:refs/heads/release/1.2.3`]);
-  assert.deepEqual(Object.keys(calls[0].env).sort(), ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_TERMINAL_PROMPT"]);
-  assert.equal(calls[0].env.GIT_CONFIG_KEY_0, "http.https://github.com/.extraheader");
-  assert.equal(calls[0].env.GIT_CONFIG_VALUE_0, `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`);
+  assert.deepEqual(Object.keys(calls[0].env).sort(), ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_VALUE_1", "GIT_TERMINAL_PROMPT"]);
+  // A header a checkout stored is reset first: two Authorization headers are refused by GitHub (HTTP 400).
+  assert.deepEqual([calls[0].env.GIT_CONFIG_COUNT, calls[0].env.GIT_CONFIG_KEY_0, calls[0].env.GIT_CONFIG_VALUE_0], ["2", "http.https://github.com/.extraheader", ""]);
+  assert.equal(calls[0].env.GIT_CONFIG_KEY_1, "http.https://github.com/.extraheader");
+  assert.equal(calls[0].env.GIT_CONFIG_VALUE_1, `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`);
   assert.doesNotMatch(JSON.stringify(calls[0].args), new RegExp(`${token}|${Buffer.from(`x-access-token:${token}`).toString("base64")}|@`), "the token must never be in the URL or the arguments");
   for (const [extra, pattern] of [[{ token: undefined }, /RELEASE_TOKEN is not set/], [{ token: "" }, /RELEASE_TOKEN is not set/], [{ token: "a b" }, /whitespace/], [{ token: "a\nb" }, /whitespace/],
     [{ sha: "dev" }, /full 40-character SHA/], [{ version: "1.2" }, /version must be/], [{ repository: "example/repo.git/../x" }, /repository name/], [{ repository: "x" }, /repository name/]]) {
     const before = calls.length;
     refused(() => pushBranch({ version: "1.2.3", sha: a, repository, token, git, ...extra }), pattern);
     assert.equal(calls.length, before, "a refused push must not reach git");
+  }
+  // Against a real git: the reset is read after a header stored in the repository's config, and ours after the reset.
+  {
+    const temp = mkdtempSync(path.join(tmpdir(), "atc-release-hdr-"));
+    try {
+      const env = { PATH: process.env.PATH, HOME: temp, GIT_CONFIG_NOSYSTEM: "1" };
+      spawnSync("git", ["init", "-q", temp], { env });
+      spawnSync("git", ["-C", temp, "config", "--add", "http.https://github.com/.extraheader", "AUTHORIZATION: basic stored"], { env });
+      const pushEnv = {};
+      pushBranch({ version: "1.2.3", sha: a, repository, token, git: (_args, extra) => Object.assign(pushEnv, extra) });
+      const seen = spawnSync("git", ["-C", temp, "config", "--get-all", "http.https://github.com/.extraheader"], { env: { ...env, ...pushEnv }, encoding: "utf8" }).stdout.replace(/\n$/, "").split("\n");
+      // git's HTTP layer drops every header listed before an empty value, so the stored one must come before it.
+      assert.deepEqual(seen, ["AUTHORIZATION: basic stored", "", pushEnv.GIT_CONFIG_VALUE_1], "the reset must come after the stored header and before ours");
+    } finally { rmSync(temp, { recursive: true, force: true }); }
   }
   // Against a real git and a local remote: the push creates the branch and refuses to move it.
   const temp = mkdtempSync(path.join(tmpdir(), "atc-release-"));

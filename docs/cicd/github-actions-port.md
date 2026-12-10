@@ -132,10 +132,98 @@ workflow. Nothing checks that yet.
    | Job id | `CI_JOB_ID` | the job's check run id (`job.check_run_id`), so two jobs of one run never share container or receipt names |
    | `DOCKER_HOST` | job variable | never set at job or workflow level: the runner's own Docker client inherits it and every step fails. `e2e-local.sh` exports it for itself |
 
-3. **Deploy and release** (`deploy_rag_beta`, `deploy_staging`, `deploy_production`,
-   `release_merge_back`, `create_release_branch`, `inngest_sync`) — not built. Manual gates become
-   Environments with required reviewers; the release, branch push and merge-back check need the
-   GitHub API instead of the job token.
+3. **Deploy and release** (#665) — part 1 built: `.github/workflows/release.yaml`. The production
+   deploy is part 2 and does not exist yet. No release pipeline has ever run on either host (the
+   last production deploy was by hand, D-406), so this is built for the first time, not moved.
+
+   **Decisions** (operator, 2026-12-10, on #665):
+   - The release identity is an access token that expires, with a warning before it does.
+   - `John-ATC` is the required reviewer of the `production` Environment. Agents never approve.
+   - Staging is dropped: no `deploy_staging`, no `staging.sha`. Production will be gated on
+     Verify, `database_isolation` and `e2e_local` for the exact commit.
+   - No release until `database_isolation` is green (#696). There is no override.
+   - Tags are the record of what was released. `main` is not moved.
+   - The up-to-date rule stays off (D-415); creating a release needs a green Verify run on `dev`
+     for the exact commit instead.
+   - The RAG beta deploy is kept, as a manual job. GitLab's release jobs are retired after the
+     port.
+
+   **What is built.** `release.yaml` starts by hand only (Actions → Release → Run workflow), from
+   `dev` only, and does the one action chosen:
+
+   | Action | GitLab job | What it does | Refuses when |
+   | --- | --- | --- | --- |
+   | `create_release_branch` | `create_release_branch` | pushes `release/x.y.z` at a commit of `dev` (default: the head) with the release token, so the push starts Verify and Integration on the branch | the version is not `x.y.z`; the commit is not a full SHA or not on `dev`; the newest Verify run for that exact commit on `dev` is missing, unfinished or not successful; tag `vX.Y.Z` exists; the branch exists at another commit; the token is not stored. If the branch already exists at the same commit, it passes and pushes nothing |
+   | `tag_release` | — (GitLab's `deploy-production.sh` tagged) | creates tag `vX.Y.Z` at the exact head of `release/x.y.z` and publishes a GitHub release with generated notes. By hand for now: **part 2 will call it after a successful production deploy** | the branch does not exist; the newest Verify run for that commit (on the branch or on `dev`) is not successful; the tag exists at another commit. Run again after a partial success, it creates only what is missing |
+   | `release_merge_back` | `release_merge_back` | checks that what was tagged `vX.Y.Z` is in `dev` | the tag does not exist; the tagged commit is not an ancestor of `dev` **and** no merged pull request from `merge-back/x.y.z` into `dev`, from this repository, has a head that contains the tagged commit. The branch name alone is not trusted (#658) |
+   | `inngest_sync` | `inngest_sync` | runs `ci/gitlab/inngest-sync.sh` unchanged, in the `production` Environment, so the reviewer approves each run | `INNGEST_API_KEY` is not stored |
+   | `deploy_rag_beta` | `deploy_rag_beta` | runs `ci/gitlab/deploy-rag-beta.sh` unchanged from `dev`, Environment `beta-atc-rag` | any of its five values is missing |
+
+   - **Environments must exist first.** A job that names an Environment GitHub does not know
+     creates it with no protection. `environment_guard`, which names none, runs before every
+     action and refuses unless `release-automation` and `beta-atc-rag` exist limited to named
+     branches and `production` exists with a required reviewer.
+   - **The token** reaches one step, the push. It is sent in an HTTP header set through the
+     environment, never in the URL or the command line, and the push is create-only: it cannot
+     move an existing branch. Everything else uses the workflow's own token: reading runs and
+     refs, and creating the tag and the release (a tag starts no workflow, so it does not need
+     the release token).
+   - **`release_token_expiry`** in `scheduled.yaml` (daily, 08:00 UTC, switched on by adding its
+     name to `ATC_SCHEDULED_JOBS`) reads the token's expiry from GitHub's
+     `github-authentication-token-expiration` response header and fails when the token expires
+     within 21 days, is rejected, cannot read this repository, or reports no expiry.
+     `report_failure` then opens the issue. A token with no expiry fails on purpose: it cannot
+     be warned about, and the decision is a token that expires.
+   - **Release branches run the normal checks.** `verify.yaml` and `integration.yaml` already
+     listen for pushes to `release/x.y.z`, and `ci/github/env.sh` maps a token push like any
+     other push; nothing needed changing.
+   - The GitHub versions of the release steps are `ci/github/release.mjs` and
+     `ci/github/token-expiry.mjs`. The GitLab scripts `create-release-branch.sh` and
+     `release-merge-back.sh` are untouched and still pinned.
+
+   **Operator steps before the first use**
+   1. Create a fine-grained personal access token for `John-ATC`: repository access "Only select
+      repositories" → `John-ATC/atc`; repository permission **Contents: Read and write**; nothing
+      else. Lifetime: 90 days is the suggestion (the warning starts 21 days before the end).
+      Whether pushing a branch also needs **Workflows: Read and write** because the commit
+      contains workflow files is **not settled**: GitHub's token documentation says only that
+      the Workflows permission is for editing workflow files, and the release branch points at a
+      commit `dev` already has, so it edits none. Start without it. If the first
+      `create_release_branch` push is refused with a message about workflow files, add
+      Workflows: Read and write to the token and run it again (the step is safe to repeat).
+   2. Create the Environment `release-automation`, limited to the branch `dev`, and store the
+      token there as the secret `RELEASE_TOKEN`.
+   3. Add `release_token_expiry` to the repository variable `ATC_SCHEDULED_JOBS`, after one
+      manual run of it (Actions → Scheduled → Run workflow) is green.
+   4. `production`: required reviewer `John-ATC`; secret `INNGEST_API_KEY`. Do not run
+      `inngest_sync` before the reviewer rule exists (the guard refuses, but the rule is the
+      control).
+   5. `beta-atc-rag`, limited to `dev`: secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`,
+      `VERCEL_RAG_PROJECT_ID`; variable `RAG_BETA_HEALTH_URL`.
+   6. A branch rule for `release/*` that blocks deletion and force-pushes already exists; check
+      that it lets `John-ATC` create the branch.
+
+   **Part 2 will add** the production deploy: a job in the `production` Environment that runs
+   only for a `release/x.y.z` head whose Verify, `database_isolation` and `e2e_local` runs all
+   succeeded for that exact commit, waits for the reviewer's approval, deploys, then runs the
+   Inngest sync and `tag_release`. It also retires GitLab's release jobs and the interim rule
+   about copying releases between hosts.
+
+   **Observed** in the sandbox, where the workflow's own token stood in for the release token
+   (it can push but, by GitHub's design, its pushes start no workflow): SANDBOX_STAGE3
+
+   **Not verified**
+   - Anything that needs the real token: that a push with it starts Verify and Integration on
+     the new branch; that the branch rule on `release/*` accepts it; the expiry header for a
+     fine-grained token (the format is taken from GitHub's documentation of the header and is
+     parsed strictly, so a different format fails loudly, not silently).
+   - `inngest_sync` and `deploy_rag_beta` beyond their refusal without credentials. For the RAG
+     deploy in particular: whether a CLI deploy reports its commit to the health check
+     (D-406 saw `unknown`), which `check-production-version.sh` requires.
+   - The reviewer gate itself: the private sandbox cannot enforce Environment rules.
+   - `release_merge_back` against a real squash-merged pull request whose branch was deleted
+     (the comparison uses the pull request's recorded head commit).
+
 4. **Scheduled** — `.github/workflows/scheduled.yaml` (#666). GitLab has no pipeline schedule, so
    none of its scheduled jobs has run since the October move; this is where they run now.
 
@@ -364,8 +452,9 @@ unit test: the sandbox runs above are their only proof.
 - #685 — the CI variable `SUPABASE_RAG_TEST_DB_URL` names the shared RAG database. Decided:
   read-only check through a no-privilege login, with a reset guard in `prepare-test-db.sh` and
   `scripts/ci-reset-test-db.ts`.
-- #665 — stage 3: staging/production deploy and release automation. Until it lands, a production
-  release is manual and operator-approved (D-411).
+- #665 — stage 3: part 1 (`release.yaml`: release branch, tag, merge-back check, Inngest sync, RAG
+  beta, token-expiry warning) is built; the production deploy is part 2. Until it lands, a
+  production release is manual and operator-approved (D-411).
 - #666 — stage 4: `scheduled.yaml` is built. Open: the credentials for the three switched-off jobs,
   and how a Dependabot pull request is audited and merged (version updates stay paused until then).
 - #667 — after cutover: rename `ci/gitlab/` and retire `.gitlab-ci.yml`, or guard against drift.
