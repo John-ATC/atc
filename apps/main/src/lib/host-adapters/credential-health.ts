@@ -44,12 +44,29 @@ export async function getTenantCredentialHealth(
   );
 
   const since = new Date(Date.now() - RECENT_DECRYPTION_FAILURE_WINDOW_MS).toISOString();
-  const { data: auditRows } = await db
+  const { data: auditRows, error: auditError } = await db
     .from("audit_log")
     .select("changes")
     .eq("tenant_id", tenant_id)
     .eq("action", "credential.decryption_failed")
     .gte("occurred_at", since);
+
+  // Fail closed: an unreadable audit_log must not read as "no decryption
+  // failures". We cannot tell which adapters failed, so flag every active one.
+  if (auditError) {
+    console.error("[credential-health] audit_log read failed", {
+      tenant_id,
+      code: auditError.code,
+      message: auditError.message,
+    });
+    return {
+      status: "degraded",
+      affected_adapters: Array.from(new Set((data as ConfigRow[]).map((r) => r.adapter_id))),
+      banner_message:
+        "We could not verify your host adapter credentials right now. " +
+        "Bookings may be affected until this is resolved.",
+    };
+  }
 
   for (const row of (auditRows ?? []) as Array<{ changes: { adapter_id?: string } | null }>) {
     const adapter_id = row.changes?.adapter_id;

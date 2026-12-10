@@ -152,16 +152,73 @@ const SELECT_RE = /\.select\(\s*["']([^"']*)["']/g;
 // First argument of a PostgREST filter/ordering method, as a plain identifier
 // literal. Dotted ("rel.col") and JSON-path ("col->k") forms don't match.
 const FILTER_RE =
-  /\.(?:eq|neq|gt|gte|lt|lte|like|ilike|is|in|not|contains|containedBy|overlaps|order|filter|textSearch|rangeGt|rangeGte|rangeLt|rangeLte|rangeAdjacent)\(\s*["']([a-z_][a-z0-9_]*)["']/gi;
+  /\.(?:eq|neq|gt|gte|lt|lte|like|ilike|likeAllOf|likeAnyOf|ilikeAllOf|ilikeAnyOf|is|isDistinct|in|notIn|not|contains|containedBy|overlaps|order|filter|textSearch|regexMatch|regexIMatch|rangeGt|rangeGte|rangeLt|rangeLte|rangeAdjacent)\(\s*["']([a-z_][a-z0-9_]*)["']/gi;
 
 // Blank out comments (keeping offsets and newlines) so prose that mentions
-// `.lt("col", …)` isn't read as a filter. `//` must follow whitespace or line
-// start so a URL inside a string literal isn't mistaken for a comment.
+// `.lt("col", …)` isn't read as a filter. String-aware: `//` or `/*` inside a
+// '...', "..." or `...` literal is text, not a comment, so it can't hide a
+// real filter that follows it. The window always starts at a `.from(` call, so
+// the scan begins in code state. Regex literals aren't tracked (documented limit).
 function blankComments(text: string): string {
-  const blank = (m: string): string => m.replace(/[^\n]/g, " ");
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, blank)
-    .replace(/(^|\s)\/\/[^\n]*/g, blank);
+  const out = text.split("");
+  const blankRange = (from: number, to: number): void => {
+    for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
+  };
+  // One entry per open template `${`: the count of unclosed `{` inside it.
+  const interpolations: number[] = [];
+
+  // From just after a backtick or a closing `}`: skip template text to the
+  // closing backtick, or to the next `${` (code state resumes inside it).
+  const skipTemplate = (start: number): number => {
+    let i = start;
+    while (i < text.length) {
+      if (text[i] === "\\") i += 2;
+      else if (text[i] === "`") return i + 1;
+      else if (text[i] === "$" && text[i + 1] === "{") {
+        interpolations.push(0);
+        return i + 2;
+      } else i++;
+    }
+    return i;
+  };
+
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    const n = text[i + 1];
+    if (c === "/" && n === "/") {
+      const end = text.indexOf("\n", i);
+      const stop = end < 0 ? text.length : end;
+      blankRange(i, stop);
+      i = stop;
+    } else if (c === "/" && n === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      blankRange(i, stop);
+      i = stop;
+    } else if (c === '"' || c === "'") {
+      // Quoted strings end at the closing quote or the line end (unterminated).
+      i++;
+      while (i < text.length && text[i] !== c && text[i] !== "\n") i += text[i] === "\\" ? 2 : 1;
+      i++;
+    } else if (c === "`") {
+      i = skipTemplate(i + 1);
+    } else if (c === "{" && interpolations.length > 0) {
+      interpolations[interpolations.length - 1]++;
+      i++;
+    } else if (c === "}" && interpolations.length > 0) {
+      if (interpolations[interpolations.length - 1] === 0) {
+        interpolations.pop();
+        i = skipTemplate(i + 1);
+      } else {
+        interpolations[interpolations.length - 1]--;
+        i++;
+      }
+    } else {
+      i++;
+    }
+  }
+  return out.join("");
 }
 
 const WINDOW_CHARS = 800;

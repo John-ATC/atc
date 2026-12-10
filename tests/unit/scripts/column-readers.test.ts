@@ -243,6 +243,95 @@ describe("findSelectViolations", () => {
       expect(v).toHaveLength(0);
     });
 
+    it.each([
+      "likeAllOf",
+      "likeAnyOf",
+      "ilikeAllOf",
+      "ilikeAnyOf",
+      "isDistinct",
+      "notIn",
+      "regexMatch",
+      "regexIMatch",
+    ])("checks the first argument of the column-first method .%s()", (method) => {
+      const v = findSelectViolations(live, [
+        src(`await db.from("rag_retrieval_log").select("id").${method}("bogus_col", x);`),
+      ]);
+      expect(v.map((x) => x.column)).toEqual(["bogus_col"]);
+    });
+
+    describe("comment blanking", () => {
+      const violations = (code: string) =>
+        findSelectViolations(live, [src(code)]).map((x) => x.column);
+
+      it("ignores a filter that only appears in a line comment after the .from() call", () => {
+        expect(
+          violations(
+            `await db.from("rag_retrieval_log")\n  // .lt("created_at", cutoff)\n  .select("id");`,
+          ),
+        ).toEqual([]);
+      });
+
+      it("ignores a filter that only appears in a block comment after the .from() call", () => {
+        expect(
+          violations(`await db.from("rag_retrieval_log").select("id") /* .eq("bogus", 1) */;`),
+        ).toEqual([]);
+      });
+
+      it("ignores a select list that only appears in a trailing comment", () => {
+        expect(
+          violations(`await db.from("rag_retrieval_log").select("id"); // was .select("bogus")`),
+        ).toEqual([]);
+      });
+
+      it("still reports a real filter after a comment containing an apostrophe", () => {
+        expect(
+          violations(
+            `await db.from("rag_retrieval_log")\n  // don't use created_at\n  .lt("created_at", x);`,
+          ),
+        ).toEqual(["created_at"]);
+      });
+
+      it("does not let ` //` inside a string literal hide a later filter on the same line", () => {
+        expect(
+          violations(
+            `await db.from("rag_retrieval_log").eq("tenant_id", "a // b").lt("created_at", x);`,
+          ),
+        ).toEqual(["created_at"]);
+      });
+
+      it("does not let ` //` inside a template literal hide a later filter", () => {
+        expect(
+          violations(
+            "await db.from(\"rag_retrieval_log\").eq(\"tenant_id\", `a // ${t}`).lt(\"created_at\", x);",
+          ),
+        ).toEqual(["created_at"]);
+      });
+
+      it("treats code inside a template ${...} as code, with nested braces", () => {
+        expect(
+          violations(
+            "await db.from(\"rag_retrieval_log\").eq(\"tenant_id\", `${f({ a: 1 })} // x`).lt(\"created_at\", x);",
+          ),
+        ).toEqual(["created_at"]);
+      });
+
+      it("does not let `/*` inside a string pair with a later `*/` and hide the filter between", () => {
+        expect(
+          violations(
+            `await db.from("rag_retrieval_log").eq("tenant_id", "/*").lt("created_at", x); /* done */`,
+          ),
+        ).toEqual(["created_at"]);
+      });
+
+      it("handles an escaped quote inside a string before a comment-looking sequence", () => {
+        expect(
+          violations(
+            `await db.from("rag_retrieval_log").eq("tenant_id", "say \\"hi\\" // x").lt("created_at", x);`,
+          ),
+        ).toEqual(["created_at"]);
+      });
+    });
+
     it("reports the line of the filter call", () => {
       const v = findSelectViolations(live, [
         src(`await db\n  .from("rag_retrieval_log")\n  .select("id")\n  .gte("created_at", x);`),

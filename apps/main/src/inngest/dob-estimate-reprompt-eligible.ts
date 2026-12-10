@@ -165,21 +165,36 @@ async function getActiveUserIds(
   db: ReturnType<typeof createServiceRoleClient>,
   since: string,
 ): Promise<Set<string>> {
-  const { data, error } = await db
-    .from("messages")
-    .select("user_id")
-    .eq("role", "user")
-    .gte("created_at", since)
-    .not("user_id", "is", null);
+  // messages has no user_id column; ownership lives on conversations.user_id,
+  // so read it through the embedded join (as customer-limit.ts does). Paged
+  // for the same db-max-rows reason as getUsersWithImminentBookings (#1745):
+  // a truncated set would make active users look inactive and skip them.
+  const PAGE = 1000;
+  const userIds = new Set<string>();
+  // serial-await-ok: the page count is unknown until a short page comes back.
+  for (let from = 0; ; from += PAGE) {
+    const { data: page, error } = await db
+      .from("messages")
+      .select("id, conversations!inner(user_id)")
+      .eq("role", "user")
+      .gte("created_at", since)
+      .not("conversations.user_id", "is", null)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
 
-  if (error) {
-    console.error("[dob-reprompt-cron] active users fetch error", { error });
-    return new Set();
+    if (error) {
+      console.error("[dob-reprompt-cron] active users fetch error", { error });
+      return new Set();
+    }
+
+    type Embed = { user_id: string | null };
+    const batch = (page ?? []) as Array<{ conversations: Embed | Embed[] | null }>;
+    for (const row of batch) {
+      // supabase-js types a to-one embed as object or array depending on the FK shape.
+      const conv = Array.isArray(row.conversations) ? row.conversations[0] : row.conversations;
+      if (conv?.user_id) userIds.add(conv.user_id);
+    }
+    if (batch.length < PAGE) break;
   }
-
-  return new Set(
-    (data ?? [])
-      .map((r: { user_id: string | null }) => r.user_id)
-      .filter(Boolean) as string[],
-  );
+  return userIds;
 }
