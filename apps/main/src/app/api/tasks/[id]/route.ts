@@ -37,8 +37,9 @@ export async function PATCH(
       update.completed_at = new Date().toISOString();
     }
 
-    const { data, error } = await db.from("tasks").update(update).eq("id", id).select().single();
+    const { data, error } = await db.from("tasks").update(update).eq("id", id).select().maybeSingle();
     if (error) return dbErrorResponse(error);
+    if (!data) return Response.json({ error: "not_found" }, { status: 404 });
     return Response.json(data);
   } catch (err) {
     return respondToAuthError(err);

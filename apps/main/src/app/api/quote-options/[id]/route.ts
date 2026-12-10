@@ -76,8 +76,9 @@ export async function PATCH(
       .update({ ...parsed.data, ...extraFks, updated_at: new Date().toISOString() })
       .eq("id", id)
       .select()
-      .single();
+      .maybeSingle();
     if (error) return dbErrorResponse(error);
+    if (!data) return Response.json({ error: "not_found" }, { status: 404 });
 
     // #1804 — re-pricing an option (total_amount_cents changes) must
     // re-stamp the parent quote's priced_at/price_kind, mirroring the
