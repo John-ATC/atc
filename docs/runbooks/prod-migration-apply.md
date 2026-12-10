@@ -101,9 +101,9 @@ migrations is prohibited.
 
 ## Out-of-band drift detection
 
-The GitLab `prod_drift` scheduled job (`ci/gitlab/prod-drift.sh`; history: `prod-drift-check.yml` until 2026-10, not ported to GitHub Actions yet, #666) is nightly and read-only. It diffs prod grants/RLS against the
+The GitLab `prod_drift` scheduled job (`ci/gitlab/prod-drift.sh`; history: `prod-drift-check.yml` until 2026-10, not ported to GitHub Actions yet, #666) is read-only and was designed to run nightly; per CLAUDE.md the scheduled jobs run nowhere automatically until #666 ports them, so do not assume it ran last night. It diffs prod grants/RLS against the
 committed baselines and fails the scheduled pipeline on divergence, recording a per-check status in `ci-receipts/prod-drift-status.tsv`. It opens no issue: that was the legacy workflow's behaviour. It's
-decoupled from releases and from `STAGING_PIPELINE_ENABLED`, so manual changes to
+decoupled from releases and from `STAGING_PIPELINE_ENABLED`, so, when a schedule runs it, manual changes to
 prod surface even when no release is in flight (D-289).
 
 ## Related

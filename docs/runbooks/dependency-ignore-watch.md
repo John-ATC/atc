@@ -4,7 +4,7 @@
 
 When a dependency major breaks because an upstream package hasn't caught up (e.g. ESLint 10 removed an API that `eslint-plugin-react` still calls), the fix is a `.github/dependabot.yml` `ignore` to hold the major back. But a Dependabot `ignore` is **permanent and silent** — Dependabot never re-proposes the upgrade, and nothing nudges us when the upstream incompatibility clears. The pinned dependency rots indefinitely and nobody remembers why.
 
-This watch closes that gap: a monthly job polls each gating package's published `peerDependencies` and opens a re-test issue when the blocked major becomes admitted.
+This watch closes that gap: a monthly job (history: see "Workflow" below, nothing runs it on a schedule today) polled each gating package's published `peerDependencies` and opened a re-test issue when the blocked major became admitted.
 
 ## How it works
 
