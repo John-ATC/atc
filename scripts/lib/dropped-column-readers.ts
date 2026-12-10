@@ -215,3 +215,13 @@ export function parseExceptions(text: string): Set<string> {
   }
   return set;
 }
+
+// An exception entry that no current violation matches is stale: it can only
+// mask a future bug with the same `table.column`. Returned sorted for stable output.
+export function findUnusedExceptions(
+  exceptions: ReadonlySet<string>,
+  violations: ReadonlyArray<{ table: string; column: string }>,
+): string[] {
+  const hit = new Set(violations.map((v) => `${v.table}.${v.column}`.toLowerCase()));
+  return [...exceptions].filter((e) => !hit.has(e)).sort((a, b) => a.localeCompare(b));
+}

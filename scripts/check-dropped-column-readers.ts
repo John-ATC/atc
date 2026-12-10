@@ -13,6 +13,7 @@ import {
   computeRemovedColumns,
   findViolations,
   parseExceptions,
+  findUnusedExceptions,
   type Migration,
   type SourceFile,
 } from "./lib/dropped-column-readers";
@@ -84,9 +85,19 @@ function main(): void {
   const removed = computeRemovedColumns(parseColumnOps(migrations));
   const droppedCount = [...removed.values()].reduce((n, s) => n + s.size, 0);
   const exceptions = readExceptions();
-  const violations = findViolations(removed, sources).filter(
-    (v) => !exceptions.has(`${v.table}.${v.column}`),
-  );
+  const found = findViolations(removed, sources);
+  const violations = found.filter((v) => !exceptions.has(`${v.table}.${v.column}`));
+  const unused = findUnusedExceptions(exceptions, found);
+
+  if (unused.length > 0) {
+    console.error(`Unused exception entries in ${EXCEPTIONS_FILE}:\n`);
+    for (const e of unused) console.error(`  ${e}`);
+    console.error(
+      "\nNo reader violates these any more. Delete each entry from the file: a stale entry",
+    );
+    console.error("would silently mask a future bug with the same table.column.");
+    process.exit(1);
+  }
 
   if (violations.length > 0) {
     console.error("Dropped-column reader violations:\n");

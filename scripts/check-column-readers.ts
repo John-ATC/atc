@@ -17,6 +17,7 @@ import {
   computeLiveColumns,
   findSelectViolations,
   parseExceptions,
+  findUnusedExceptions,
   type Migration,
   type SourceFile,
 } from "./lib/column-readers";
@@ -82,9 +83,19 @@ function main(): void {
   const live = computeLiveColumns(migrations);
   const tableCount = live.size;
   const exceptions = readExceptions();
-  const violations = findSelectViolations(live, sources).filter(
-    (v) => !exceptions.has(`${v.table}.${v.column}`),
-  );
+  const found = findSelectViolations(live, sources);
+  const violations = found.filter((v) => !exceptions.has(`${v.table}.${v.column}`));
+  const unused = findUnusedExceptions(exceptions, found);
+
+  if (unused.length > 0) {
+    console.error(`Unused exception entries in ${EXCEPTIONS_FILE}:\n`);
+    for (const e of unused) console.error(`  ${e}`);
+    console.error(
+      "\nNo reader violates these any more. Delete each entry from the file: a stale entry",
+    );
+    console.error("would silently mask a future bug with the same table.column.");
+    process.exit(1);
+  }
 
   if (violations.length > 0) {
     console.error("Static-column reader violations:\n");
