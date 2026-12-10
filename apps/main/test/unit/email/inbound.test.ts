@@ -338,6 +338,7 @@ function attachDb(cfg: {
   convInsert?: { data: { id: string } | null; error: unknown };
   msgInsertError?: { code?: string } | null;
   dupMessage?: { conversation_id: string } | null;
+  msgSelectError?: unknown;
 }): {
   db: SupabaseClient;
   inserted: { conversations: Record<string, unknown>[]; messages: Record<string, unknown>[] };
@@ -345,6 +346,7 @@ function attachDb(cfg: {
 } {
   const inserted = { conversations: [] as Record<string, unknown>[], messages: [] as Record<string, unknown>[] };
   const convQueries: { filters: Record<string, string>; mode: "linked" | "most_recent" }[] = [];
+  const storedMessages: Record<string, unknown>[] = [];
   const store: ConvRow[] =
     cfg.conversations ??
     (cfg.existingConv ?? []).map((c, i) => ({
@@ -387,25 +389,48 @@ function attachDb(cfg: {
           },
           insert: (row: Record<string, unknown>) => {
             inserted.conversations.push(row);
+            const n = inserted.conversations.length;
             return {
               select: () => ({
-                single: () => Promise.resolve(cfg.convInsert ?? { data: { id: "conv-new" }, error: null }),
+                // Distinct ids per create, so a test can tell a second empty
+                // conversation from the first.
+                single: () =>
+                  Promise.resolve(cfg.convInsert ?? { data: { id: n === 1 ? "conv-new" : `conv-new-${n}` }, error: null }),
               }),
             };
           },
         };
       }
       if (table === "messages") {
+        // Models the partial UNIQUE(tenant_id, source_message_id) index: a
+        // second insert of the same provider id raises 23505.
         return {
           insert: (row: Record<string, unknown>) => {
             inserted.messages.push(row);
-            return Promise.resolve({ error: cfg.msgInsertError ?? null });
+            if (cfg.msgInsertError) return Promise.resolve({ error: cfg.msgInsertError });
+            const clash = storedMessages.some(
+              (m) => m.tenant_id === row.tenant_id && m.source_message_id === row.source_message_id,
+            );
+            if (clash) return Promise.resolve({ error: { code: "23505" } });
+            storedMessages.push(row);
+            return Promise.resolve({ error: null });
           },
-          select: () => ({
-            eq: () => ({
-              eq: () => ({ maybeSingle: () => Promise.resolve({ data: cfg.dupMessage ?? null, error: null }) }),
-            }),
-          }),
+          select: () => {
+            const filters: Record<string, unknown> = {};
+            const chain = {
+              eq: (col: string, val: unknown) => {
+                filters[col] = val;
+                return chain;
+              },
+              maybeSingle: () => {
+                if (cfg.msgSelectError) return Promise.resolve({ data: null, error: cfg.msgSelectError });
+                const hit = storedMessages.find((m) => Object.entries(filters).every(([k, v]) => m[k] === v));
+                const data = hit ? { conversation_id: hit.conversation_id as string } : (cfg.dupMessage ?? null);
+                return Promise.resolve({ data, error: null });
+              },
+            };
+            return chain;
+          },
         };
       }
       throw new Error(`unexpected table ${table}`);
@@ -539,6 +564,30 @@ describe("attachInboundToTimeline — conversation linkage (#559)", () => {
   it("surfaces a linked-lookup error as error so the provider retries", async () => {
     const { db, inserted } = attachDb({ conversations: twoConversations, convSelectError: { code: "XX000" } });
     expect(await attachInboundToTimeline({ db, ...base, linkedConversationId: CONV_A })).toEqual({ status: "error" });
+    expect(inserted.messages).toHaveLength(0);
+  });
+
+  // The webhook redelivers until it gets a 2xx. With an unusable linkage every
+  // delivery used to create another empty conversation for the contact before
+  // the message insert hit 23505 — one stray thread per retry.
+  it("redeliveries of a reply with a dead linkage create exactly one conversation", async () => {
+    const { db, inserted } = attachDb({ conversations: twoConversations });
+    const deleted = "eeeeeeee-0000-4000-8000-00000000000e";
+    const first = await attachInboundToTimeline({ db, ...base, linkedConversationId: deleted });
+    const second = await attachInboundToTimeline({ db, ...base, linkedConversationId: deleted });
+    const third = await attachInboundToTimeline({ db, ...base, linkedConversationId: deleted });
+    expect(first).toEqual({ status: "attached", conversation_id: "conv-new" });
+    expect(second).toEqual({ status: "duplicate", conversation_id: "conv-new" });
+    expect(third).toEqual({ status: "duplicate", conversation_id: "conv-new" });
+    expect(inserted.conversations).toHaveLength(1);
+    expect(inserted.messages).toHaveLength(1);
+  });
+
+  it("surfaces an error from the prior-delivery lookup without creating a conversation", async () => {
+    const { db, inserted } = attachDb({ conversations: twoConversations, msgSelectError: { code: "XX000" } });
+    const res = await attachInboundToTimeline({ db, ...base, linkedConversationId: "not-a-uuid" });
+    expect(res).toEqual({ status: "error" });
+    expect(inserted.conversations).toHaveLength(0);
     expect(inserted.messages).toHaveLength(0);
   });
 });

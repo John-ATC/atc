@@ -18,6 +18,7 @@
 
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUuid } from "@/lib/validation/schemas";
 
 // #559 — confirmed 2026-12-10 against Resend's official API reference
 // ("Retrieve Received Email": GET /emails/receiving/{id}; "Retrieve Attachment"
@@ -26,7 +27,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 const RESEND_RECEIVING_URL = "https://api.resend.com/emails/receiving";
 const MAX_REFERENCE_CANDIDATES = 100;
 const PROVIDER_ID_RE = /^[A-Za-z0-9_-]+$/;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ReceivedEmailContent {
   text: string | null;
@@ -255,7 +255,7 @@ export async function attachInboundToTimeline(args: {
     // malformed, deleted or mismatched linkage never falls back to "most
     // recent" — that guess is exactly how a reply lands in the wrong thread —
     // so it gets a fresh conversation instead.
-    if (UUID_RE.test(linkedConversationId)) {
+    if (isUuid(linkedConversationId)) {
       const { data: linked, error: linkedErr } = await db
         .from("conversations")
         .select("id")
@@ -281,6 +281,17 @@ export async function attachInboundToTimeline(args: {
   }
 
   if (!conversationId) {
+    // A redelivery whose linkage is unusable would otherwise create another
+    // empty conversation on every retry before the message insert hits 23505.
+    const { data: prior, error: priorErr } = await db
+      .from("messages")
+      .select("conversation_id")
+      .eq("tenant_id", tenant_id)
+      .eq("source_message_id", providerMessageId)
+      .maybeSingle();
+    if (priorErr) return { status: "error" };
+    if (prior) return { status: "duplicate", conversation_id: (prior as { conversation_id: string }).conversation_id };
+
     const title = subject?.trim() ? subject.trim().slice(0, 200) : "Email reply";
     const { data: created, error: createErr } = await db
       .from("conversations")

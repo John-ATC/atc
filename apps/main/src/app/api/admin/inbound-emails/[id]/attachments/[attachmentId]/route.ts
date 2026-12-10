@@ -13,8 +13,7 @@ import { assertPlatformAdminArea, PlatformAdminError } from "@/lib/auth/assert-p
 import { withPlatformAdminAudit } from "@/lib/db/platform-admin-client";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 import { fetchReceivedEmailAttachment } from "@/lib/email/inbound";
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { isUuid } from "@/lib/validation/schemas";
 
 export async function GET(
   req: Request,
@@ -29,7 +28,7 @@ export async function GET(
   }
 
   const { id, attachmentId } = await params;
-  if (!UUID_RE.test(id)) return Response.json({ error: "not_found" }, { status: 404 });
+  if (!isUuid(id)) return Response.json({ error: "not_found" }, { status: 404 });
 
   let row: { provider_message_id: string; attachments: unknown } | null;
   try {

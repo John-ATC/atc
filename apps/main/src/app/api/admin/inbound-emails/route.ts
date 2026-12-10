@@ -1,8 +1,8 @@
 // #890 Phase 1 — platform-admin list of inbound persona-address emails.
 //
 // GET /api/admin/inbound-emails?unresolved=true → newest-first rows (metadata
-// only, no bodies; attachment metadata from the webhook payload so the admin UI
-// can fetch a body on demand via ./[id]/attachments/[attachmentId] — #559). The design routes unresolved mail (tenant_id NULL) here
+// only, no bodies). Attachment metadata is listed so bodies can be fetched on demand (#559).
+// The design routes unresolved mail (tenant_id NULL) here
 // instead of dropping it; tenant-resolved rows are also listable for triage.
 // Admin UI page is Phase 2 (#890 follow-up) — this API is the Phase 1 surface.
 
