@@ -1,7 +1,7 @@
 // The release steps of .github/workflows/release.yaml (#665): which commit may become a release
 // branch, pushing it, tagging it, and whether a release has come back to the default branch.
 // Every refusal names what was checked. `gh` and `git` are passed in so the tests run offline.
-// Run: node ci/github/release.mjs require-environment|create-check|push-branch|tag|merge-back
+// Run: node ci/github/release.mjs require-environment|require-green-verify|create-check|push-branch|tag|merge-back
 import { execFileSync } from "node:child_process";
 import { appendFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -37,6 +37,18 @@ function contains(gh, repository, ancestor, descendant) {
   if (!["ahead", "identical", "behind", "diverged"].includes(status)) throw new Error("unexpected answer comparing two commits");
   return status === "ahead" || status === "identical";
 }
+/** Refuses unless `database_isolation` succeeded in the newest Integration run for exactly this commit, pushed to the branch. */
+function requireIsolation(gh, repository, sha, branch) {
+  const runs = api(gh, `repos/${repository}/actions/workflows/integration.yaml/runs?head_sha=${sha}&event=push&per_page=100`).workflow_runs
+    .filter(run => run.head_sha === sha && run.event === "push" && run.head_branch === branch)
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
+  if (!runs.length) refuse(`no Integration run exists for this exact commit on ${branch}`);
+  // The latest attempt's jobs: a re-run replaces the outcome of the attempt before it.
+  const jobs = api(gh, `repos/${repository}/actions/runs/${runs[0].id}/jobs?filter=latest&per_page=100`).jobs.filter(job => job.name === "database_isolation");
+  if (jobs.length !== 1) refuse(`the newest Integration run for this commit on ${branch} has no database_isolation job`);
+  if (jobs[0].status !== "completed") refuse(`database_isolation has not finished for this commit on ${branch}`);
+  if (jobs[0].conclusion !== "success") refuse(`database_isolation did not succeed for this commit on ${branch}; no release is tagged until it does (#696)`);
+}
 /** Refuses unless the newest Verify run for exactly this commit, started by a push to one of the branches, succeeded. */
 function requireGreenVerify(gh, repository, sha, branches) {
   const runs = api(gh, `repos/${repository}/actions/workflows/verify.yaml/runs?head_sha=${sha}&event=push&per_page=100`).workflow_runs
@@ -48,26 +60,40 @@ function requireGreenVerify(gh, repository, sha, branches) {
   if (runs[0].conclusion !== "success") refuse(`the newest Verify run for this commit ${where} did not succeed`);
 }
 
-// Which Environment an action needs, and the protection it must already have. A job that names an
-// Environment that does not exist makes GitHub create it with no protection at all, so this is
-// asked by a job that names none, before the job that does.
+// Which Environment an action needs, and the branches it must be limited to. An Environment's
+// branch limit is the real control: a workflow edited on any other branch cannot reach its
+// secrets. A job that names an Environment that does not exist makes GitHub create it with no
+// protection at all, so this is asked by a job that names none, before the job that does.
 const environments = {
-  create_release_branch: ["release-automation", "branches"],
-  inngest_sync: ["production", "reviewers"],
-  deploy_rag_beta: ["beta-atc-rag", "branches"],
+  create_release_branch: { name: "release-automation", branches: ["dev"] },
+  release_token_expiry: { name: "release-automation", branches: ["dev"] },
+  deploy_rag_beta: { name: "beta-atc-rag", branches: ["dev"] },
+  inngest_sync: { name: "production", branches: ["dev", "release/*"], reviewed: true },
   tag_release: null,
   release_merge_back: null,
 };
 export function requireEnvironment({ action, repository, gh }) {
   if (!Object.hasOwn(environments, action)) refuse("unknown action");
   if (!environments[action]) return `${action} uses no Environment`;
-  const [name, protection] = environments[action];
-  let environment;
+  const { name, branches, reviewed } = environments[action];
   need(repository, repositoryPattern, "the repository name is missing or malformed");
-  try { environment = api(gh, `repos/${repository}/environments/${name}`); }
-  catch { refuse(`the Environment ${name} does not exist or cannot be read; it must be created, with its protection, before ${action} runs`); }
-  if (protection === "reviewers" && !environment.protection_rules?.some(rule => rule.type === "required_reviewers" && rule.reviewers?.length)) refuse(`the Environment ${name} has no required reviewer`);
-  if (protection === "branches" && !environment.deployment_branch_policy) refuse(`the Environment ${name} is not limited to named branches`);
+  let environment, policies;
+  try {
+    environment = api(gh, `repos/${repository}/environments/${name}`);
+    policies = api(gh, `repos/${repository}/environments/${name}/deployment-branch-policies?per_page=100`);
+  } catch { refuse(`the Environment ${name} does not exist or cannot be read; it must be created, with its protection, before ${action} runs`); }
+  // "Protected branches" would admit any branch that gains protection later; only named branches are reviewed.
+  const limit = environment.deployment_branch_policy;
+  if (limit?.custom_branch_policies !== true || limit?.protected_branches !== false) refuse(`the Environment ${name} is not limited to named branches`);
+  const entries = (policies.branch_policies ?? []).map(policy => `${policy.type}:${policy.name}`).sort();
+  const expected = branches.map(branch => `branch:${branch}`).sort();
+  if (policies.total_count !== entries.length || entries.join("\n") !== expected.join("\n")) refuse(`the Environment ${name} must admit exactly the branches ${branches.join(" and ")}`);
+  if (reviewed) {
+    const owner = repository.split("/")[0];
+    const rule = environment.protection_rules?.find(found => found.type === "required_reviewers");
+    if (!rule?.reviewers?.some(reviewer => reviewer.type === "User" && reviewer.reviewer?.login === owner)) refuse(`the Environment ${name} does not require ${owner}'s approval`);
+    if (environment.can_admins_bypass !== false) refuse(`the Environment ${name} lets administrators skip its approval`);
+  }
   return `the Environment ${name} exists and has its protection`;
 }
 
@@ -82,6 +108,13 @@ export function createCheck(input) {
   const existing = exactRef(gh, repository, `heads/${branch}`);
   if (existing && existing.object.sha !== sha) refuse(`${branch} already exists at another commit`);
   return { sha, branch, push: !existing };
+}
+
+/** For a deploy from the default branch: its Verify run for exactly this commit must be green. */
+export function requireDeployable(input) {
+  const { repository, defaultBranch } = names({ ...input, version: "0.0.0" });
+  requireGreenVerify(input.gh, repository, need(input.commit, shaPattern, "the commit must be a full 40-character SHA"), [defaultBranch]);
+  return `the Verify run for ${input.commit} on ${defaultBranch} succeeded`;
 }
 
 /** Creates release/x.y.z at `sha` with the release token, which is what lets the push start workflows. */
@@ -108,6 +141,7 @@ export function tagRelease(input) {
   if (!head) refuse(`${branch} does not exist`);
   const sha = need(head.object.sha, shaPattern, `${branch} does not resolve to a commit`);
   requireGreenVerify(gh, repository, sha, [branch, defaultBranch]);
+  requireIsolation(gh, repository, sha, branch);
   const done = [];
   const tagged = tagCommit(gh, repository, tag);
   if (tagged && tagged !== sha) refuse(`tag ${tag} already exists at another commit than the head of ${branch}`);
@@ -152,13 +186,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
         // GitHub masks the stored secret in logs, not the form git sends; mask that too.
         if (env.RELEASE_TOKEN) console.log(`::add-mask::${Buffer.from(`x-access-token:${env.RELEASE_TOKEN}`).toString("base64")}`);
         console.log(`OK: ${pushBranch({ ...input, sha: env.RELEASE_SHA, token: env.RELEASE_TOKEN })}.`); break;
+      case "require-green-verify": console.log(`OK: ${requireDeployable({ ...input, commit: env.GITHUB_SHA })}.`); break;
       case "tag": console.log(tagRelease(input).map(line => `OK: ${line}.`).join("\n")); break;
       case "merge-back": console.log(`OK: ${mergeBack(input)}.`); break;
       default: throw new Refusal("unknown step");
     }
   } catch (error) {
     // A refusal is this script's own sentence. Anything else may quote a command line, so only its kind is shown.
-    console.error(error instanceof Refusal ? `ERROR: refused: ${error.message}.` : `ERROR: ${process.argv[2]} could not finish (${error.constructor.name}${error.status ? `, exit ${error.status}` : ""}); see the output above.`);
+    console.error(error instanceof Refusal ? `ERROR: refused: ${error.message}.` : `ERROR: ${process.argv[2]} could not finish (${error.constructor.name}${/^E[A-Z]+$/.test(error.code ?? "") ? ` ${error.code}` : ""}${error.status ? `, exit ${error.status}` : ""}); see the output above.`);
     process.exit(1);
   }
 }

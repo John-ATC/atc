@@ -2,10 +2,11 @@
 # hand only ("Run workflow"), from the default branch only, one action per run.
 #
 #   create_release_branch  pushes release/x.y.z at a commit of dev whose Verify run is green
-#   tag_release            tags the head of release/x.y.z as vX.Y.Z and publishes the release
+#   tag_release            tags the head of release/x.y.z as vX.Y.Z and publishes the release, once
+#                          its Verify run and its database_isolation job are green (#696)
 #   release_merge_back     checks that what was released as vX.Y.Z is back in dev
 #   inngest_sync           tells Inngest to re-read production's functions (touches production)
-#   deploy_rag_beta        deploys the RAG app's beta from dev
+#   deploy_rag_beta        deploys the RAG app's beta from dev, at a commit whose Verify run is green
 #
 # Tags are the record of what was released; `main` is not moved. Nothing here deploys the main
 # app to production: that is part 2, which will call tag_release after a successful deploy.
@@ -54,6 +55,15 @@ env:
   ATC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
 jobs:
+  # Every other job is limited to the default branch, so a run started elsewhere would skip them
+  # all and look green. This makes it fail instead.
+  refuse_other_branch:
+    if: github.ref_name != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: 'echo "ERROR: the release workflow runs from the default branch only; start it from there." >&2; exit 1'
+
   environment_guard:
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
@@ -70,6 +80,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ACTION: ${{ inputs.action }}
         run: node ci/github/release.mjs require-environment
+      # As on GitLab, the RAG beta deploys only a commit whose checks passed. Asked here because
+      # this job has `gh` and deploy_rag_beta's container does not; that job needs this one.
+      - if: inputs.action == 'deploy_rag_beta'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/github/release.mjs require-green-verify
 
   # The release token is what makes the push start Verify and Integration on the new branch: a
   # push with the workflow's own token starts nothing. It reaches the push step only.

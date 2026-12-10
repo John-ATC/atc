@@ -221,10 +221,35 @@ jobs:
 
   # The release token (#665) expires. This fails from 21 days before, so report_failure opens the
   # issue in time to renew it; it also fails for a token that is rejected or has no expiry.
-  release_token_expiry:
+  # Checks release-automation's protection (ci/github/release.mjs) before a job names it: naming
+  # an Environment that does not exist makes GitHub create it unprotected.
+  release_token_guard:
     needs: schedule_gate
     if: >-
       !cancelled() && github.ref_name == github.event.repository.default_branch &&
+      ((github.event_name == 'workflow_dispatch' && inputs.job == 'release_token_expiry') ||
+      (github.event_name == 'schedule' && github.event.schedule == '0 8 * * *' &&
+      needs.schedule_gate.outputs.release_token_expiry == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/github
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ACTION: release_token_expiry
+        run: node ci/github/release.mjs require-environment
+
+  release_token_expiry:
+    needs: [schedule_gate, release_token_guard]
+    if: >-
+      !cancelled() && needs.release_token_guard.result == 'success' &&
+      github.ref_name == github.event.repository.default_branch &&
       ((github.event_name == 'workflow_dispatch' && inputs.job == 'release_token_expiry') ||
       (github.event_name == 'schedule' && github.event.schedule == '0 8 * * *' &&
       needs.schedule_gate.outputs.release_token_expiry == 'true'))
@@ -244,7 +269,7 @@ jobs:
   # it keeps failing. The issue says which job and links the run, nothing else: issues here are
   # public.
   report_failure:
-    needs: [schedule_gate, test_database_drift, contract_canary, prod_drift, supabase_advisor, release_token_expiry]
+    needs: [schedule_gate, test_database_drift, contract_canary, prod_drift, supabase_advisor, release_token_guard, release_token_expiry]
     if: >-
       always() && github.ref_name == github.event.repository.default_branch &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))

@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Refusal, createCheck, mergeBack, pushBranch, requireEnvironment, tagRelease } from "./release.mjs";
+import { Refusal, createCheck, mergeBack, pushBranch, requireDeployable, requireEnvironment, tagRelease } from "./release.mjs";
 import { checkExpiry, warnDays } from "./token-expiry.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -30,6 +30,8 @@ function fake(routes) {
 const refs = (...list) => list.map(([ref, sha, type = "commit"]) => ({ ref: `refs/${ref}`, object: { sha, type } }));
 const run = (sha, branch, status, conclusion, created = "2026-12-10T00:00:00Z", id = 1) => ({ id, head_sha: sha, head_branch: branch, event: "push", status, conclusion, created_at: created });
 const runsPath = sha => `repos/${repository}/actions/workflows/verify.yaml/runs?head_sha=${sha}&event=push&per_page=100`;
+const integrationPath = sha => `repos/${repository}/actions/workflows/integration.yaml/runs?head_sha=${sha}&event=push&per_page=100`;
+const jobsPath = id => `repos/${repository}/actions/runs/${id}/jobs?filter=latest&per_page=100`;
 const compare = (base, head) => `repos/${repository}/compare/${base}...${head}`;
 const matching = ref => `repos/${repository}/git/matching-refs/${ref}`;
 
@@ -123,7 +125,9 @@ const matching = ref => `repos/${repository}/git/matching-refs/${ref}`;
 // --- tag_release: the exact head of the release branch, once ------------------------------------
 {
   const releases = `repos/${repository}/releases?per_page=100`;
-  const base = { [matching("heads/release/1.2.3")]: refs(["heads/release/1.2.3", a]), [runsPath(a)]: { workflow_runs: [run(a, "release/1.2.3", "completed", "success")] }, [matching("tags/v1.2.3")]: [], [releases]: [] };
+  const isolation = (status, conclusion, name = "database_isolation") => ({ jobs: [{ name: "e2e_local", status: "completed", conclusion: "failure" }, { name, status, conclusion }] });
+  const base = { [matching("heads/release/1.2.3")]: refs(["heads/release/1.2.3", a]), [runsPath(a)]: { workflow_runs: [run(a, "release/1.2.3", "completed", "success")] },
+    [integrationPath(a)]: { workflow_runs: [run(a, "release/1.2.3", "completed", "failure", "2026-12-10T00:00:00Z", 40)] }, [jobsPath(40)]: isolation("completed", "success"), [matching("tags/v1.2.3")]: [], [releases]: [] };
   const tag = routes => { const recorded = fake(routes); return { done: tagRelease({ version: "1.2.3", repository, defaultBranch, gh: recorded.gh }), writes: recorded.writes }; };
   const fresh = tag(base);
   assert.deepEqual(fresh.done, [`created tag v1.2.3 at ${a}`, "published release v1.2.3"]);
@@ -147,12 +151,43 @@ const matching = ref => `repos/${repository}/git/matching-refs/${ref}`;
     [{ ...base, [runsPath(a)]: { workflow_runs: [] } }, /no Verify run exists/],
     [{ ...base, [runsPath(a)]: { workflow_runs: [run(a, "release/1.2.3", "completed", "failure")] } }, /did not succeed/],
     [{ ...base, [runsPath(a)]: { workflow_runs: [run(a, "release/9.9.9", "completed", "success")] } }, /no Verify run exists/],
+    // No release until database_isolation is green on the release branch (#696): there is no override.
+    [{ ...base, [integrationPath(a)]: { workflow_runs: [] } }, /no Integration run exists for this exact commit on release\/1\.2\.3/],
+    [{ ...base, [integrationPath(a)]: { workflow_runs: [run(a, "dev", "completed", "success", undefined, 40)] } }, /no Integration run exists/],
+    [{ ...base, [integrationPath(a)]: { workflow_runs: [run(b, "release/1.2.3", "completed", "success", undefined, 40)] } }, /no Integration run exists/],
+    [{ ...base, [integrationPath(a)]: { workflow_runs: [{ ...run(a, "release/1.2.3", "completed", "success", undefined, 40), event: "workflow_dispatch" }] } }, /no Integration run exists/],
+    [{ ...base, [jobsPath(40)]: isolation("completed", "success", "database_isolation (copy)") }, /has no database_isolation job/],
+    [{ ...base, [jobsPath(40)]: { jobs: [] } }, /has no database_isolation job/],
+    [{ ...base, [jobsPath(40)]: isolation("in_progress", null) }, /database_isolation has not finished/],
+    [{ ...base, [jobsPath(40)]: isolation("queued", null) }, /database_isolation has not finished/],
+    ...["failure", "cancelled", "skipped", "timed_out", null].map(conclusion => [{ ...base, [jobsPath(40)]: isolation("completed", conclusion) }, /database_isolation did not succeed/]),
+    // The newest run decides, in either listing order: an older green run does not outlive a later red one.
+    ...[[40, 41], [41, 40]].map(order => [{ ...base,
+      [integrationPath(a)]: { workflow_runs: order.map(id => run(a, "release/1.2.3", "completed", "success", id === 41 ? "2026-12-11T00:00:00Z" : "2026-12-10T00:00:00Z", id)) },
+      [jobsPath(41)]: isolation("completed", "failure") }, /database_isolation did not succeed/]),
   ]) {
     const attempt = none(routes);
     refused(attempt.call, pattern);
     assert.equal(attempt.recorded.writes.length, 0, "a refused tag must create nothing");
   }
   refused(() => tagRelease({ version: "1.2", repository, defaultBranch, gh: fake(base).gh }), /version must be/);
+  // Green isolation on dev is not green isolation on the release branch, even for the same commit.
+  refused(() => tagRelease({ version: "1.2.3", repository, defaultBranch, gh: fake({ ...base, [runsPath(a)]: { workflow_runs: [run(a, "dev", "completed", "success")] }, [integrationPath(a)]: { workflow_runs: [run(a, "dev", "completed", "success", undefined, 40)] } }).gh }), /no Integration run exists/);
+  // A lookup that fails is an error, never a pass.
+  const { [jobsPath(40)]: _jobs, ...noJobs } = base;
+  assert.throws(() => tagRelease({ version: "1.2.3", repository, defaultBranch, gh: fake(noJobs).gh }), error => !(error instanceof Refusal));
+}
+
+// --- deploy_rag_beta: only a commit whose Verify run on dev is green ------------------------------
+{
+  const base = { [runsPath(a)]: { workflow_runs: [run(a, "dev", "completed", "success")] } };
+  const deploy = (routes, commit = a) => requireDeployable({ commit, repository, defaultBranch, gh: fake(routes).gh });
+  assert.match(deploy(base), /Verify run for a{40} on dev succeeded/);
+  refused(() => deploy({ [runsPath(a)]: { workflow_runs: [] } }), /no Verify run exists/);
+  refused(() => deploy({ [runsPath(a)]: { workflow_runs: [run(a, "dev", "in_progress", null)] } }), /has not finished/);
+  refused(() => deploy({ [runsPath(a)]: { workflow_runs: [run(a, "dev", "completed", "failure")] } }), /did not succeed/);
+  refused(() => deploy({ [runsPath(a)]: { workflow_runs: [run(a, "release/1.2.3", "completed", "success")] } }), /no Verify run exists/);
+  for (const commit of [undefined, "", a.slice(0, 7)]) refused(() => requireDeployable({ commit, repository, defaultBranch, gh: fake(base).gh }), /full 40-character SHA/);
 }
 
 // --- release_merge_back: the released commit, not a branch name (#658) ---------------------------
@@ -186,22 +221,57 @@ const matching = ref => `repos/${repository}/git/matching-refs/${ref}`;
   assert.equal(recorded.writes.length, 0);
 }
 
-// --- environment_guard: an Environment must exist, protected, before a job names it --------------
+// --- environment_guard: an Environment must exist, limited to its branches, before a job names it --
 {
   const environment = name => `repos/${repository}/environments/${name}`;
-  const guard = (action, routes) => requireEnvironment({ action, repository, gh: fake(routes).gh });
-  const branches = { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true }, protection_rules: [{ type: "branch_policy" }] };
-  const reviewed = { deployment_branch_policy: null, protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }] };
-  assert.match(guard("create_release_branch", { [environment("release-automation")]: branches }), /release-automation exists/);
-  assert.match(guard("deploy_rag_beta", { [environment("beta-atc-rag")]: branches }), /beta-atc-rag exists/);
-  assert.match(guard("inngest_sync", { [environment("production")]: reviewed }), /production exists/);
+  const policies = name => `${environment(name)}/deployment-branch-policies?per_page=100`;
+  const limit = { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
+  const listed = (...names) => ({ total_count: names.length, branch_policies: names.map(name => ({ name, type: "branch" })) });
+  const reviewer = { type: "required_reviewers", reviewers: [{ type: "User", reviewer: { login: "example" } }] };
+  const settings = {
+    "release-automation": [{ ...limit, can_admins_bypass: true, protection_rules: [{ type: "branch_policy" }] }, listed("dev")],
+    "beta-atc-rag": [{ ...limit, can_admins_bypass: true, protection_rules: [{ type: "branch_policy" }] }, listed("dev")],
+    production: [{ ...limit, can_admins_bypass: false, protection_rules: [reviewer, { type: "branch_policy" }] }, listed("release/*", "dev")],
+  };
+  const routes = (name, [env, list] = settings[name]) => ({ [environment(name)]: env, [policies(name)]: list });
+  const guard = (action, given) => requireEnvironment({ action, repository, gh: fake(given).gh });
+  // As the three are set on the real repository (read back on 2026-12-10).
+  for (const [action, name] of [["create_release_branch", "release-automation"], ["release_token_expiry", "release-automation"], ["deploy_rag_beta", "beta-atc-rag"], ["inngest_sync", "production"]]) {
+    assert.match(guard(action, routes(name)), new RegExp(`${name} exists and has its protection`));
+    refused(() => guard(action, {}), new RegExp(`${name} does not exist or cannot be read`));
+    const [env, list] = settings[name];
+    // Unreadable branch list; "protected branches" instead of named ones; no limit at all.
+    refused(() => guard(action, { [environment(name)]: env }), /does not exist or cannot be read/);
+    for (const deployment_branch_policy of [null, undefined, { protected_branches: true, custom_branch_policies: false }, { protected_branches: true, custom_branch_policies: true },
+      { protected_branches: false, custom_branch_policies: false }, { custom_branch_policies: true }, { protected_branches: false, custom_branch_policies: "true" }]) {
+      refused(() => guard(action, routes(name, [{ ...env, deployment_branch_policy }, list])), /not limited to named branches/);
+    }
+    // The named branches must be exactly the expected ones: none missing, none extra, no tag rule, no near-miss.
+    const expected = list.branch_policies.map(policy => policy.name);
+    for (const wrong of [listed(), listed(...expected, "main"), listed(...expected.slice(1)), listed(...expected.map(branch => `${branch}*`)), listed("*"),
+      { total_count: expected.length, branch_policies: expected.map(branch => ({ name: branch, type: "tag" })) },
+      { total_count: expected.length + 1, branch_policies: list.branch_policies }, {}]) {
+      refused(() => guard(action, routes(name, [env, wrong])), /must admit exactly the branches/);
+    }
+  }
+  // production also needs the owner's approval, which administrators cannot skip.
+  const [production, productionBranches] = settings.production;
+  for (const protection_rules of [[{ type: "branch_policy" }], [], undefined, [{ type: "required_reviewers", reviewers: [] }], [{ type: "wait_timer", wait_timer: 5 }],
+    [{ type: "required_reviewers", reviewers: [{ type: "User", reviewer: { login: "stranger" } }] }],
+    [{ type: "required_reviewers", reviewers: [{ type: "Team", reviewer: { slug: "example" } }] }]]) {
+    refused(() => guard("inngest_sync", routes("production", [{ ...production, protection_rules }, productionBranches])), /does not require example's approval/);
+  }
+  for (const can_admins_bypass of [true, undefined, null, "false"]) refused(() => guard("inngest_sync", routes("production", [{ ...production, can_admins_bypass }, productionBranches])), /lets administrators skip its approval/);
+  // A reviewer does not stand in for the branch limit.
+  refused(() => guard("inngest_sync", routes("production", [{ ...production, deployment_branch_policy: null }, productionBranches])), /not limited to named branches/);
+  // The guard writes nothing, and asks only about the Environment it needs.
+  const recorded = fake(routes("release-automation"));
+  requireEnvironment({ action: "create_release_branch", repository, gh: recorded.gh });
+  assert.deepEqual(recorded.reads, [environment("release-automation"), policies("release-automation")]);
+  assert.equal(recorded.writes.length, 0);
   for (const action of ["tag_release", "release_merge_back"]) assert.match(guard(action, {}), /uses no Environment/);
-  refused(() => guard("create_release_branch", {}), /release-automation does not exist or cannot be read/);
-  refused(() => guard("inngest_sync", {}), /production does not exist/);
-  refused(() => guard("create_release_branch", { [environment("release-automation")]: { deployment_branch_policy: null, protection_rules: [] } }), /not limited to named branches/);
-  // What GitHub creates by itself, a branch limit alone, or a reviewer rule naming nobody, is not an approval gate.
-  for (const unprotected of [{ protection_rules: [] }, {}, branches, { protection_rules: [{ type: "required_reviewers", reviewers: [] }] }, { protection_rules: [{ type: "wait_timer" }] }]) refused(() => guard("inngest_sync", { [environment("production")]: unprotected }), /no required reviewer/);
   for (const action of [undefined, "", "deploy_production", "constructor", "toString"]) refused(() => guard(action, {}), /unknown action/);
+  refused(() => requireEnvironment({ action: "inngest_sync", repository: "x", gh: fake({}).gh }), /repository name/);
 }
 
 // --- release.yaml: by hand only, default branch only, each credential on one step ----------------
@@ -214,7 +284,9 @@ const matching = ref => `repos/${repository}/git/matching-refs/${ref}`;
   assert.ok(triggers.includes(`        type: choice\n        options:\n${actions.map(action => `          - ${action}\n`).join("")}`));
   assert.match(workflow, /\npermissions:\n  contents: read\n\nconcurrency:\n  group: release-\$\{\{ inputs\.action \}\}-\$\{\{ inputs\.version \}\}\n  cancel-in-progress: false\n/);
   const job = name => workflow.slice(workflow.indexOf(`\n  ${name}:\n`) + 1).split(/\n  (?=[a-z_]+:\n)/)[0];
-  assert.deepEqual([...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/^  ([a-z_]+):$/gm)].map(match => match[1]), ["environment_guard", ...actions]);
+  assert.deepEqual([...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/^  ([a-z_]+):$/gm)].map(match => match[1]), ["refuse_other_branch", "environment_guard", ...actions]);
+  // Started anywhere else, every job below would be skipped and the run would look green.
+  assert.equal(job("refuse_other_branch"), `  refuse_other_branch:\n    if: github.ref_name != github.event.repository.default_branch\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n      - run: 'echo "ERROR: the release workflow runs from the default branch only; start it from there." >&2; exit 1'\n`);
   // An input reaches a script through the environment only: inside `run:` it would be shell text.
   for (const line of workflow.split("\n").filter(line => /^\s+run: /.test(line))) assert.doesNotMatch(line, /\$\{\{/, line);
   assert.doesNotMatch(workflow, /run: \|/, "every step here is one command");
@@ -252,6 +324,11 @@ const matching = ref => `repos/${repository}/git/matching-refs/${ref}`;
   const create = job("create_release_branch");
   assert.ok(create.includes("      - id: check\n        env:\n          GH_TOKEN: ${{ github.token }}\n          RELEASE_VERSION: ${{ inputs.version }}\n          RELEASE_COMMIT: ${{ inputs.commit }}\n        run: node ci/github/release.mjs create-check\n      - if: steps.check.outputs.push == 'true'\n        env:\n          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}\n          RELEASE_VERSION: ${{ inputs.version }}\n          RELEASE_SHA: ${{ steps.check.outputs.sha }}\n"), "the push uses the commit the check approved");
   assert.match(create, /fetch-depth: 0/, "the push needs the commit's objects");
+  // As on GitLab, the RAG beta deploys only a commit whose checks passed. The check runs in the
+  // guard, which deploy_rag_beta needs: that job's container has no `gh` (sandbox run 48566456697).
+  assert.ok(guard.endsWith("        run: node ci/github/release.mjs require-environment\n      - if: inputs.action == 'deploy_rag_beta'\n        env:\n          GH_TOKEN: ${{ github.token }}\n        run: node ci/github/release.mjs require-green-verify\n"), "deploy_rag_beta waits on a green Verify run for its commit");
+  assert.doesNotMatch(job("deploy_rag_beta"), /release\.mjs|GH_TOKEN|github\.token/);
+  for (const name of ["inngest_sync", "deploy_rag_beta"]) assert.ok(job(name).includes("\n    container: "), `${name} runs in a container without gh: a release.mjs step there cannot work`);
   for (const name of ["inngest_sync", "deploy_rag_beta"]) assert.ok(job(name).includes(`      - uses: ./.github/actions/setup-job\n        with:\n          job: ${name}\n`));
   assert.doesNotMatch(workflow, /deploy-production|deploy-staging|vercel[^\n]*--prod|refs\/heads\/main|\bmain\b/, "part 1 deploys nothing to production and never moves main");
   // The scripts these jobs run are GitLab's, unchanged; they refuse a missing value themselves.
@@ -282,6 +359,13 @@ const matching = ref => `repos/${repository}/git/matching-refs/${ref}`;
     assert.equal(readFileSync(output, "utf8"), "");
     assert.equal(cli("deploy-production", {}).status, 1);
     assert.equal(cli("require-environment", { RELEASE_ACTION: "create_release_branch" }).status, 1, "an unreadable Environment is not a pass");
+    const unverified = cli("require-green-verify", { GITHUB_SHA: a });
+    assert.equal(unverified.status, 1, "an unreadable Verify run is not a pass");
+    assert.match(unverified.stderr, /ERROR: require-green-verify could not finish \(Error, exit 1\)/);
+    // A missing `gh` says so, by its error code only.
+    const noGh = spawnSync(process.execPath, [path.join(root, "ci/github/release.mjs"), "require-green-verify"], { encoding: "utf8", env: { PATH: path.join(temp, "no-tools"), GITHUB_REPOSITORY: repository, ATC_DEFAULT_BRANCH: "dev", GITHUB_SHA: a } });
+    assert.equal(noGh.stderr, "ERROR: require-green-verify could not finish (Error ENOENT); see the output above.\n");
+    assert.match(cli("require-green-verify", { GITHUB_SHA: "" }).stderr, /^ERROR: refused: the commit must be a full 40-character SHA\.\n$/);
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }
 

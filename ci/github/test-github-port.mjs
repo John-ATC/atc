@@ -252,10 +252,10 @@ try {
     assert.equal(triggers, `\non:\n  schedule:\n    - cron: "0 8 * * *"\n    - cron: "0 9 * * *"\n    - cron: "0 9 * * 1"\n  workflow_dispatch:\n    inputs:\n      job:\n        description: The one job to run now\n        required: true\n        type: choice\n        options:\n${names.map(name => `          - ${name}\n`).join("")}`);
     assert.doesNotMatch(workflow, /pull_request|workflow_run|issue_comment|\bpush:/);
     assert.match(workflow, /\npermissions:\n  contents: read\n\ndefaults:/, "the workflow's token reads contents and nothing else");
-    assert.equal(workflow.match(/^\s*permissions:/gm).length, 2, "only report_failure may widen the token");
+    assert.equal(workflow.match(/^\s*permissions:/gm).length, 3, "only report_failure and release_token_guard may widen the token");
     const job = name => workflow.slice(workflow.indexOf(`\n  ${name}:\n`) + 1).split(/\n  (?=[a-z_]+:\n)/)[0];
     const jobNames = [...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/^  ([a-z_]+):$/gm)].map(match => match[1]);
-    assert.deepEqual(jobNames, ["schedule_gate", ...names, "report_failure"]);
+    assert.deepEqual(jobNames, ["schedule_gate", ...names.slice(0, -1), "release_token_guard", "release_token_expiry", "report_failure"]);
     // [environment, cron, gated by the variable, stored secrets, the script]
     const expected = {
       test_database_drift: ["test-drift", "0 8 * * *", false, ["SUPABASE_RAG_TEST_DB_URL"], "ci/gitlab/test-drift.sh"],
@@ -272,7 +272,11 @@ try {
       // A gated job reads the gate's validated answer, never the raw variable: `contains()` ignores
       // case and would let a misspelt name leave a job off in silence. The drift job waits on nothing.
       const gate = gated ? ` &&\n      needs.schedule_gate.outputs.${name} == 'true'` : "";
-      assert.ok(text.includes(`${gated ? "    needs: schedule_gate\n" : ""}    if: >-\n      ${gated ? "!cancelled() && " : ""}github.ref_name == github.event.repository.default_branch &&\n      ((github.event_name == 'workflow_dispatch' && inputs.job == '${name}') ||\n      (github.event_name == 'schedule' && github.event.schedule == '${cron}'${gate}))\n`), `${name}: default branch only, its own choice or its own timer${gated ? ", and listed" : ""}`);
+      // The token check names release-automation only after release_token_guard has checked its protection.
+      const guarded = name === "release_token_expiry";
+      const needsLine = guarded ? "    needs: [schedule_gate, release_token_guard]\n" : gated ? "    needs: schedule_gate\n" : "";
+      const guardTerm = guarded ? "needs.release_token_guard.result == 'success' &&\n      " : "";
+      assert.ok(text.includes(`${needsLine}    if: >-\n      ${gated ? "!cancelled() && " : ""}${guardTerm}github.ref_name == github.event.repository.default_branch &&\n      ((github.event_name == 'workflow_dispatch' && inputs.job == '${name}') ||\n      (github.event_name == 'schedule' && github.event.schedule == '${cron}'${gate}))\n`), `${name}: default branch only, its own choice or its own timer${gated ? ", and listed" : ""}`);
       assert.equal(/^    needs:/m.test(text), gated);
       assert.doesNotMatch(text, /vars\.[A-Z]/, "only schedule_gate reads the variable");
       assert.ok(triggers.includes(`- cron: "${cron}"\n`));
@@ -290,6 +294,13 @@ try {
       assert.doesNotMatch(text, /continue-on-error|issues: write|GH_TOKEN|github\.token/);
     }
     assert.equal(workflow.match(/secrets\./g).length, 7);
+    // The guard runs on the same conditions as the token check, names no Environment and holds no
+    // secret; it only reads the Environment's settings with the workflow's own token.
+    const guard = job("release_token_guard");
+    assert.ok(guard.includes(`    needs: schedule_gate\n    if: >-\n      !cancelled() && github.ref_name == github.event.repository.default_branch &&\n      ((github.event_name == 'workflow_dispatch' && inputs.job == 'release_token_expiry') ||\n      (github.event_name == 'schedule' && github.event.schedule == '0 8 * * *' &&\n      needs.schedule_gate.outputs.release_token_expiry == 'true'))\n`));
+    assert.ok(guard.includes("    permissions:\n      contents: read\n      actions: read\n"));
+    assert.doesNotMatch(guard, /environment:|secrets\.|vars\./);
+    assert.ok(guard.includes("          GH_TOKEN: ${{ github.token }}\n          RELEASE_ACTION: release_token_expiry\n        run: node ci/github/release.mjs require-environment\n"));
     assert.match(job("test_database_drift"), /^      CI_ENVIRONMENT_NAME: monitoring\/test-drift$/m);
     assert.match(job("test_database_drift"), /^      ATC_TEST_DRIFT_TARGETS: rag$/m);
     assert.match(job("contract_canary"), /\n      - run: node ci\/gitlab\/compare-contract-schemas\.mjs tests\/contracts\/fixtures-baseline tests\/contracts\/fixtures contract-drift\.txt\n/);
@@ -354,7 +365,7 @@ try {
     }
     assert.doesNotMatch(workflow, /prepare-test-db|db:reset|database-isolation\.sh|renovate/i, "nothing scheduled resets a database or runs Renovate");
     const reporter = job("report_failure");
-    assert.ok(reporter.includes(`    needs: [schedule_gate, ${names.join(", ")}]\n    if: >-\n      always() && github.ref_name == github.event.repository.default_branch &&\n      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))\n`));
+    assert.ok(reporter.includes(`    needs: [schedule_gate, ${[...names.slice(0, -1), "release_token_guard", "release_token_expiry"].join(", ")}]\n    if: >-\n      always() && github.ref_name == github.event.repository.default_branch &&\n      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))\n`));
     assert.ok(reporter.includes("    permissions:\n      contents: read\n      issues: write\n"));
     // Two reporters that looked for a job's open issue at once would each open one.
     assert.ok(reporter.includes("    concurrency:\n      group: scheduled-failure-report\n      cancel-in-progress: false\n"));
@@ -365,7 +376,7 @@ try {
     // The reporter, against a recorded `gh`: one issue per failed job, found again by its title,
     // and nothing in the text but the job's name and the run's address.
     const { failedJobs, report, title, label } = await import("./report-scheduled-failure.mjs");
-    const needs = (results, gate = "success") => JSON.stringify(Object.fromEntries(["schedule_gate", ...names].map((name, index) => [name, { result: [gate, ...results][index] ?? "skipped", outputs: {} }])));
+    const needs = (results, gate = "success") => JSON.stringify(Object.fromEntries(["schedule_gate", ...names.slice(0, -1), "release_token_guard", "release_token_expiry"].map((name, index) => [name, { result: [gate, ...results][index] ?? "skipped", outputs: {} }])));
     assert.deepEqual(failedJobs(needs(["success", "skipped", "skipped", "skipped"], "failure")), ["schedule_gate"]);
     const runUrl = "https://github.com/example/repo/actions/runs/123";
     assert.deepEqual(failedJobs(needs(["success", "skipped", "skipped", "skipped"])), []);
@@ -392,6 +403,14 @@ try {
       const none = recorded([]);
       assert.throws(() => report({ needsJson: needs(["failure", "skipped", "skipped", "skipped"]), runUrl: badUrl, gh: none.gh }));
       assert.equal(none.calls.length, 0);
+    }
+  }
+  // A plain YAML value cannot hold ": ". GitHub rejects the whole file, and on push it records a
+  // failed run with no jobs, so the mistake shows only when the workflow is next needed.
+  for (const file of readdirSync(path.join(root, ".github/workflows")).filter(name => name.endsWith(".yaml"))) {
+    for (const line of readFileSync(path.join(root, ".github/workflows", file), "utf8").split("\n")) {
+      const value = line.match(/^\s*(?:- )?[A-Za-z0-9_-]+: (.*)$/)?.[1];
+      if (value && !/^['"|>&*!\[{#]/.test(value)) assert.doesNotMatch(value.replace(/ #.*$/, ""), /: /, `${file}: quote this value: ${line.trim()}`);
     }
   }
   await import("./test-release.mjs");
