@@ -258,6 +258,8 @@ workflow. Nothing checks that yet.
      and a missing `gh` is now named in the error (`ENOENT`).
    - `deploy_rag_beta` again, from `environment_guard`: refused because the Verify run for its
      commit on `dev` had not finished; the deploy job was skipped (48566920487).
+   - `deploy_rag_beta` pass path: guard and Verify check passed for the sandbox `dev` head, then
+     `deploy-rag-beta.sh` refused because no Vercel values are stored (48571034583).
 
    **Not verified**
    - The guard's refusals against the real repository: proven by tests with recorded answers
@@ -432,9 +434,9 @@ credentials they need; see the scoping comment on #665). GitLab no longer verifi
       from all outside collaborators.
 - [x] Make the repository public.
 - [x] Branch protection: `dev` requires the check `verify`. The up-to-date requirement was turned
-      off on 2026-12-09 (D-415) and is to be turned back on before #665 lands. `main` and
-      `release/*` only refuse force-pushes and deletion, because releases still arrive from
-      GitLab as plain copies until #665.
+      off on 2026-12-09 (D-415) and stays off by operator decision of 2026-12-10 (D-424): creating
+      a release requires a green Verify run on `dev` for the exact commit instead. `main` and
+      `release/*` only refuse force-pushes and deletion; `main` is not moved (tags are the record).
 - [x] Port CLAUDE.md, AGENTS.md, the runbooks and the agent prompts from `glab`/MR to `gh`/PR.
 - [x] `persist-credentials: false` on every `actions/checkout`. The two target-branch fetches
       (`ci/github/env.sh`, `ci/gitlab/comparison-base.sh`) needed the stored token while the

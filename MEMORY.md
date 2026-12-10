@@ -4,6 +4,34 @@ Newest entries on top.
 
 ---
 
+## D-424 — 2026-12-10 — Releases on GitHub: token-pushed branches from green commits, John-ATC approves production, no staging, tags are the record
+
+**Decision.** The operator's choices of 2026-12-10 for stage 3 (#665), part 1 of which merged as PR #753 (`.github/workflows/release.yaml`):
+- A fine-grained personal access token (`RELEASE_TOKEN`, Environment `release-automation`) pushes release branches, so the push starts Verify and Integration. A daily check (`release_token_expiry` in `scheduled.yaml`) opens an issue when it expires within 21 days; like the other gated scheduled jobs it is off until the operator stores the token and adds the job to `ATC_SCHEDULED_JOBS`. Nothing can renew the token automatically: the operator creates a new one.
+- A release branch can only be created from a `dev` commit whose Verify push run succeeded. The up-to-date requirement on `dev` therefore stays off (supersedes D-415's "turn back on before #665").
+- `John-ATC` is the required reviewer of Environment `production` (branches `dev` and `release/*` only, `can_admins_bypass: false`). Agents act as `John-ATC`, so "agents never approve a deployment" is a written rule GitHub cannot enforce.
+- Staging is dropped. Production is gated on the Verify jobs, `database_isolation` and `e2e_local` for the exact commit. No release until `database_isolation` is green (#696), no override: `tag_release` already refuses without its success on the release branch for the exact commit; part 2's production deploy will enforce all three.
+- `main` is not moved; tags `vX.Y.Z` are the record. The RAG beta deploy stays, manual, behind a green Verify. GitLab's release jobs are retired after the port.
+- When Dependabot is switched on, an agent audits its pull requests and may merge clean ones (#666): the one exception to never merging another account's pull request.
+
+**Why.**
+- No automated release path worked on either host: GitLab never ran its release jobs (none of their credentials exist there), `main` was never updated, and the last production deploy was by hand (D-406). This is first-time automation, so each gate is enforced by settings or code, not described.
+- Workflow-file guards can be edited out on any branch; Environment branch limits are enforced by GitHub, so they are the real control and the workflow only confirms they are in place.
+- Staging copied production data into a database that no longer exists, and its reports would be public here.
+- A green Verify on the exact commit gives the protection the up-to-date rule gave, only where it counts, without slowing parallel sessions.
+
+**Rejected.**
+- *A GitHub App* (more setup) and *the built-in token* (its pushes start no workflows).
+- *A second reviewer account*: the operator chose their own account.
+- *A one-time override* of the isolation gate for a first release.
+- *Moving `main` on each release.*
+
+**Not verified.** Anything needing the real token (that its push starts Verify and Integration, that the `release/*` rule accepts it, the expiry-header format); `database_isolation` on a release branch; the guard against the real repository beyond a read-only probe. The reviewer check accepts extra reviewers (#755, fixed in part 2).
+
+**Related artifacts.** PR #753, PR #743, #665 (decisions comment of 2026-12-10), #666, #696, #755, `.github/workflows/release.yaml`, `ci/github/release.mjs`, `ci/github/token-expiry.mjs`, `docs/cicd/github-actions-port.md`, `docs/runbooks/pr-workflow.md`, [[D-415]], [[D-418]], [[D-423]] (secret scan reads every branch; lasting fix #746).
+
+---
+
 ## D-423 — 2026-12-10 — No secret-shaped literal in any pushed commit: the secret scan reads every branch
 
 **Decision.** Tests and fixtures never contain a made-up value shaped like a key or token (a long mixed string assigned to something named key, secret or token). Take test keys from the shared helper (`TEST_HMAC_KEY` with `vi.stubEnv`), or use short, plainly fake values. This holds for every commit pushed to GitHub, on any branch, not only for what reaches `dev`.
