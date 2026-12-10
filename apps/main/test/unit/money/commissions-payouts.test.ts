@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   commissionDetail: vi.fn(),
   payoutsBalance: vi.fn(),
   payoutsHistory: vi.fn(),
+  payoutsSelect: vi.fn(),
   payoutsManualBalance: vi.fn(),
   tenantsMaybeSingle: vi.fn(),
 }));
@@ -70,16 +71,19 @@ vi.mock("@/lib/db/tenant-client", () => ({
       // and the manual-route balance prefetch. The tests set the
       // respective mock for the call they exercise.
       return {
-        select: (_cols: string, _opts?: unknown) => ({
-          in: () => mocks.payoutsBalance(),
-          eq: () => ({
-            order: () => ({
-              range: () => mocks.payoutsHistory(),
+        select: (cols: string, _opts?: unknown) => {
+          mocks.payoutsSelect(cols);
+          return {
+            in: () => mocks.payoutsBalance(),
+            eq: () => ({
+              order: () => ({
+                range: () => mocks.payoutsHistory(),
+              }),
+              then: (resolve: (v: unknown) => unknown) =>
+                mocks.payoutsManualBalance().then(resolve),
             }),
-            then: (resolve: (v: unknown) => unknown) =>
-              mocks.payoutsManualBalance().then(resolve),
-          }),
-        }),
+          };
+        },
       };
     },
   }),
@@ -216,6 +220,14 @@ describe("GET /api/payouts/history", () => {
     const res = await PAYOUTS_HISTORY(getReq("/api/payouts/history"));
     const body = (await res.json()) as { status: string };
     expect(body.status).toBe("paid");
+  });
+
+  it("does not select updated_at: payout_records has no such column, and naming it fails the whole read", async () => {
+    mocks.payoutsHistory.mockResolvedValue({ data: [], error: null, count: 0 });
+    await PAYOUTS_HISTORY(getReq("/api/payouts/history"));
+    const cols = (mocks.payoutsSelect.mock.calls[0]![0] as string).split(",").map((c) => c.trim());
+    expect(cols).toContain("created_at");
+    expect(cols).not.toContain("updated_at");
   });
 
   it("rejects an unsupported status with 400", async () => {

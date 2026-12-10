@@ -1,7 +1,7 @@
 // §39.2 — GET + POST /api/bookings/[id]/itinerary.
 //
-// Covers: auth gate, tier gate (POST only — GET has no tier check), booking-not-found,
-// idempotent return of existing itinerary, happy-path create → 201.
+// Covers: auth gate, tier gate (POST only — GET has no tier check), booking-not-found
+// (GET and POST), idempotent return of existing itinerary, happy-path create → 201.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   assertPermission: vi.fn(),
   deliverablesGate: vi.fn(),
   bookingMaybeSingle: vi.fn(),
+  bookingEq: vi.fn(),
+  from: vi.fn(),
   itineraryMaybeSingle: vi.fn(),
   itineraryInsertSingle: vi.fn(),
 }));
@@ -34,8 +36,18 @@ vi.mock("@/lib/deliverables/token", () => ({
 vi.mock("@/lib/db/service-role-client", () => ({
   createServiceRoleClient: () => ({
     from: (table: string) => {
+      mocks.from(table);
       if (table === "bookings") {
-        return { select: () => ({ eq: () => ({ maybeSingle: mocks.bookingMaybeSingle }) }) };
+        // Records every filter: this is the service-role client, so the tenant filter is the
+        // only thing keeping the lookup inside the caller's tenant.
+        const chain = {
+          eq: (col: string, val: unknown) => {
+            mocks.bookingEq(col, val);
+            return chain;
+          },
+          maybeSingle: mocks.bookingMaybeSingle,
+        };
+        return { select: () => chain };
       }
       if (table === "trip_itineraries") {
         // Supports both the read path (.select().eq().maybeSingle()) and
@@ -113,6 +125,31 @@ describe("GET /api/bookings/[id]/itinerary — read", () => {
     const res = await GET(makeReq(), PARAMS);
     expect(res.status).toBe(200);
     expect((await res.json() as { itinerary: unknown }).itinerary).toMatchObject({ id: "itin-1" });
+  });
+});
+
+describe("GET /api/bookings/[id]/itinerary — booking scope check", () => {
+  it("looks the booking up by both its id and the caller's tenant", async () => {
+    await GET(makeReq(), PARAMS);
+    expect(mocks.bookingEq).toHaveBeenCalledWith("id", BOOKING_ID);
+    expect(mocks.bookingEq).toHaveBeenCalledWith("tenant_id", TENANT_ID);
+  });
+
+  it("returns 404 and never reads trip_itineraries when the booking is not in the caller's tenant", async () => {
+    // WHY: "200 { itinerary: null }" would tell a caller that another tenant's booking id is a
+    // booking of theirs that simply has no itinerary yet.
+    mocks.bookingMaybeSingle.mockResolvedValue({ data: null, error: null });
+    const res = await GET(makeReq(), PARAMS);
+    expect(res.status).toBe(404);
+    expect((await res.json() as { error: string }).error).toBe("booking_not_found");
+    expect(mocks.from).not.toHaveBeenCalledWith("trip_itineraries");
+  });
+
+  it("returns 500 and never reads trip_itineraries when the booking lookup errors", async () => {
+    mocks.bookingMaybeSingle.mockResolvedValue({ data: null, error: { message: "connection failed" } });
+    const res = await GET(makeReq(), PARAMS);
+    expect(res.status).toBe(500);
+    expect(mocks.from).not.toHaveBeenCalledWith("trip_itineraries");
   });
 });
 

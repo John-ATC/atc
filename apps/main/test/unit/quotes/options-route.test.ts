@@ -8,6 +8,10 @@
 // (NULL < x is never true in SQL). This pins the fix: adding a priced option
 // to a not-yet-priced quote stamps the parent; adding one to an already-priced
 // quote leaves the existing priced_at freshness window untouched.
+//
+// The option is written against the quote id in the path, and the foreign key
+// only requires that SOME quote has that id. The quote is therefore resolved in
+// the caller's tenant first: absent → 404 and nothing is read or inserted.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -25,12 +29,13 @@ vi.mock("@/lib/auth/assert-permission", async () => {
 
 vi.mock("@/lib/db/tenant-client", () => ({ tenantClient: mocks.tenantClient }));
 vi.mock("@/lib/db/service-role-client", () => ({ createServiceRoleClient: vi.fn(() => ({})) }));
-vi.mock("@/lib/quotes/tier-gate", () => ({ getMaxOptionsForTenant: vi.fn().mockResolvedValue(5) }));
+vi.mock("@/lib/quotes/tier-gate", () => ({ getMaxOptionsForTenant: vi.fn() }));
 vi.mock("@/lib/canonical/resolve-canonical", () => ({
   resolveCanonical: vi.fn().mockResolvedValue({ matched: false }),
 }));
 
 import { POST } from "@/app/api/quotes/[id]/options/route";
+import { getMaxOptionsForTenant } from "@/lib/quotes/tier-gate";
 
 const TENANT_ID = "11111111-2222-3333-4444-555555555555";
 const QUOTE_ID = "99999999-8888-7777-6666-555555555555";
@@ -40,12 +45,19 @@ function makeDb(opts: {
   onQuoteUpdate: (payload: Record<string, unknown>) => void;
   onOptionInsert?: (payload: Record<string, unknown>) => void;
   updateResult?: { data: null; error: { message: string } | null };
+  // The tenant-scoped "is this quote ours" lookup. Defaults to found.
+  quoteLookup?: { data: { id: string } | null; error: { message: string } | null };
+  onQuoteLookup?: (col: string, val: unknown) => void;
+  onOptionRead?: () => void;
 }) {
   return {
     from(table: string) {
       if (table === "quote_options") {
         return {
-          select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }),
+          select: () => {
+            opts.onOptionRead?.();
+            return { eq: () => Promise.resolve({ data: [], error: null }) };
+          },
           insert: (payload: Record<string, unknown>) => {
             opts.onOptionInsert?.(payload);
             return {
@@ -58,7 +70,12 @@ function makeDb(opts: {
       }
       if (table === "quotes") {
         const selectChain: Record<string, unknown> = {};
-        selectChain.eq = () => selectChain;
+        selectChain.eq = (col: string, val: unknown) => {
+          opts.onQuoteLookup?.(col, val);
+          return selectChain;
+        };
+        selectChain.maybeSingle = () =>
+          Promise.resolve(opts.quoteLookup ?? { data: { id: QUOTE_ID }, error: null });
         selectChain.single = () => Promise.resolve({ data: { priced_at: opts.quotePricedAt }, error: null });
 
         const updateChain: Record<string, unknown> = {};
@@ -89,6 +106,7 @@ function req(body: Record<string, unknown>): Request {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getMaxOptionsForTenant).mockResolvedValue(5);
   mocks.assertPermission.mockResolvedValue({
     ctx: { tenant_id: TENANT_ID, source: { kind: "http_request", user_id: "u1" } },
     user: { id: "u1", auth_user_id: "auth-1", tenant_id: TENANT_ID, status: "active", role: "agent" },
@@ -174,6 +192,61 @@ describe("POST /api/quotes/:id/options — price_kind evaluation (#1804)", () =>
     const body = await res.json();
     expect(body.id).toBe("opt-1");
     expect(consoleErrorSpy).not.toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
+});
+
+describe("POST /api/quotes/:id/options — quote must be in the caller's tenant", () => {
+  it("returns 404 quote_not_found and inserts no option when the quote is not in the caller's tenant", async () => {
+    // WHY: without this check a caller could attach an option (stamped with their own
+    // tenant_id) to another tenant's quote id. The body is a valid priced option, so a
+    // route that skips the lookup inserts it and answers 201.
+    const writes: string[] = [];
+    const lookups: Array<[string, unknown]> = [];
+    let optionReads = 0;
+    mocks.tenantClient.mockReturnValue(
+      makeDb({
+        quotePricedAt: null,
+        quoteLookup: { data: null, error: null },
+        onQuoteLookup: (col, val) => lookups.push([col, val]),
+        onOptionRead: () => { optionReads += 1; },
+        onQuoteUpdate: () => writes.push("quotes.update"),
+        onOptionInsert: () => writes.push("quote_options.insert"),
+      }),
+    );
+
+    const res = await POST(req({ total_amount_cents: 250000, cruise_line: "Royal" }), {
+      params: Promise.resolve({ id: QUOTE_ID }),
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "quote_not_found" });
+    expect(lookups).toEqual([["id", QUOTE_ID]]);
+    expect(writes).toEqual([]);
+    // Refused before the tier-cap read: nothing about the foreign quote is counted either.
+    expect(getMaxOptionsForTenant).not.toHaveBeenCalled();
+    expect(optionReads).toBe(0);
+  });
+
+  it("returns 500 and inserts no option when the quote lookup errors", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const writes: string[] = [];
+    mocks.tenantClient.mockReturnValue(
+      makeDb({
+        quotePricedAt: null,
+        quoteLookup: { data: null, error: { message: "connection reset" } },
+        onQuoteUpdate: () => writes.push("quotes.update"),
+        onOptionInsert: () => writes.push("quote_options.insert"),
+      }),
+    );
+
+    const res = await POST(req({ total_amount_cents: 250000 }), {
+      params: Promise.resolve({ id: QUOTE_ID }),
+    });
+
+    expect(res.status).toBe(500);
+    expect(writes).toEqual([]);
+    expect(getMaxOptionsForTenant).not.toHaveBeenCalled();
     consoleErrorSpy.mockRestore();
   });
 });

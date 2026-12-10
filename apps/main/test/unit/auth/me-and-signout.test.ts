@@ -4,7 +4,10 @@
 //   1. /me returns the caller's identity + role + display fields. When
 //      consent is pending it does NOT 403 (which would hide the pending
 //      list from the very endpoint clients use to discover it); it
-//      returns 200 with consent_pending + return_to.
+//      returns 200 with consent_pending + return_to. The profile read goes
+//      through tenantClient(ctx), keyed on the auth_user_id assertPermission
+//      resolved: a request-scoped (cookie) client has no session for a bearer
+//      caller and would read the row as `anon`.
 //   2. /signout has no auth check — it must clear cookies whether or not
 //      the request carries a valid session, idempotently. supabase.auth
 //      .signOut() emits the cookie-clear via setAll, and applyAuthCookies
@@ -16,6 +19,9 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({
   assertPermission: vi.fn(),
   usersMaybeSingle: vi.fn(),
+  tenantClient: vi.fn(),
+  tenantFrom: vi.fn(),
+  usersEq: vi.fn(),
   signOut: vi.fn(),
   applyAuthCookiesSpy: vi.fn(<T>(res: T): T => res),
 }));
@@ -28,16 +34,28 @@ vi.mock("@/lib/auth/assert-permission", async () => {
   return { ...actual, assertPermission: mocks.assertPermission };
 });
 
+vi.mock("@/lib/db/tenant-client", () => ({
+  tenantClient: (ctx: unknown) => {
+    mocks.tenantClient(ctx);
+    return {
+      from: (table: string) => {
+        mocks.tenantFrom(table);
+        return {
+          select: () => ({
+            eq: (col: string, val: unknown) => {
+              mocks.usersEq(col, val);
+              return { maybeSingle: mocks.usersMaybeSingle };
+            },
+          }),
+        };
+      },
+    };
+  },
+}));
+
+// No createRequestScopedClient here on purpose: /me must not read the profile through the
+// cookie-session client, and a route that goes back to it fails these tests.
 vi.mock("@/lib/auth/ssr-client", () => ({
-  createRequestScopedClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          eq: () => ({ maybeSingle: mocks.usersMaybeSingle }),
-        }),
-      }),
-    }),
-  }),
   createRouteHandlerClient: () => ({
     supabase: { auth: { signOut: mocks.signOut } },
     applyAuthCookies: mocks.applyAuthCookiesSpy,
@@ -71,8 +89,9 @@ function signoutReq(): NextRequest {
 
 describe("GET /api/auth/me", () => {
   it("returns the caller's identity, role, and display fields on the happy path", async () => {
+    const ctx = { tenant_id: TENANT_ID, source: { kind: "http_request", user_id: "auth-1" } };
     mocks.assertPermission.mockResolvedValue({
-      ctx: { tenant_id: TENANT_ID, source: { kind: "http_request", user_id: "auth-1" } },
+      ctx,
       user: {
         id: "user-row-1",
         auth_user_id: "auth-1",
@@ -99,6 +118,10 @@ describe("GET /api/auth/me", () => {
       last_name: "A.",
       consent_pending: [],
     });
+    // The tenant client supplies the tenant filter; the route supplies the caller filter.
+    expect(mocks.tenantClient).toHaveBeenCalledWith(ctx);
+    expect(mocks.tenantFrom).toHaveBeenCalledWith("users");
+    expect(mocks.usersEq).toHaveBeenCalledWith("auth_user_id", "auth-1");
   });
 
   it("returns 200 with consent_pending + return_to when assertPermission throws ConsentPendingError (don't 403 the discovery endpoint)", async () => {

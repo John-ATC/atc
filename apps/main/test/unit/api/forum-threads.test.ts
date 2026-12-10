@@ -2,7 +2,9 @@
 //
 // Intent under test:
 //   1. GET /api/groups/:id/forum returns forum_id + is_locked + is_coordinator.
-//   2. GET /api/groups/:id/forum self-heals a missing forum row on first visit (lazy upsert).
+//   2. GET /api/groups/:id/forum self-heals a missing forum row on first visit (lazy upsert),
+//      but only for a group in the caller's tenant: an unknown or foreign group id is 404
+//      and no forums row is written for it.
 //   3. GET /api/forums/:forumId/threads returns thread list (non-deleted).
 //   4. GET /api/forums/:forumId/threads returns 404 when forum not found.
 //   5. POST /api/forums/:forumId/threads creates a thread (201).
@@ -23,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   assertPermission: vi.fn(),
   forumQuery: vi.fn(),
   forumUpsert: vi.fn(),
+  forumUpsertRow: vi.fn(),
+  groupQuery: vi.fn(),
+  tenantFrom: vi.fn(),
   threadsQuery: vi.fn(),
   threadInsert: vi.fn(),
   messagesQuery: vi.fn(),
@@ -38,18 +43,31 @@ vi.mock("@/lib/auth/assert-permission", async () => {
 
 vi.mock("@/lib/db/tenant-client", () => ({
   tenantClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: mocks.forumQuery,
-        }),
-      }),
-      upsert: () => ({
+    from: (table: string) => {
+      mocks.tenantFrom(table);
+      if (table === "groups") {
+        return {
+          select: () => ({
+            eq: (col: string, val: unknown) => ({ maybeSingle: () => mocks.groupQuery(col, val) }),
+          }),
+        };
+      }
+      return {
         select: () => ({
-          single: mocks.forumUpsert,
+          eq: () => ({
+            maybeSingle: mocks.forumQuery,
+          }),
         }),
-      }),
-    }),
+        upsert: (row: unknown) => {
+          mocks.forumUpsertRow(row);
+          return {
+            select: () => ({
+              single: mocks.forumUpsert,
+            }),
+          };
+        },
+      };
+    },
   }),
 }));
 
@@ -122,6 +140,7 @@ describe("GET /api/groups/[id]/forum", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.assertPermission.mockResolvedValue({ ctx: CTX, user: { id: USER_ID } });
+    mocks.groupQuery.mockResolvedValue({ data: { id: GROUP_ID }, error: null });
   });
 
   it("returns forum_id, is_locked, is_coordinator=true for the coordinator", async () => {
@@ -177,6 +196,45 @@ describe("GET /api/groups/[id]/forum", () => {
     const body: { forum_id: string; is_locked: boolean; is_coordinator: boolean } = await res.json();
     expect(body.forum_id).toBe(FORUM_ID);
     expect(body.is_coordinator).toBe(false);
+    expect(mocks.forumUpsertRow).toHaveBeenCalledWith({ group_id: GROUP_ID, tenant_id: TENANT_ID });
+  });
+
+  it("returns 404 and writes no forums row when the group is not in the caller's tenant", async () => {
+    // WHY: the repair writes { group_id, tenant_id: caller's } for whatever id is in the
+    // path. Without resolving the group first, any caller could plant a forums row in their
+    // own tenant against another tenant's group. The forum read and the upsert are staged
+    // to succeed, so a route that skips the group check answers 200 here.
+    mocks.groupQuery.mockResolvedValue({ data: null, error: null });
+    mocks.forumQuery.mockResolvedValue({ data: null, error: null });
+    mocks.forumUpsert.mockResolvedValue({
+      data: { id: FORUM_ID, is_locked: false, groups: { coordinator_user_id: "other-user" } },
+      error: null,
+    });
+
+    const { GET } = await import("@/app/api/groups/[id]/forum/route");
+    const res = await GET(makeReq("/api/groups/g-foreign/forum"), {
+      params: Promise.resolve({ id: "g-foreign" }),
+    });
+
+    expect(res.status).toBe(404);
+    const body: { error: string } = await res.json();
+    expect(body.error).toBe("not_found");
+    expect(mocks.groupQuery).toHaveBeenCalledWith("id", "g-foreign");
+    expect(mocks.forumUpsertRow).not.toHaveBeenCalled();
+    expect(mocks.tenantFrom).not.toHaveBeenCalledWith("forums");
+  });
+
+  it("returns 500 and writes no forums row when the group lookup errors", async () => {
+    mocks.groupQuery.mockResolvedValue({ data: null, error: { message: "db timeout" } });
+    mocks.forumQuery.mockResolvedValue({ data: null, error: null });
+
+    const { GET } = await import("@/app/api/groups/[id]/forum/route");
+    const res = await GET(makeReq(`/api/groups/${GROUP_ID}/forum`), {
+      params: Promise.resolve({ id: GROUP_ID }),
+    });
+
+    expect(res.status).toBe(500);
+    expect(mocks.forumUpsertRow).not.toHaveBeenCalled();
   });
 });
 

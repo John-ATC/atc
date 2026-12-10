@@ -6,6 +6,9 @@
 // endpoint never has quote-estimate-expiry-sweep's `.lt("priced_at", cutoff)`
 // filter match it. Unlike option creation, a re-price always re-stamps: the
 // §21.10.1 freshness window tracks the most recent pricing action.
+//
+// An option id that is not in the caller's tenant updates zero rows: that is a
+// 404, not a 500, and the parent-quote re-stamp must not run for it.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -36,6 +39,7 @@ function makeDb(
   onQuoteUpdate: (payload: Record<string, unknown>) => void,
   updateResult?: { data: null; error: { message: string } | null },
   onOptionUpdate: (payload: Record<string, unknown>) => void = () => {},
+  optionFound = true,
 ) {
   return {
     from(table: string) {
@@ -45,9 +49,20 @@ function makeDb(
             onOptionUpdate(payload);
             return {
               eq: () => ({
+                // Models PostgREST on an update that matched zero rows: .single() is an
+                // error (PGRST116), .maybeSingle() is a null row.
                 select: () => ({
                   single: () =>
-                    Promise.resolve({ data: { id: OPTION_ID, quote_id: QUOTE_ID, ...payload }, error: null }),
+                    Promise.resolve(
+                      optionFound
+                        ? { data: { id: OPTION_ID, quote_id: QUOTE_ID, ...payload }, error: null }
+                        : { data: null, error: { code: "PGRST116", message: "0 rows" } },
+                    ),
+                  maybeSingle: () =>
+                    Promise.resolve({
+                      data: optionFound ? { id: OPTION_ID, quote_id: QUOTE_ID, ...payload } : null,
+                      error: null,
+                    }),
                 }),
               }),
             };
@@ -128,6 +143,28 @@ describe("PATCH /api/quote-options/:id — re-stamps parent quote price_kind (#1
     const body = await res.json();
     expect(body.id).toBe(OPTION_ID);
     expect(consoleErrorSpy).toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
+});
+
+describe("PATCH /api/quote-options/:id — option not in the caller's tenant", () => {
+  it("returns 404 not_found and does not re-stamp any quote when no option row was updated", async () => {
+    // WHY: the tenant client scopes the update, so another tenant's option id matches
+    // nothing. The patch carries a price so that a route which carried on past the missing
+    // row would reach the re-stamp.
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const writes: string[] = [];
+    mocks.tenantClient.mockReturnValue(
+      makeDb(() => writes.push("quotes.update"), undefined, () => writes.push("quote_options.update"), false),
+    );
+
+    const res = await PATCH(req({ total_amount_cents: 300000 }), {
+      params: Promise.resolve({ id: OPTION_ID }),
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not_found" });
+    expect(writes).toEqual(["quote_options.update"]);
     consoleErrorSpy.mockRestore();
   });
 });

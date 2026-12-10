@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   permissionDenied: false,
   tenant: {
-    tier_id: "tier-agency",
+    tier_id: "tier-agency" as string | null,
     custom_domain: "harborlighttravel.com" as string | null,
     custom_domain_status: "verified",
     search_indexing_enabled: false,
@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   tier: { code: "byo_agency" },
   updatedValue: null as boolean | null,
   auditCalls: 0,
+  tablesQueried: [] as string[],
 }));
 
 vi.mock("@/lib/auth/assert-permission", () => ({
@@ -62,7 +63,12 @@ function chainFor(table: string) {
 }
 
 vi.mock("@/lib/db/tenant-client", () => ({
-  tenantClient: () => ({ from: (table: string) => chainFor(table) }),
+  tenantClient: () => ({
+    from: (table: string) => {
+      h.tablesQueried.push(table);
+      return chainFor(table);
+    },
+  }),
 }));
 
 vi.mock("@/lib/audit/write", () => ({
@@ -92,6 +98,7 @@ beforeEach(() => {
   h.tier = { code: "byo_agency" };
   h.updatedValue = null;
   h.auditCalls = 0;
+  h.tablesQueried = [];
 });
 
 describe("tenant search-indexing setting", () => {
@@ -105,6 +112,31 @@ describe("tenant search-indexing setting", () => {
     expect(res.status).toBe(200);
     expect(body.agency_eligible).toBe(true);
     expect(body.search_indexing_enabled).toBe(false);
+  });
+
+  it("treats a tenant with no tier as not Agency-eligible, without a tier lookup", async () => {
+    // WHY: a null tier_id sent to tier_definitions is a lookup by `id = null`. h.tier stays
+    // an Agency tier, so a route that still made the lookup would report eligible here.
+    h.tenant.tier_id = null;
+
+    const res = await GET(request());
+    const body = (await res.json()) as { agency_eligible: boolean };
+
+    expect(res.status).toBe(200);
+    expect(body.agency_eligible).toBe(false);
+    expect(h.tablesQueried).not.toContain("tier_definitions");
+  });
+
+  it("rejects the toggle for a tenant with no tier", async () => {
+    h.tenant.tier_id = null;
+
+    const res = await POST(
+      request("POST", { search_indexing_enabled: true }),
+    );
+
+    expect(res.status).toBe(403);
+    expect(h.updatedValue).toBeNull();
+    expect(h.tablesQueried).not.toContain("tier_definitions");
   });
 
   it("enables indexing for an Agency tenant with a verified custom domain", async () => {
