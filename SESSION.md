@@ -1,4 +1,4 @@
-# Session state — last updated 2026-12-10 08:25 UTC
+# Session state — last updated 2026-12-10 08:50 UTC
 
 Issue sweep (`/issue-sweep`, sync-token 9) in progress, round 2, phase `fold-in`. Supervisor ran in a cloud
 container (session https://claude.ai/code/session_01JWcf1rFm8kzYHBswJ5WamJ). The ledger
@@ -42,7 +42,7 @@ Ledger: `issue-sweep-ledger.json` at the repository root (container only). Phase
 | fold-716 | #716 | MERGED PR #733 (`7700b26e`); #716 closed partly done | remainder #736 (banner: wire or remove; operator) |
 | fold-730 | #730 | MERGED PR #737 (`3aab71a3`); #730 closed, all criteria met | none |
 | fold-docs | #705, #727, #728 | MERGED PR #734 (`2b1ffe52`); all three closed | leftover wording on #735 |
-| fold-719 | #719 / PR #738 | round 2 at `c03d0fdd`: pre-pr clean, defect clean, d091 1 must-fix (group broadcast sent as transactional). Fix round 3 (the last allowed) running in worktree `fold-719` | re-run d091 + pre-pr + defect at the new head; if clean merge as "Partially completed: #719" (remainder #739) and close #719 partly done; if a must-fix remains, STOP and ask the operator |
+| fold-719 | #719 / PR #741 (replaces #738) | BLOCKED ON OPERATOR. #741 at `3de46997`: pre-pr and d091 clean, defect review running. Its `secret_scan` fails, and so does `dev`'s (see "Blocked on user", first item) | after the branch deletion: re-run failed jobs on `dev` (`2b1ffe52`) and on #741, wait for green, merge #741 as "Partially completed: #719" (remainder #739), close #719 partly done, close #738 as superseded |
 | observability-640 | #640 / PR #694 at 90d50578 | STOPPED at the three-round cap with 1 must-fix | operator decides: fourth round or park. Merge held until the operator confirms the production environment. Findings are not written here |
 | admin-526, review-650 | | parked | park comment on #650 at wrap-up |
 
@@ -52,7 +52,8 @@ Not folded in (supervised, operator-only or needing a decision): #691, #695, #70
 
 ## Next step
 
-Finish PR #738 (see table). Then check for round-3 candidates (round 3 is the cap; #735 is the only doc-only
+Unblock `dev` (first item under "Blocked on user"), finish PR #741 (see table). Wrap-up branch
+`docs/sweep-2026-12-10-wrapup` is pushed (digest + D-419..D-422, no PR yet; update it for #741 and #740 first). Then check for round-3 candidates (round 3 is the cap; #735 is the only doc-only
 one), then wrap-up: one docs PR with the MEMORY entries (PR #697 audit; PR #702 + superadmin ruling; PR #715
 currency rulings; PR #738: links go through `buildUnsubscribeUrl`, and an unsubscribe never stops
 `transactional` mail, read from spec 23.6; D-numbers from `origin/dev` at that moment) and the sweep digest;
@@ -72,6 +73,13 @@ consolidated instruction-file ask; disable (do not delete) the hourly task "Resu
 - Reviewer and executor notes were in the container scratchpad (`batches/AUDIT-ENV.md`, `ENVIRONMENT.md`).
 
 ## Blocked on user
+
+- **`dev` is RED on `secret_scan` since 07:58 UTC and no PR in the repository can pass until one branch is
+  deleted.** The scanner reads every branch on GitHub. Round-2 commits on `feature/sweep-fold-719` (PR #738)
+  contain a made-up test key literal (not a real credential) that it flags. Confirmed by re-running the scan
+  on `dev` commit `3aab71a3`, green before, red now. Fix: delete the remote branch `feature/sweep-fold-719`
+  and close PR #738 (replaced by #741, same change in one clean commit). The cloud session's permission check
+  refused the deletion; the operator must approve it or delete the branch. NO MERGES until `dev` is green.
 
 - Two confirmed security defects need PRIVATE security advisories created by the operator (the container's
   GitHub access cannot write advisories). Text is ready in the container scratchpad (`private/`). Not described
