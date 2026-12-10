@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { avatarInitials, firstNameOnly, daysUntil, formatSailDate, routeSummary } from "@/components/group-invite/display";
 import type { RosterEntry, ItineraryStop } from "@/components/group-invite/types";
 
@@ -32,6 +32,35 @@ describe("daysUntil", () => {
     const future = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
     expect(daysUntil(future)).toBeGreaterThanOrEqual(29);
     expect(daysUntil(future)).toBeLessThanOrEqual(30);
+  });
+});
+
+describe("daysUntil — #441: date-only string under a negative-UTC-offset timezone", () => {
+  const originalTz = process.env.TZ;
+
+  beforeEach(() => {
+    process.env.TZ = "Pacific/Honolulu"; // UTC-10, no DST
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    process.env.TZ = originalTz;
+  });
+
+  it("counts calendar days in the evening, when UTC has already rolled to the next day", () => {
+    vi.setSystemTime(new Date("2026-07-06T08:00:00Z")); // Jul 5 22:00 in Honolulu
+    expect(daysUntil("2026-07-06")).toBe(1);
+  });
+
+  it("returns 0 on the sail day itself", () => {
+    vi.setSystemTime(new Date("2026-07-06T20:00:00Z")); // Jul 6 10:00 in Honolulu
+    expect(daysUntil("2026-07-06")).toBe(0);
+  });
+
+  it("counts whole days forward", () => {
+    vi.setSystemTime(new Date("2026-06-06T12:00:00Z")); // Jun 6 02:00 in Honolulu
+    expect(daysUntil("2026-07-06")).toBe(30);
   });
 });
 

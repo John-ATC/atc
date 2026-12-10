@@ -32,11 +32,17 @@ export function firstNameOnly(displayName: string): string {
   return displayName.split(" ")[0] ?? displayName;
 }
 
+// Calendar-day difference (#441, same class as #1808): the sail date is a
+// date-only string (UTC midnight when parsed), so compare calendar dates, not
+// instants — today's calendar date is the viewer's local date, normalized to a
+// UTC-midnight value so the subtraction is a whole number of days.
 export function daysUntil(sailingDateIso: string): number {
-  const sailDate = new Date(sailingDateIso);
+  const sail = new Date(sailingDateIso);
   const now = new Date();
+  const sailDay = Date.UTC(sail.getUTCFullYear(), sail.getUTCMonth(), sail.getUTCDate());
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const msPerDay = 24 * 60 * 60 * 1000;
-  return Math.max(0, Math.ceil((sailDate.getTime() - now.getTime()) / msPerDay));
+  return Math.max(0, Math.round((sailDay - today) / msPerDay));
 }
 
 export function formatSailDate(sailingDateIso: string): string {
