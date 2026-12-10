@@ -87,6 +87,9 @@ interface FixtureSpec extends TenantSeedIds {
   displayName: string;
 }
 
+/** The probing tenant's slug: a bearer caller reaches a tenant through `<slug>.<platform domain>`. */
+export const TENANT_B_SLUG = "cross-tenant-probe-b";
+
 const SPECS: [FixtureSpec, FixtureSpec] = [
   {
     tenantId: TENANT_A_ID,
@@ -107,7 +110,7 @@ const SPECS: [FixtureSpec, FixtureSpec] = [
     contactId: CONTACT_B_ID,
     email: "probe-b@cross-tenant-test.internal",
     password: "CtProbeB-2024-xk9!",
-    slug: "cross-tenant-probe-b",
+    slug: TENANT_B_SLUG,
     displayName: "Cross-Tenant Probe B",
   },
 ];
@@ -169,6 +172,7 @@ async function seedTenant(
       id: spec.tenantId,
       slug: spec.slug,
       display_name: spec.displayName,
+      legal_name: `${spec.displayName} LLC`,
       tenant_type: "byo_host",
       status: "active",
       ai_mode: "autonomous",

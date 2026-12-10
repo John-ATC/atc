@@ -212,9 +212,11 @@ if (command === "docker" && args[0] === "ps" && state.container) process.stdout.
   // A hosted runner is a single-use VM with no shared cgroup, so only there is the proof not
   // taken. A job that also claims GitLab, or misspells the flag, is still measured.
   for (const phase of ["baseline", "final"]) {
-    assert.equal(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase, GITLAB_CI: undefined, GITHUB_ACTIONS: "true" }).status, 0, `A hosted runner must not need the ${phase} resource proof.`);
-    for (const host of [{ GITHUB_ACTIONS: "true" }, { GITLAB_CI: undefined }, { GITLAB_CI: undefined, GITHUB_ACTIONS: "1" }]) {
-      assert.notEqual(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase, ...host }).status, 0, `Only a GitHub-only job may skip the ${phase} resource proof.`);
+    assert.equal(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase, GITLAB_CI: undefined, GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }).status, 0, `A hosted runner must not need the ${phase} resource proof.`);
+    for (const host of [{ GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }, { GITLAB_CI: undefined },
+      { GITLAB_CI: undefined, GITHUB_ACTIONS: "1", RUNNER_ENVIRONMENT: "github-hosted" }, { GITLAB_CI: undefined, GITHUB_ACTIONS: "true" },
+      { GITLAB_CI: undefined, GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" }]) {
+      assert.notEqual(run("bash", [shell], { FIXTURE_RESOURCE_FAILURE: phase, ...host }).status, 0, `Only a GitHub-hosted job may skip the ${phase} resource proof.`);
     }
   }
   for (const alias of ["DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "DOCKER_AUTH_CONFIG", "DOCKER_API_VERSION"]) {

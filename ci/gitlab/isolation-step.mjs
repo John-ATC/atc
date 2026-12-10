@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { atomicEvidence, readEvidence, safeFailure } from "./runtime-evidence.mjs";
 
-const allowed = ["bindings-before", "revision", "critical-decisions", "ledger-main", "reset-main", "migrate-main", "ledger-rag", "reset-rag", "migrate-rag", "schema-reload", "bindings-after"];
+const allowed = ["bindings-before", "revision", "before-receipt", "critical-decisions", "ledger-main", "reset-main", "migrate-main", "ledger-rag", "reset-rag", "migrate-rag", "schema-reload", "bindings-after"];
 const filename = path.resolve(path.dirname(realpathSync(fileURLToPath(import.meta.url))), "../../ci-receipts/isolation-preparation.json");
 try {
   const [substage, command, ...args] = process.argv.slice(2);
@@ -19,7 +19,7 @@ try {
     elapsedMs: Number.isSafeInteger(row.elapsedMs) && row.elapsedMs >= 0 ? row.elapsedMs : null,
   }));
   if (!isDeepStrictEqual({ schema: 1, steps: verified }, previous)) throw new Error("Invalid saved preparation evidence.");
-  const steps = verified.slice(-10);
+  const steps = verified.slice(1 - allowed.length);
   const row = { substage, attempted: true, completed: false, exitCode: null, signal: null, code: null, elapsedMs: null };
   steps.push(row); atomicEvidence(filename, { schema: 1, steps });
   const began = performance.now();

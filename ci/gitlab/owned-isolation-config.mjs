@@ -9,6 +9,8 @@ export const images = Object.freeze({
   auth: "supabase/gotrue:v2.196.0@sha256:93bfec0a41cfe3ed81d03c9c1c8807fd230b8ecea260cf999b8a7204ccc7d5cf",
   rest: "postgrest/postgrest:v14.17@sha256:b48f6387a6cab5013eb19401361a316a3a9cf7f4c2893ea98f54f8a3effbe178",
   redis: "redis:7.4.7-alpine@sha256:eaa5baba4031beadea0a970d578807f96ff6caf9282f1878f316059ed889a178",
+  // The release Supabase CLI 2.109.1 (ATC_SUPABASE_CLI_VERSION) pairs with its Postgres 17.6.1 image.
+  storage: "supabase/storage-api:v1.62.5@sha256:a82f97f86be04a93f6872b19acfc862aec14357f089687e738a02d2bec6eb86a",
 });
 
 export const providerInputs = Object.freeze([
@@ -17,6 +19,8 @@ export const providerInputs = Object.freeze([
   "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY",
   "GITHUB_APP_INSTALLATION_ID", "GITHUB_REPO_OWNER", "GITHUB_REPO_NAME",
 ]);
+// The discard port: no service of this job binds it.
+export const unreachableInngest = "http://127.0.0.1:9";
 const graphInputs = ["MICROSOFT_GRAPH_CLIENT_ID", "MICROSOFT_GRAPH_CLIENT_SECRET"];
 
 /** File variables contain paths; expand only the explicitly named PEM input. */
@@ -62,10 +66,19 @@ export function resolveProviderInputs(source) {
   return env;
 }
 
+/**
+ * A single-use GitHub-hosted VM (#664): no rootless daemon and no cgroup shared with other jobs,
+ * so only there the rootless requirement and the containment proof are not applied. GITLAB_CI
+ * wins, and a self-hosted GitHub runner is not this. @param {NodeJS.ProcessEnv} env
+ */
+export function hostedRunner(env) {
+  return env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted" && env.GITLAB_CI !== "true";
+}
+
 /** Fail before provisioning; never include values in errors. @param {NodeJS.ProcessEnv} env */
 export function checkInputs(env) {
-  if (env.CI !== "true" || env.GITLAB_CI !== "true" || !/^\d+$/.test(env.CI_JOB_ID ?? "")
-    || !/^[0-9a-f]{40}$/.test(env.CI_COMMIT_SHA ?? "")) throw new Error("Owned isolation requires an exact GitLab job identity.");
+  if (env.CI !== "true" || (env.GITLAB_CI !== "true" && !hostedRunner(env)) || !/^\d+$/.test(env.CI_JOB_ID ?? "")
+    || !/^[0-9a-f]{40}$/.test(env.CI_COMMIT_SHA ?? "")) throw new Error("Owned isolation requires an exact CI job identity.");
   if (env.DOCKER_HOST !== "tcp://docker:2375" || env.DOCKER_TLS_CERTDIR !== "") {
     throw new Error("Owned isolation requires the private job's rootless DinD endpoint.");
   }
@@ -99,8 +112,8 @@ export function localJwt(role, secret) {
 /** Explicit selection prevents recovered production aliases or bypasses leaking into children. @param {NodeJS.ProcessEnv} source */
 export function childBase(source) {
   const result = {};
-  for (const key of ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "CI", "GITLAB_CI", "CI_JOB_ID", "CI_COMMIT_SHA",
-    "CI_PROJECT_DIR", "CI_PIPELINE_SOURCE", "CI_DEFAULT_BRANCH", "CI_MERGE_REQUEST_TARGET_BRANCH_NAME",
+  for (const key of ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "CI", "GITLAB_CI", "GITHUB_ACTIONS", "RUNNER_ENVIRONMENT", "CI_JOB_ID", "CI_COMMIT_SHA",
+    "CI_PROJECT_DIR", "CI_PIPELINE_SOURCE", "CI_DEFAULT_BRANCH", "CI_COMMIT_BRANCH", "CI_COMMIT_REF_PROTECTED", "CI_MERGE_REQUEST_TARGET_BRANCH_NAME",
     "CI_PROJECT_ID", "CI_MERGE_REQUEST_PROJECT_ID", "ATC_SUPABASE_CLI_VERSION", "DOCKER_HOST", "DOCKER_TLS_CERTDIR",
     "ATC_COMPARISON_BASE_SHA", "ATC_COMPARISON_BASE_BRANCH", "POLICY_SNAPSHOT_BASE_REF", "MIGRATION_COLLISION_BASE_REF",
     "MEMORY_COLLISION_BASE_REF", "MIGRATION_LEDGER_BASE_REF", "OAUTH_MICROSOFT_ENABLED", ...graphInputs, ...providerInputs]) {
@@ -121,8 +134,14 @@ export function makeEnvironment(source) {
     publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
   const env = {
     ...childBase(source), NODE_ENV: "development", NODE_OPTIONS: "--max-old-space-size=1024",
-    NEXT_TELEMETRY_DISABLED: "1", PLATFORM_PRIMARY_DOMAIN: "localhost",
+    NEXT_TELEMETRY_DISABLED: "1", PLATFORM_PRIMARY_DOMAIN: "127.0.0.1",
     PLATFORM_DOMAIN_REGEX: "^([a-z0-9-]+)\\.localhost$", PLATFORM_ENV: "development",
+    // The apps answer on one address; a tenant is reached by its Host under this domain.
+    CROSS_TENANT_TENANT_HOST_SUFFIX: "localhost",
+    // The probe reaches routes that send events. Whatever key was supplied, the client's event
+    // and API endpoints are a local port nothing listens on, so a send fails inside the job.
+    INNGEST_BASE_URL: unreachableInngest, INNGEST_EVENT_API_BASE_URL: unreachableInngest,
+    INNGEST_API_BASE_URL: unreachableInngest,
     APP_BASE_URL: "http://127.0.0.1:3000", NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
     MAIN_APP_URL: "http://127.0.0.1:3000", RAG_SERVICE_URL: "http://127.0.0.1:3001",
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_RAG_URL: "http://127.0.0.1:54322",

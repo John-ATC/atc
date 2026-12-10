@@ -10,8 +10,8 @@ if (( $# != 1 )) || [[ "$phase" != baseline && "$phase" != final ]]; then
   echo "ERROR: usage: e2e-resource-bounds.sh baseline|final" >&2
   exit 2
 fi
-# GITLAB_CI wins: a job that claims both hosts is measured.
-if [[ "${GITHUB_ACTIONS:-}" == true && "${GITLAB_CI:-}" != true ]]; then
+# GITLAB_CI wins: a job that claims both hosts is measured. So is a self-hosted GitHub runner.
+if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${GITLAB_CI:-}" != true ]]; then
   echo "SKIP: $phase resource containment is not measured on a GitHub-hosted runner (single-use VM, no shared cgroup)."
   exit 0
 fi

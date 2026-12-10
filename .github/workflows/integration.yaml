@@ -2,13 +2,13 @@
 # namesake's script from .gitlab-ci.yml through the shared ci/gitlab helpers; until the GitLab
 # pipeline is retired, a change to a job's commands belongs in both files.
 #
-# There is deliberately no pull_request trigger. The jobs still to come read Environment secrets,
+# There is deliberately no pull_request trigger. `database_isolation` reads Environment secrets,
 # and a workflow that never runs for a pull request can never hand them to one, forks included.
 # The helpers check the same thing again: they refuse any ref that is not a protected `dev` or
 # release branch.
 #
-# Not here yet (#664): `database_isolation` needs test-scoped provider credentials, and
-# `test_database_drift` needs the operator to confirm which databases it may read.
+# Not here yet (#664): `test_database_drift`. Its RAG half is ready (#685); the main app's test
+# database is unreachable (#689).
 name: Integration
 
 on:
@@ -109,6 +109,75 @@ jobs:
             playwright-report/
             test-results/
             ci-receipts/e2e-local-diagnostic.json
+          retention-days: 7
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  # Row-level security, grants, tenant isolation and the Stripe webhook against a database and
+  # apps this job starts itself and removes afterwards. Nothing here names a hosted database.
+  database_isolation:
+    runs-on: ubuntu-24.04-arm
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 60
+    # Holds the four Stripe test-mode values below and is limited to `dev` and release branches.
+    environment: isolation-tests
+    services:
+      # Rootful, for the reason given on e2e_local.
+      docker:
+        image: docker:28.5.1-dind@sha256:ea9d20492ca1caaaba78e68453433895d256173c79281756e88b745647fcbcfd
+        options: --privileged
+        env:
+          DOCKER_TLS_CERTDIR: ""
+    # No DOCKER_HOST here either: see e2e_local.
+    env:
+      CI_ENVIRONMENT_NAME: isolation-tests
+      OAUTH_MICROSOFT_ENABLED: "false"
+      # The app id 0 can authenticate nothing; the checks never call GitHub.
+      GITHUB_APP_ID: "0"
+      GITHUB_APP_INSTALLATION_ID: "0"
+      GITHUB_REPO_OWNER: ${{ github.repository_owner }}
+      GITHUB_REPO_NAME: ${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-job
+        with:
+          job: database_isolation
+      # Only Stripe's values are stored, and the launcher refuses a Stripe key that is not
+      # test-mode. Every other provider value is made here and discarded with the job: the probe
+      # calls every route as a signed-in tenant user, so a real Inngest key could deliver events to
+      # a real Inngest environment and a real model key could spend money. The launcher also points
+      # the Inngest client at an address nothing listens on. The GitHub App key is well-formed but,
+      # with the app id 0, can authenticate nothing.
+      - env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          STRIPE_CONNECT_WEBHOOK_SECRET: ${{ secrets.STRIPE_CONNECT_WEBHOOK_SECRET }}
+        run: |
+          key=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null | base64 -w0)
+          echo "::add-mask::$key"
+          export ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64=$key
+          for name in ANTHROPIC_API_KEY:sk-ant- OPENAI_API_KEY:sk- INNGEST_SIGNING_KEY:signkey-test- INNGEST_EVENT_KEY:; do
+            value=${name#*:}$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            export "${name%%:*}=$value"
+          done
+          export DOCKER_HOST=tcp://docker:2375 DOCKER_TLS_CERTDIR=""
+          ci/gitlab/owned-isolation.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: database-isolation
+          path: |
+            ci-receipts/database.sha
+            ci-receipts/isolation-preflight.env
+            ci-receipts/owned-isolation.json
+            ci-receipts/owned-isolation-diagnostic.json
+            ci-receipts/isolation-families.json
+            ci-receipts/isolation-preparation.json
           retention-days: 7
           if-no-files-found: ignore
           include-hidden-files: true

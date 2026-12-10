@@ -34,6 +34,8 @@ try {
     [["exec", "db", "pg_isready"], "postgres-readiness"],
     [["exec", "db", "psql"], "postgres-role-passwords"],
     [["pull"], "image-pull"], [["info"], "docker-info"], [["stop"], "auth-stop"], [["start"], "auth-start"],
+    [["stop", "--time", "15", "atc-isolation-1-a-storage"], "storage-stop"], [["start", "atc-isolation-1-a-storage"], "storage-start"],
+    [["stop", "--time", "15", "atc-isolation-1-a-auth"], "auth-stop"], [["run"], "storage-create", { substage: "storage-create" }],
   ]) {
     try { execute(args, options); assert.fail("Production command must propagate failure."); }
     catch (error) { assert.equal(error.runtimeDiagnostic.substage, expected); evidence.data.failure = error.runtimeDiagnostic; }
@@ -44,7 +46,7 @@ try {
   }
   const readySource = launcher.slice(launcher.indexOf("async function ready("), launcher.indexOf("async function httpOk("));
   const ready = vm.runInNewContext(`${readySource}\nready`, { evidence, stage: "real-auth-schema", resources: { children: [] }, delay: async () => {} });
-  for (const [name, substage] of [["gotrue", "auth-readiness"], ["rest-main", "rest-main-readiness"], ["rest-rag", "rest-rag-readiness"], ["main-provenance", "main-app-readiness"], ["rag", "rag-app-readiness"]]) {
+  for (const [name, substage] of [["gotrue", "auth-readiness"], ["storage", "storage-readiness"], ["rest-main", "rest-main-readiness"], ["rest-rag", "rest-rag-readiness"], ["main-provenance", "main-app-readiness"], ["rag", "rag-app-readiness"]]) {
     await assert.rejects(ready(name, async () => { throw new Error(sentinel); }, 2), error => {
       assert.equal(error.runtimeDiagnostic.substage, substage); evidence.data.failure = error.runtimeDiagnostic; return true;
     });
@@ -55,13 +57,18 @@ try {
   for (const phase of ["baseline", "final"]) {
     const diagnostic = { source: "service", group: "cpu_stat", subkind: "arity" }, printed = [];
     const calls = [], resourceBounds = { capture(value) { calls.push(value); return { passed: false, evidence: { phase: value, diagnostic } }; } };
-    const resourceContext = { evidence, stage: "managed-postgres", resourceBounds, resources: { containers: [], children: [] }, delay: async () => {},
+    const resourceContext = { hosted: false, evidence, stage: "managed-postgres", resourceBounds, resources: { containers: [], children: [] }, delay: async () => {},
       counterDiagnosticLines, console: { error: line => printed.push(line) },
       root: fixture, receiptOutput: "unused", status: {}, state: { successful: false }, docker() {}, run: "unused", log: undefined, temporary: undefined,
       observeOwnedContainers: () => [], createOwnedFinalizer: context => context };
     const wired = vm.runInNewContext(`${readySource}\n${captureSource}\n${contextSource}\n({ ready, lifecycle })`, resourceContext);
     if (phase === "baseline") await assert.rejects(wired.ready("managed-postgres", async () => true), error => error.code === "RESOURCE_BOUNDS");
     else assert.throws(() => wired.lifecycle.captureDiagnostics(), error => error.code === "RESOURCE_BOUNDS");
+    // On a GitHub-hosted VM (#664) the proof is not taken at all, so its absence cannot fail the job.
+    const unmeasured = vm.runInNewContext(`${readySource}\n${captureSource}\n({ ready })`, { ...resourceContext, hosted: true });
+    const before = calls.length;
+    await unmeasured.ready("managed-postgres", async () => true);
+    assert.equal(calls.length, before);
     assert.deepEqual(calls, [phase], "Both production resource gates must collect through the owned helper."); controls++;
     assert.deepEqual(printed, [`DIAGNOSTIC: counter phase=${phase} source=service group=cpu_stat subkind=arity`],
       "The owned database consumer must print the closed-set counter classification of a rejected capture."); controls++;
@@ -170,6 +177,19 @@ process.exit(status==='failed'?19:0);
   }, { delay: async () => {}, removeDocker() { ordering.push("docker"); return true; }, setExitCode() {}, console: { log() {}, error() {} } });
   await reverted.finalize();
   assert.throws(() => assert.ok(ordering.indexOf("write") < ordering.indexOf("docker"), "Diagnostic publication must precede destructive cleanup."), /Diagnostic publication must precede/); controls++;
+  // Every label the consumer scripts pass must be one the helper accepts, and a whole run must keep
+  // every row: an unlisted label ends the job at that step, which no partial fixture shows.
+  const labels = [...readFileSync(path.join(root, "ci/gitlab/database-isolation.sh"), "utf8").matchAll(/^\s*step ([a-z-]+) /gm)].map(match => match[1]);
+  const perTarget = [...readFileSync(path.join(root, "ci/gitlab/prepare-test-db.sh"), "utf8").matchAll(/step "([a-z]+)-\$target"/g)].map(match => match[1]);
+  const sequence = [...labels.slice(0, labels.indexOf("critical-decisions") + 1), ...["main", "rag"].flatMap(target => perTarget.map(label => `${label}-${target}`)),
+    ...labels.slice(labels.indexOf("critical-decisions") + 1)];
+  assert.equal(sequence.length, 12);
+  const whole = path.join(fixture, "whole/ci/gitlab"); mkdirSync(whole, { recursive: true });
+  for (const name of ["isolation-step.mjs", "runtime-evidence.mjs"]) copyFileSync(path.join(root, "ci/gitlab", name), path.join(whole, name));
+  for (const label of sequence) {
+    assert.equal(spawnSync(process.execPath, [path.join(whole, "isolation-step.mjs"), label, process.execPath, "-e", ""], { env: { PATH: process.env.PATH, ATC_OWNED_ISOLATION: "true" } }).status, 0, `The helper must accept ${label}.`);
+  }
+  assert.deepEqual(JSON.parse(readFileSync(path.join(fixture, "whole/ci-receipts/isolation-preparation.json"), "utf8")).steps.map(row => row.substage), sequence); controls++;
   const entry = path.join(fixture, "ci/gitlab"); mkdirSync(entry, { recursive: true });
   copyFileSync(path.join(root, "ci/gitlab/isolation-step.mjs"), path.join(entry, "isolation-step.mjs"));
   copyFileSync(path.join(root, "ci/gitlab/runtime-evidence.mjs"), path.join(entry, "runtime-evidence.mjs"));

@@ -1371,7 +1371,7 @@
       "path": "ci/gitlab/e2e-local.sh"
     },
     {
-      "sha256": "d812e62da71fe6149f8239e326b8a0e1319e208fb0682613912ac4caafeed894",
+      "sha256": "8330e2e530735f8763ed5a86d5b50b0dd8c7df47266bf4ba10593f4228b5b11b",
       "path": "ci/gitlab/e2e-resource-bounds.sh"
     },
     {
@@ -1399,7 +1399,7 @@
       "path": "ci/gitlab/isolation-checks.mjs"
     },
     {
-      "sha256": "33112afe1802a73d10c2d7cb2dcf70bc4fc1fa8fe39791c322de610bbe266359",
+      "sha256": "21dd1ad2817bcd56360945672ff0a6f8f13e75963813819e686e637662110354",
       "path": "ci/gitlab/isolation-step.mjs"
     },
     {
@@ -1411,11 +1411,11 @@
       "path": "ci/gitlab/owned-isolation-bindings.mjs"
     },
     {
-      "sha256": "17ca1a366ce4349859643c1ca2f88fd9c6554460d0642cf1ee2b785c24a08671",
+      "sha256": "b2b5b6272dc16cc336c7aa66bb9174f5561a24e203083f7d9c0bf661137d69ce",
       "path": "ci/gitlab/owned-isolation-config.mjs"
     },
     {
-      "sha256": "d2c72383cba6c23cb3d3c3ce1e098392c2abdedc4de2df8e5f6ac1230171fb18",
+      "sha256": "4e6bb74a21875ac409c90d8a38ce5d6c0216a080279cf21be2e30f8cfd82deb7",
       "path": "ci/gitlab/owned-isolation-gateway.mjs"
     },
     {
@@ -1427,7 +1427,7 @@
       "path": "ci/gitlab/owned-isolation-provenance.mjs"
     },
     {
-      "sha256": "c1bf14558e92275a90036a689485e20cd276d3065af0f03b0e5be55e616acd58",
+      "sha256": "f7b8d65671572f5b08ebc8b59a7aa0e5ca7b04b04a680dd47806f14bafb0ec1e",
       "path": "ci/gitlab/owned-isolation.mjs"
     },
     {
@@ -1435,7 +1435,7 @@
       "path": "ci/gitlab/owned-isolation.sh"
     },
     {
-      "sha256": "288673cd74e3f5af98d6b4fc784a94b85bfc3ea910abe096fb050a2aaa84e47e",
+      "sha256": "82c39636625049c0ce363093756218b27821942b601a2c4b8885d38980a7107d",
       "path": "ci/gitlab/owned-resource-bounds.mjs"
     },
     {
@@ -1447,7 +1447,7 @@
       "path": "ci/gitlab/prepare-postgrest.sh"
     },
     {
-      "sha256": "d969fe707052c8ef39ce19007d5fb4289b06548a2216bf140a09f7a4aac6fb28",
+      "sha256": "1193c23e175e1434cf8742660ceb445e816f97a41e3415e1670ac3b1ed44d568",
       "path": "ci/gitlab/prepare-test-db.sh"
     },
     {
@@ -1467,7 +1467,7 @@
       "path": "ci/gitlab/run-workspace.sh"
     },
     {
-      "sha256": "b17d4321e4f40dd42cd69a126160455def04ee9636ccd652c2ab3678250b9b31",
+      "sha256": "ae42aaeceea24eea0deea114bac33c1ed499ec2f8b3492f442d4da160d0bcbf2",
       "path": "ci/gitlab/runtime-evidence.mjs"
     },
     {
@@ -1503,7 +1503,7 @@
       "path": "ci/gitlab/test-drift.sh"
     },
     {
-      "sha256": "8e2d7574f73522452246f912a8d77e5ace5f0600e1a891348352a3fc428a7318",
+      "sha256": "abb7e3b70256f3b9619aadcbceb4b12a68074d9b33f81d056c39abe1a5ec8a59",
       "path": "ci/gitlab/test-e2e-github-key.mjs"
     },
     {
@@ -1527,11 +1527,11 @@
       "path": "ci/gitlab/test-owned-isolation-startup.mjs"
     },
     {
-      "sha256": "fc75d4e688a03a5efd3ee64a7fed4919e4eb2bddd0a32528b2ba0ac245d0555d",
+      "sha256": "42615e29dec0e187487afd47cf30d0cc719fa4ca648fe9b6ec3c7ca9c877abec",
       "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {
-      "sha256": "4835df5e6439935168ec1fb7e5b4117ea3ea81247cc8554524f61049c2e4b8c9",
+      "sha256": "22107fe0b4a527a1eee208ef83f64caedf7067a0b862feb7a00efbff212f4a7c",
       "path": "ci/gitlab/test-owned-resource-bounds.mjs"
     },
     {
@@ -1555,7 +1555,7 @@
       "path": "ci/gitlab/test-release-merge-back.mjs"
     },
     {
-      "sha256": "a0c9ffac370fc4ed6bb052ae73e1eb989346174ad3e1bbbe90b7b1eacb9dffe7",
+      "sha256": "7be3cc1928a141f794491ef75d2ab1eeaf1fa3c95974ebc7577a3c5256ca771b",
       "path": "ci/gitlab/test-runtime-evidence.mjs"
     },
     {
@@ -1631,7 +1631,7 @@
       "path": "scripts/seed-tier2-test.ts"
     },
     {
-      "sha256": "77dd59f160adfbb28868733e4be519fbaa9d0084fe04b345ba00fc73f316b1b5",
+      "sha256": "8caf37fae76b584654a24f8c7a417c1589f1d2484200f4a5efe5e4888b547219",
       "path": "tests/security/cross-tenant-probe.test.ts"
     }
   ]

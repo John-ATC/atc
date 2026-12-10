@@ -27,4 +27,8 @@ verify_source
 CONFIRM_TEST_DB_RESET=true RESET_TARGET_DB_URL="$database_url" step "reset-$target" pnpm db:reset:ci -- "--target=$target"
 cd "apps/$target"
 verify_source
+# The CLI allows no fallback from TLS for a host it does not consider local, and rebuilds the URL
+# without its parameters; the job's own disposable database (bound to docker:15432 by
+# owned-isolation-bindings.mjs) serves no TLS, so only there the driver is told not to ask.
+[[ "${ATC_OWNED_ISOLATION:-}" != true ]] || export PGSSLMODE=disable
 step "migrate-$target" pnpm dlx "supabase@${ATC_SUPABASE_CLI_VERSION:?}" db push --include-all --db-url "$database_url"

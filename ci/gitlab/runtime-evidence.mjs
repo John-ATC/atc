@@ -8,10 +8,10 @@ import { isDeepStrictEqual } from "node:util";
 const moduleUrl = pathToFileURL(realpathSync(fileURLToPath(import.meta.url)));
 
 const stages = new Set(["preflight", "official-images", "managed-postgres", "real-auth-schema", "real-app-bootstrap", "mandatory-database-isolation", "cleanup", "credential", "docker-api", "postgres-create", "postgres-readiness", "resource-baseline", "resource-final", "postgrest", "jwt-generation", "chromium", "create-main", "create-rag", "vector", "bootstrap-main", "bootstrap-rag", "migrate-main", "migrate-rag", "grants", "seed", "rls-coverage", "tenant-columns", "revision", "playwright"]);
-const operations = new Set(["preflight", "docker-api", "docker-info", "image-pull", "network-create", "volume-create", "postgres-create", "postgres-readiness", "postgres-role-passwords", "database-clone", "auth-create", "auth-readiness", "auth-stop", "auth-start", "rest-main-create", "rest-main-readiness", "rest-rag-create", "rest-rag-readiness", "redis-create", "gateway-main", "gateway-rag", "main-app-spawn", "rag-app-spawn", "main-app-readiness", "rag-app-readiness", "database-checks", "source-verification", "receipt-verification", "cleanup", ...stages]);
+const operations = new Set(["preflight", "docker-api", "docker-info", "image-pull", "network-create", "volume-create", "postgres-create", "postgres-readiness", "postgres-role-passwords", "database-clone", "auth-create", "auth-readiness", "auth-stop", "auth-start", "storage-create", "storage-readiness", "storage-stop", "storage-start", "rest-main-create", "rest-main-readiness", "rest-rag-create", "rest-rag-readiness", "redis-create", "gateway-main", "gateway-rag", "main-app-spawn", "rag-app-spawn", "main-app-readiness", "rag-app-readiness", "database-checks", "source-verification", "receipt-verification", "cleanup", ...stages]);
 const signals = new Set(["SIGINT", "SIGTERM", "SIGKILL", "SIGABRT", "SIGSEGV", "SIGBUS", "SIGPIPE"]);
 const codes = new Set(["EACCES", "EIO", "ENOENT", "EPERM", "ETIMEDOUT", "ESRCH", "ENOBUFS", "EPIPE", "CLEANUP_REJECTED", "STILL_RUNNING", "RESOURCE_BOUNDS", "UNEXPECTED_EXIT", "EVIDENCE_UNAVAILABLE", "FAILED"]);
-const services = ["db", "auth", "rest-main", "rest-rag", "redis"];
+const services = ["db", "auth", "storage", "rest-main", "rest-rag", "redis"];
 const integer = value => Number.isSafeInteger(value) && value >= 0 && value <= 1e12 ? value : null;
 const timestamp = value => Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15 ? value : null;
 export const safeErrorCode = error => codes.has(error?.code) ? error.code : "FAILED";
@@ -33,7 +33,7 @@ export function readEvidence(filename) {
   return JSON.parse(readFileSync(filename, "utf8"));
 }
 export function observeOwnedContainers(resources, run, docker, label = "atc.owned-isolation") {
-  return resources.containers.slice(0, 5).map(name => {
+  return resources.containers.slice(0, services.length).map(name => {
     const service = label === "atc.e2e" ? "db" : services.find(value => name === `${run}-${value}`);
     const unavailable = { service: service ?? "unknown", observation: "unavailable", state: null };
     if (!service || (label === "atc.e2e" && name !== run)) return unavailable;
@@ -78,7 +78,7 @@ export function createRuntimeEvidence(root, kind, source = process.env) {
       passed: data.passed === true, cleanup: typeof data.cleanup === "boolean" ? data.cleanup : null,
       active: data.active ? { stage: stages.has(data.active.stage) ? data.active.stage : "preflight", substage: operations.has(data.active.substage) ? data.active.substage : "preflight" } : null,
       failure: event(data.failure), events: data.events.slice(-128).map(event), droppedEvents: integer(data.droppedEvents),
-      startedAtMs: timestamp(data.startedAtMs), ownedContainerState: data.ownedContainerState.slice(0, 5).map(container),
+      startedAtMs: timestamp(data.startedAtMs), ownedContainerState: data.ownedContainerState.slice(0, services.length).map(container),
       ownedProcessState: data.ownedProcessState.slice(0, 3).map(row => ({ family: ["main", "rag", "database-checks"].includes(row.family) ? row.family : "unknown", exitCode: integer(row.exitCode), signal: signals.has(row.signal) ? row.signal : null })),
     };
   }
