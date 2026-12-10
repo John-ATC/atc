@@ -34,7 +34,7 @@ A declared `peerDependencies` range is **upstream's claim** of support, not proo
      "ref": "#<issue/PR>"
    }
    ```
-3. That's it — the next monthly run (or a manual `workflow_dispatch`) picks it up.
+3. That's it — the next run of the check picks it up. Nothing runs it on a schedule today (see above), so run it by hand until #666 ports the job.
 
 ## Running it manually
 

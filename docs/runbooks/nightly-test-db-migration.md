@@ -86,7 +86,7 @@ Treat all four values as secrets: paste them straight into the GitHub secret sto
 - [ ] New test project exists in us-east-1 with the prod-matching schema applied.
 - [ ] All four `SUPABASE_TEST_*` secrets resolve to the new project.
 - [ ] `SUPABASE_TEST_DB_URL` is the session-mode pooler URL on port 5432 (not the IPv6 direct connection).
-- [ ] A `workflow_dispatch` nightly run is green, with the DB-backed suites executing (not skipped).
+- [ ] A nightly run started as in step 4 is green, with the DB-backed suites executing (not skipped).
 
 ## Rollback
 

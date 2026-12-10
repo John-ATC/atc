@@ -42,10 +42,11 @@ Migrations are applied to prod by the GitLab `deploy_production` job
    pre-2026-10 GitHub deploy had them as jobs of their own (`rls-snapshot-diff`,
    `cross-tenant-probe`). Neither name is in `deploy_production`'s `needs`, but
    both checks still gate production: `database_isolation` runs
-   `ci/gitlab/database-isolation.sh`, which runs `pnpm rls:check`
+   `ci/gitlab/owned-isolation.sh`, which reaches
+   `ci/gitlab/database-isolation.sh` and, through it, the check list in
+   `ci/gitlab/isolation-checks.mjs`. That list includes `pnpm rls:check`
    (`scripts/rls-snapshot-diff.ts`), `pnpm grants:check`, the RLS and Stripe
-   webhook integration tests, and `pnpm test:cross-tenant` (the same list is in
-   `ci/gitlab/isolation-checks.mjs` for the owned-isolation path).
+   webhook integration tests, and `pnpm test:cross-tenant`, among others.
 4. `deploy_production` then **waits for the operator to play it**, as the last of the three manual jobs.
 5. Once played, `ci/gitlab/deploy-production.sh` runs, in order:
    - `supabase db push --include-all --db-url "$SUPABASE_PROD_DB_URL"` (from `apps/main`) — applies every

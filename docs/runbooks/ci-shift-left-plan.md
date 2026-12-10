@@ -69,7 +69,7 @@ Today CI runs the **full** test suite on every PR. The shift-left version:
 
 ### Lever 3 — Playwright sharding + don't run unaffected suites
 
-Playwright runs in `e2e.yml` (separate workflow). If it's a required check today, it's a hidden cost; if it's not, the shift-left here is less urgent.
+Playwright ran in `e2e.yml`, a separate workflow (history: that file is now `ci/legacy-github-workflows/e2e.yml`; today the browser job is `e2e_local` in `.github/workflows/integration.yaml`). If it's a required check today, it's a hidden cost; if it's not, the shift-left here is less urgent.
 
 If Playwright IS required:
 - Shard across 4-8 parallel runners (Playwright supports `--shard 1/4` natively).
