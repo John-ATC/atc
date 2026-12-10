@@ -4,6 +4,28 @@ Newest entries on top.
 
 ---
 
+## D-417 — 2026-12-09 — Drift check on GitHub is RAG-only by name; resets refuse anything but a job's own database
+
+**Decision.** `test_database_drift` runs on GitHub after every push to `dev` for the RAG target only (PR #710), in a mode requested by name (`ATC_TEST_DRIFT_TARGETS=rag`) that prints that the main database is not checked and records `"main":"not-checked"` in its receipt. It reads the shared live RAG database through the login `ci_drift_reader`, which has no table privileges; that address is the one secret of the GitHub environment `test-drift` (dev only). `ci/gitlab/reset-target-guard.mjs`, called by `ci/gitlab/prepare-test-db.sh` and by `scripts/ci-reset-test-db.ts`, refuses to reset any database that is not the job's own local one unless `ATC_SHARED_RAG_PROJECT_REF` is set, and always refuses the project that variable names. The variable is set nowhere today.
+
+**Why.**
+- The operator chose to keep the RAG database shared and check it read-only (#685, option a), and to run RAG-only until a main test database exists (#689: the old one answers "not found").
+- A half-check inferred from a missing address would read as full coverage, so the mode is explicit and refuses to run if a main address is also present.
+- The drift checks read only system catalogs, so the login needs no privileges at all; a leaked credential exposes no application data.
+- #685 came from a live database behind a variable named `TEST`. The guard therefore judges the URL itself and fails closed: the first version only protected the `rag` target, and the defect review reproduced the shared database passing under `main`.
+- The GitHub environment is `test-drift`, not `monitoring/test-drift`, because `gh secret set` cannot address an environment name containing a slash; the job passes the old name to the script.
+
+**Rejected.**
+- *A separate RAG test project* (#685 option b) and *dropping the RAG half* (option c).
+- *Committing the shared project reference* to this public repository instead of a CI variable.
+- *Copying GitLab's stored address*, which logs in as the database owner.
+
+**Not verified.** A real reset being refused (unit tests, plus one run of the reset script against a remote-shaped URL that exited before connecting); the seeded difference was shown in the sandbox only; the GitLab path. GitLab's nightly job will refuse every remote database until the variable is supplied (noted on #666).
+
+**Related artifacts.** PR #710, #664, #685, #689, #666, #712 (guard hardening left over), `.github/workflows/integration.yaml`, `ci/gitlab/test-drift.sh`, `ci/gitlab/reset-target-guard.mjs`, `ci/gitlab/test-test-drift.mjs`, Integration run 48473134308, sandbox runs 48466592315 and 48466884493 (seeded, red), [[D-416]].
+
+---
+
 ## D-416 — 2026-12-09 — `database_isolation` on a hosted runner: merged red, four stored secrets, no route to real Inngest
 
 **Decision.** `database_isolation` runs on a GitHub-hosted ARM64 runner after every push to `dev` and `release/x.y.z` (PR #698). It merged with the job failing: six check families pass and the live cross-tenant probe fails (#696). The operator chose merging red over holding the port. The job reads four stored secrets only, all Stripe test-mode, from the `isolation-tests` environment (limited to `dev` and `release/*`); Anthropic, OpenAI, Inngest and GitHub App values are made per run. The owned apps' Inngest endpoints point at an unreachable local address on both hosts. `test_database_drift` will be ported for RAG only (#689), through a login with no table privileges (#685, option a).
