@@ -11,7 +11,8 @@ The pipeline is intentionally split by cost and blast radius:
 
 - Merge requests, dev, and release branches automatically run the quality,
   unit, secret, CVE, contract, dependency, and audit-marker gates.
-- Protected default-branch pushes independently run TEST database RLS and grants
+- Protected default-branch pushes (and, on GitHub, a nightly timer and a manual
+  run of the same script) independently run TEST database RLS and grants
   drift checks, keeping both outcomes in ci-receipts/test-drift.json. This job
   shares the test database lock and performs no reset or migration. Missing
   either TEST target fails the job. Drift fails the pipeline and retains the

@@ -45,7 +45,7 @@ fs.appendFileSync("commands",command+"\\n"); process.exit(Number(e[command.start
     count++;
   }
   for (const extra of [
-    { CI_PIPELINE_SOURCE: "merge_request_event" }, { CI_PIPELINE_SOURCE: "schedule" }, { CI_PIPELINE_SOURCE: "web" },
+    { CI_PIPELINE_SOURCE: "merge_request_event" }, { CI_PIPELINE_SOURCE: "pipeline" }, { CI_PIPELINE_SOURCE: "trigger" }, { CI_PIPELINE_SOURCE: "" },
     { CI_COMMIT_BRANCH: "release/1.2.3" }, { CI_COMMIT_BRANCH: "feature/work" }, { CI_DEFAULT_BRANCH: "" },
     { CI_COMMIT_REF_PROTECTED: "false" }, { CI_ENVIRONMENT_NAME: "monitoring/prod-drift" },
     { CI_COMMIT_SHA: "0".repeat(40) }, { SUPABASE_TEST_DB_URL: "" }, { SUPABASE_RAG_TEST_DB_URL: "" },
@@ -57,6 +57,14 @@ fs.appendFileSync("commands",command+"\\n"); process.exit(Number(e[command.start
     assert.notEqual(result.status, 0, JSON.stringify(extra));
     assert.equal(readFileSync(path.join(temp, "commands"), "utf8"), "");
     assert.doesNotMatch(result.stdout + result.stderr, /postgres:\/\//);
+    count++;
+  }
+  // The nightly and the manual run are the same check (#666); every other condition still holds.
+  for (const source of ["schedule", "web"]) {
+    writeFileSync(path.join(temp, "commands"), "");
+    assert.equal(spawnSync("bash", ["ci/gitlab/test-drift.sh"], { cwd: temp, env: { ...env, CI_PIPELINE_SOURCE: source }, encoding: "utf8" }).status, 0, source);
+    assert.deepEqual(readFileSync(path.join(temp, "commands"), "utf8").trim().split("\n"), ["rls:check", "grants:check"]);
+    assert.notEqual(spawnSync("bash", ["ci/gitlab/test-drift.sh"], { cwd: temp, env: { ...env, CI_PIPELINE_SOURCE: source, CI_COMMIT_REF_PROTECTED: "false" }, encoding: "utf8" }).status, 0, source);
     count++;
   }
   // RAG-only (#689) is a named request: it scopes both checks to the RAG target, says out loud that
