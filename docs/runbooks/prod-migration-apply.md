@@ -88,8 +88,7 @@ the Supabase CLI so the **ledger is recorded**:
 
 ```bash
 # DB_URL = prod connection string. Pull it from the deployed Vercel env / the
-# GitLab 'production' environment variable SUPABASE_PROD_DB_URL (releases still run on
-# the GitLab pipeline, #665). Do NOT echo it.
+# GitLab 'production' environment variable SUPABASE_PROD_DB_URL. Do NOT echo it.
 cd apps/main
 npx supabase db push --include-all --db-url "$DB_URL"
 
