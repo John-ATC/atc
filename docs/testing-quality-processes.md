@@ -11,28 +11,28 @@ A full inventory of every automated check, test process, and code-review subagen
 | TypeScript typecheck | Static analysis | **Universal** | PR CI |
 | ESLint (+ custom rules) | Static analysis | Universal core; rules project-specific | PR CI |
 | Vitest unit tests | Testing | **Universal** | PR CI |
-| Secret scan (GitGuardian) | Security | **Universal** | PR CI |
+| Secret scan (GitGuardian) | Security | **Universal** | PR CI (`secret_scan`, gitleaks, in `verify`) |
 | CVE scan (`pnpm audit`) | Security | **Universal** | PR CI |
 | SonarCloud | Static analysis / security | **Universal** | PR CI |
-| CodeQL | Static analysis / security | **Universal** | PR CI |
+| CodeQL | Static analysis / security | **Universal** | Archived; see §7 |
 | Duplication check (jscpd) | Code quality | **Universal** | PR CI |
 | Slop check (diff-aware) | Code quality | **Universal pattern**; rules configurable | PR CI (local) |
-| Playwright E2E | Integration testing | **Universal** | PR CI |
+| Playwright E2E | Integration testing | **Universal** | Push to dev/release |
 | Contract tests (MSW replay) | API contract testing | When external APIs are called | PR CI |
 | d091-reviewer subagent | Code review | **Universal for Supabase+Next.js+AI**; partially universal | Every PR |
 | pre-pr-reviewer subagent | Code review | **Universal** | Every PR |
 | pr-audit-section-check (historical; live gate is `audit_marker_gate`, §13) | Process enforcement | **Universal** (with audit subagents) | PR CI |
-| Dependency ignore watch | Dependency hygiene | Universal when you hold back major bumps | Monthly cron |
+| Dependency ignore watch | Dependency hygiene | Universal when you hold back major bumps | Archived; no schedule runs it today (§29) |
 | Dependabot + cooldown + automerge (historical, §14) | Dependency hygiene | **Universal** | Daily (paused, #666) |
 | Dependabot regression detector (historical, §15) | Dependency hygiene | Universal | On Dependabot PR (archived) |
-| RLS snapshot + diff | DB security | **Supabase multi-tenant apps** | PR CI |
-| Grants snapshot + diff | DB security | **Supabase apps** | PR CI |
+| RLS snapshot + diff | DB security | **Supabase multi-tenant apps** | PR: DB-free `check:policy-snapshot`; DB diff after merge, not on PRs (§16) |
+| Grants snapshot + diff | DB security | **Supabase apps** | After merge, not on PRs (§16) |
 | Dropped column reader guard | DB migration safety | Supabase JS or any string-query ORM | PR CI |
-| Page service-role guard | Auth / privilege escalation | Next.js App Router + Supabase service role | PR CI |
+| Page service-role guard | Auth / privilege escalation | Next.js App Router + Supabase service role | PR CI via its Vitest test (`unit_tests`); the script runs in local `pnpm verify` |
 | Auth error adoption check | API consistency | Apps with centralized auth error handler | PR CI |
-| Cross-tenant probe | Tenant isolation | **Any multi-tenant SaaS** | PR CI + nightly |
-| Nightly full test suite | Integration testing | Apps with DB-backed nightly tests | Nightly cron |
-| Contracts canary | API drift detection | Apps with recorded API fixtures | Nightly cron |
+| Cross-tenant probe | Tenant isolation | **Any multi-tenant SaaS** | After merge, in `database_isolation` on pushes to `dev` and release branches (red until #696); not on PRs, no nightly run |
+| Nightly full test suite | Integration testing | Apps with DB-backed nightly tests | Not scheduled today: `nightly_full_test` is unported (#666) |
+| Contracts canary | API drift detection | Apps with recorded API fixtures | Daily on GitHub (`scheduled.yaml`), switched off until credentials are stored (#666) |
 | Stryker mutation testing | Test quality | Apps wanting to validate test effectiveness | On-demand |
 
 ---
@@ -105,7 +105,7 @@ These apply to essentially any production web application and should be set up f
 
 **What it does:** Scans every commit for secrets, API keys, credentials.
 
-**Implementation:** GitGuardian GitHub App. Runs automatically on every push. Required status check.
+**Implementation:** GitGuardian GitHub App. Runs automatically on every push. Not a required check on `dev`: the only required status check is `verify`, which includes the `secret_scan` job (gitleaks). Whether the GitGuardian app is still installed has not been checked.
 
 **New project notes:** Install the GitHub App. Zero configuration needed. Free tier covers most use cases.
 
@@ -146,7 +146,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 **What it does:** GitHub's static analysis engine. Catches security vulnerabilities (XSS, injection, SSRF, etc.) through semantic code analysis, not pattern matching.
 
-**Implementation:** `.github/workflows/codeql.yml`. Standard GitHub setup.
+**Implementation (historical):** `ci/legacy-github-workflows/codeql.yml`, archived and not run today. The current static-analysis job is `semgrep_source_analysis` in `.github/workflows/verify.yaml`.
 
 **New project notes:** Universal. Free for public repos, included in GitHub Advanced Security for private. Enable it.
 
@@ -194,7 +194,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 **What it does:** Browser-level end-to-end tests across authenticated flows, booking, admin console, etc.
 
 **Implementation:**
-- `.github/workflows/e2e.yml` runs on PRs
+- The `e2e_local` job in `.github/workflows/integration.yaml` runs the suite on pushes to `dev` and release branches, not on pull requests (#664). The old workflow is archived at `ci/legacy-github-workflows/e2e.yml`.
 - Tests live in `tests/e2e/*.spec.ts`
 - Tier 1 (critical path), Tier 2 (extended), Tier 2.5 (flakiness-prone, lower confidence)
 
@@ -204,7 +204,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 ### 11. d091-reviewer Subagent
 
-**What it does:** Claude Code subagent that reviews every PR diff for the D-091 anti-patterns (19 as of D-316) derived from production incidents in this codebase. Posts a hash-bound marker comment (`<!-- d091-audit:v1 diff:<hash> head:<head-sha> must-fix:<N> -->`) to the PR. The marker format and the gate's rules are in `docs/runbooks/pr-workflow.md` ("The gate").
+**What it does:** Claude Code subagent that reviews every PR diff for the D-091 anti-patterns (19 when D-316 was written; the current list is in CLAUDE.md, "D-091 anti-patterns (authoring checklist)") derived from production incidents in this codebase. Posts a hash-bound marker comment (`<!-- d091-audit:v1 diff:<hash> head:<head-sha> must-fix:<N> -->`) to the PR. The marker format and the gate's rules are in `docs/runbooks/pr-workflow.md` ("The gate").
 
 **Anti-patterns reviewed:** the canonical numbered list lives in `.claude/agents/d091-reviewer.md`, with full symptom/example/rationale per pattern in `docs/runbooks/anti-patterns.md`. This doc deliberately does NOT duplicate the list — a second hand-maintained copy here drifted out of date twice before being replaced with this pointer. Coverage spans unchecked Supabase mutations, zero-row CAS, fail-open enforcement, tenant isolation, credentials in URLs, void-async in serverless, multi-action permission gates, idempotency ordering, webhook signature encoding, state-machine boundaries, stub-shaped code, quota re-reads, shared-constant blast radius, Inngest `step.run` side effects, module-level serverless state, date-only handling, PII in logs, index coverage for new query shapes, and grant-widening deltas.
 
@@ -212,7 +212,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 **Implementation:** Defined as a Claude Code agent type (`d091-reviewer`) in `.claude/agents/`. Invoked manually before every PR is merged.
 
-**New project notes:** The patterns themselves are worth encoding even without the automated agent. For a new travel agency app using the same stack (Next.js + Supabase + Vercel + Inngest), copy the d091-reviewer agent definition verbatim — all 19 patterns apply. For a different stack, adapt patterns 1 and 2 to the ORM in use.
+**New project notes:** The patterns themselves are worth encoding even without the automated agent. For a new travel agency app using the same stack (Next.js + Supabase + Vercel + Inngest), copy the d091-reviewer agent definition verbatim — all of the patterns apply. For a different stack, adapt patterns 1 and 2 to the ORM in use.
 
 ---
 
@@ -251,11 +251,11 @@ Summary of the rules that matter here:
 - Only 🚨 findings count as must-fix (#631). Each one is fixed or dismissed with a reason through `scripts/post-audit-comment.sh --dismiss`.
 - Markers and dismissals are posted from the `John-ATC` account (`scripts/post-audit-comment.sh`), and comments from non-collaborators are dropped.
 
-**Historical (GitHub-era, before D-411):** the `pr-audit-section-check` workflow and its Dependabot bot exemption are retired. The workflow lives in `ci/legacy-github-workflows/pr-audit-section-check.yml`, and it is no longer run. Its design had one point that no longer holds: markers carried only `diff:<sha256>`, so an update-branch merge commit never staled an audit. The current gate binds to `head:` as well, so a new head always stales both markers.
+**Historical (first GitHub era, before the move to GitLab, D-391, 2026-10):** the `pr-audit-section-check` workflow and its Dependabot bot exemption are retired. The workflow lives in `ci/legacy-github-workflows/pr-audit-section-check.yml`, and it is no longer run. Its design had one point that no longer holds: markers carried only `diff:<sha256>`, so an update-branch merge commit never staled an audit. The current gate binds to `head:` as well, so a new head always stales both markers.
 
 **Implementation (current):** `ci/github/verify-audit-markers.sh` and `ci/gitlab/check-audit-notes.mjs`, run by the `audit_marker_gate` job.
 
-**New project notes:** The hash-binding idea is reusable. Copy the checker and bind to head as well as diff. Set the gate job as a required status check on `dev`.
+**New project notes:** The hash-binding idea is reusable. Copy the checker and bind to head as well as diff. Here the gate job is not itself a required check: `verify` is the single required status check on `dev`, and it fails when `audit_marker_gate` fails (`.github/workflows/verify.yaml`, `verify.needs`). In a new project, make the gate a dependency of one required aggregate check, or require it directly.
 
 ---
 
@@ -270,7 +270,7 @@ Summary of the rules that matter here:
 - `automerge-candidate` label for CI-green minor/patch bumps
 - Explicit `ignore` entries for major bumps with documented reasons
 
-**Implementation:** `.github/dependabot.yml` + `.github/workflows/dependabot-automerge.yml`
+**Implementation (historical):** `.github/dependabot.yml` (updates paused) + `ci/legacy-github-workflows/dependabot-automerge.yml` (archived)
 
 **Dependency ignore pattern:** Each ignored major bump includes a comment explaining WHY and references a `gating_by` package. The `dependency-ignore-watch.yml` monthly cron polls when the gate clears. **Never add an ignore entry without documenting it.**
 
@@ -284,7 +284,7 @@ Summary of the rules that matter here:
 
 **What it does (historical):** When a Dependabot PR's CI fails, posts a comment identifying whether the failure looks like a known-broken transitive dependency (adds `regression-suspected` label) or something new.
 
-**Implementation:** `.github/workflows/dependabot-regression-detector.yml`
+**Implementation (historical):** `ci/legacy-github-workflows/dependabot-regression-detector.yml` (archived)
 
 **New project notes (historical):** Universal utility. Copy it to any project using Dependabot. Saves time distinguishing "CI is flaky" from "this upgrade actually broke something."
 
@@ -298,20 +298,20 @@ These checks apply to any application using Supabase with multi-tenant row-level
 
 ### 16. RLS Snapshot + Diff
 
-**What it does:** Captures a snapshot of all Row-Level Security policies in the Supabase database and compares them on every PR. Fails (or warns on dev) if policies drifted without an intentional migration.
+**What it does:** Captures a snapshot of all Row-Level Security policies in the Supabase database and compares them with the committed snapshot. Flags policies that drifted without an intentional migration. The DB comparison runs after merge, not on pull requests (see CI behavior).
 
 **Implementation:**
 ```bash
 # Capture snapshot
 pnpm rls:snapshot        # writes db/rls-snapshot-main.sql + db/rls-snapshot-rag.sql
 
-# Check drift on PR
+# Check drift against a database
 pnpm rls:check           # fails if current DB policies != snapshot file
 ```
 - `scripts/rls-snapshot.ts` — connects to Supabase, queries `pg_policies`, writes SQL
 - `scripts/rls-snapshot-diff.ts` — diffs current policies against committed snapshot
 
-**CI behavior:** Fails the PR if drift is detected. Developer must run `pnpm rls:snapshot`, review the diff, and commit the updated snapshot file.
+**CI behavior:** On a PR, only the DB-free `check:policy-snapshot` guard runs (in `verify`): it fails when a policy migration does not change its snapshot. `pnpm rls:check` and `pnpm grants:check` run after merge on pushes to `dev` and release branches in `database_isolation` (main and RAG, in a job-local database), and in `test_database_drift` (RAG only, #689; also daily on a timer); neither blocks a PR. Developer must run `pnpm rls:snapshot`, review the diff, and commit the updated snapshot file.
 
 **New project notes:** Apply to any Supabase project with RLS. For a new travel agency app: copy scripts verbatim; update the target project IDs in the Supabase MCP configuration.
 
@@ -409,7 +409,7 @@ These apply to any application with strict tenant isolation requirements — not
 **Implementation:**
 - `tests/security/cross-tenant-probe.test.ts` — route enumerator + fixture-based probe
 - `tests/security/cross-tenant-allowlist.json` — routes that legitimately return 2xx without tenant auth (public endpoints)
-- Runs in CI as the `Cross-Tenant Probe` step
+- Runs after merge as the `cross-tenant` family of `database_isolation` (`pnpm test:cross-tenant`, `.github/workflows/integration.yaml`), not on pull requests
 
 **Current state:** The uninterrupted RLS holder rebuilds the main and RAG test databases and always runs route enumeration. Main/RAG live acceptance remains mandatory for human CI. Until #1913 provisions a compatible test-DB-bound host, an absent app host produces an explicit `host-unavailable` receipt that claims no live cross-tenant acceptance. Historically, Dependabot had a separate secret-less exemption (GitHub-era; no current Dependabot workflow). When live mode is configured, the event SHA attests the checked-out probe and rebuilt test databases, while the shared application host revision remains explicitly unverified outside the release staging health-SHA check.
 
@@ -471,10 +471,10 @@ These apply to any application with strict tenant isolation requirements — not
 
 **What it does:** Re-records API fixture files nightly against real APIs and diffs them against the committed fixtures. Opens an issue if the response shapes drifted (API silently changed).
 
-**Implementation:** `.github/workflows/contracts-canary.yml`
+**Implementation (historical):** `ci/legacy-github-workflows/contracts-canary.yml`, archived. The current job is `contract_canary` in `.github/workflows/scheduled.yaml`, ported but switched off: its two credentials are not stored and it is not listed in `ATC_SCHEDULED_JOBS` (#666). `scripts/record-contracts.ts` still exists.
 - Requires: `STRIPE_TEST_SECRET_KEY`, `ANTHROPIC_API_KEY_TEST`
 - Runs `scripts/record-contracts.ts`, then diffs against committed fixtures
-- Opens a GitHub issue if drift is detected
+- Opened a GitHub issue when drift was detected (while the legacy workflow ran)
 
 **New project notes:** Apply when you have recorded API fixtures and want automatic drift detection. The nightly cadence catches API changes before they cause production incidents. Requires real API credentials stored as GitHub secrets.
 
@@ -547,11 +547,11 @@ guard that catches MEMORY/index mistakes.
 
 ### 28. Nightly Full Test Suite
 
-**What it does:** Runs the full DB-backed integration suite (RLS tests, cross-tenant Inngest probes, destructive cron simulations) nightly against a **dedicated test Supabase project** — not the production DB. Sends a GitHub issue if it fails.
+**What it does:** Runs the full DB-backed integration suite (RLS tests, cross-tenant Inngest probes, destructive cron simulations) nightly against a **dedicated test Supabase project** — not the production DB. Sent a GitHub issue if it failed (while the legacy workflow ran).
 
 **Why nightly, not per-PR:** These tests involve real DB state, destructive crons, and take too long for PR CI. They catch regressions that unit tests miss.
 
-**Implementation:** `.github/workflows/nightly-full-test.yml`
+**Implementation (historical):** `ci/legacy-github-workflows/nightly-full-test.yml`, archived. The GitLab-era equivalent is `nightly_full_test` (`ci/gitlab/nightly-tests.sh`); it is not ported to GitHub and GitLab runs no pipeline schedule, so no scheduled run of it exists today (#666).
 
 **Critical safeguard:** D-257 provisioned the dedicated test/staging Supabase project and issue #386 is complete. The nightly suite must continue to use the `SUPABASE_TEST_*` credentials for that project, never production credentials; its destructive crons make that boundary non-negotiable.
 
@@ -569,7 +569,7 @@ Prefer casting SQL-side over coercing in JS: `SELECT some_bigint_col::int AS som
 **Why this matters (Dependabot framing is historical, see §14):** Dependabot `ignore` entries are silent — without this, a held-back major update just silently accumulates security debt indefinitely.
 
 **Implementation:**
-- `.github/workflows/dependency-ignore-watch.yml` — monthly schedule
+- `ci/legacy-github-workflows/dependency-ignore-watch.yml` — monthly schedule (archived)
 - `.github/dependency-ignore-watch.json` — config: package, blocked version, gating package
 - `scripts/check-dependency-ignores.ts` — logic
 
@@ -599,8 +599,8 @@ When setting up a similar travel agency SaaS on the same stack (Next.js + Supaba
 
 **Copy verbatim (no changes needed):**
 - [ ] `pr-audit-section-check.yml` workflow (historical: archived; the current gate is `audit_marker_gate`)
-- [ ] `dependabot-automerge.yml` + `dependabot-regression-detector.yml`
-- [ ] `dependency-ignore-watch.yml` + `.github/dependency-ignore-watch.json`
+- [ ] (historical, archived in `ci/legacy-github-workflows/`) `dependabot-automerge.yml` + `dependabot-regression-detector.yml`
+- [ ] (historical workflow, archived) `dependency-ignore-watch.yml` + `.github/dependency-ignore-watch.json` (config still live)
 - [ ] `d091-reviewer` agent definition
 - [ ] `pre-pr-reviewer` agent definition
 - [ ] `CLAUDE.md` (update project name + tenant IDs)
