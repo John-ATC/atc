@@ -44,17 +44,33 @@ function jobScript(name: string): string[] {
   return [...body.matchAll(/^ {4}- (.*)$/gm)].map(m => m[1].trim());
 }
 
-/** Rules a job effectively runs under: its own, else those of the template it extends. */
-function effectiveRules(name: string): string | null {
+/** The job's own text followed by that of every template it extends, nearest first (cycle-safe). */
+function lineage(name: string, seen: string[] = []): string[] {
+  if (seen.includes(name)) return [];
   const text = job(name);
-  const own = block(text, "rules");
-  if (own !== null) return own;
-  const parent = text.match(/^ {2}extends: (\.[\w-]+)\s*$/m);
-  if (!parent) return null;
-  const header = `\n${parent[1]}:\n`;
-  const tail = ci.slice(ci.indexOf(header) + 1);
-  const next = tail.slice(header.length - 1).search(/^\S[^:]*:\n/m);
-  return block(next < 0 ? tail : tail.slice(0, header.length - 1 + next), "rules");
+  const single = text.match(/^ {2}extends: (\.?[\w-]+)\s*$/m);
+  const listed = block(text, "extends");
+  const parents = single ? [single[1]] : listed ? [...listed.matchAll(/^ {4}- (\.?[\w-]+)\s*$/gm)].map(m => m[1]) : [];
+  return [text, ...parents.flatMap(parent => lineage(parent, [...seen, name]))];
+}
+
+/** Rules a job effectively runs under: its own, else those of the nearest template that sets any. */
+function effectiveRules(name: string): string | null {
+  for (const text of lineage(name)) {
+    const rules = block(text, "rules");
+    if (rules !== null) return rules;
+  }
+  return null;
+}
+
+/** True when the job (or a template it extends) holds the shared-DB lock. */
+function holdsSharedDbLock(name: string): boolean {
+  return lineage(name).some(text => new RegExp(`^ {2}resource_group: ${SHARED_DB_GROUP}$`, "m").test(text));
+}
+
+/** A condition keeps merge-request pipelines out only by pinning CI_PIPELINE_SOURCE to another source with no `||`. */
+function pinsNonMergeRequestSource(condition: string): boolean {
+  return !condition.includes("||") && /\$CI_PIPELINE_SOURCE == ["'](?!merge_request_event["'])[^"']+["']/.test(condition);
 }
 
 /** True when the job can be created in a merge_request_event pipeline. */
@@ -64,7 +80,7 @@ function runsOnMergeRequest(name: string): boolean {
   return rules.split(/^ {4}- /m).slice(1).some(item => {
     if (/when:\s*never/.test(item)) return false;
     const condition = item.match(/^if:\s*(.*)$/m);
-    return !condition || condition[1].includes("merge_request_event");
+    return !condition || !pinsNonMergeRequestSource(condition[1]);
   });
 }
 
@@ -112,10 +128,10 @@ describe("database_isolation single-holder invariant (#608)", () => {
   });
 
   it("gives every shared-DB job a noninterruptible lock and keeps it off merge_request_event", () => {
-    const holders = jobNames().filter(n => job(n).includes(`resource_group: ${SHARED_DB_GROUP}`));
+    const holders = jobNames().filter(holdsSharedDbLock);
     expect(holders).toEqual(expect.arrayContaining(["database_isolation", "nightly_full_test", "test_database_drift"]));
     for (const name of holders) {
-      expect(job(name), `${name} must be interruptible: false`).toMatch(/^ {2}interruptible: false$/m);
+      expect(lineage(name).join("\n"), `${name} must be interruptible: false`).toMatch(/^ {2}interruptible: false$/m);
       expect(runsOnMergeRequest(name), `${name} references ${SHARED_DB_GROUP} yet can run on merge_request_event`).toBe(false);
     }
     // Guard the detector itself: an ordinary MR job must register as MR-reachable.

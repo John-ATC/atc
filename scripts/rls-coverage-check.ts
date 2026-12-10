@@ -28,15 +28,6 @@ import postgres from "postgres";
 import { redactSecrets } from "./lib/redact-secrets";
 import { isMainModule } from "./lib/is-main-module.mjs";
 
-const dbUrl = process.env.SUPABASE_DB_URL;
-if (!dbUrl) {
-  console.error(
-    "Error: SUPABASE_DB_URL must be set to a direct Postgres connection URL.\n" +
-      "In CI this comes from the SUPABASE_TEST_DB_URL secret (same as rls-snapshot-diff).",
-  );
-  process.exit(1);
-}
-
 const EXCEPTIONS_PATH = resolve(__dirname, "..", "db", "rls-exceptions.sql");
 
 interface TableRow {
@@ -122,7 +113,15 @@ function loadExceptions(): {
 const REQUIRED_CMDS = ["SELECT", "INSERT", "UPDATE", "DELETE"] as const;
 
 async function main(): Promise<void> {
-  const sql = postgres(dbUrl as string, { max: 1, idle_timeout: 10 });
+  const dbUrl = process.env.SUPABASE_DB_URL;
+  if (!dbUrl) {
+    console.error(
+      "Error: SUPABASE_DB_URL must be set to a direct Postgres connection URL.\n" +
+        "In CI this comes from the SUPABASE_TEST_DB_URL secret (same as rls-snapshot-diff).",
+    );
+    process.exit(1);
+  }
+  const sql = postgres(dbUrl, { max: 1, idle_timeout: 10 });
   const exceptions = loadExceptions();
   const flags: CoverageFlag[] = [];
 

@@ -41,22 +41,21 @@ import { isMainModule } from "./lib/is-main-module.mjs";
 // automatic scoping. No current table has that exception.
 const PLATFORM_READABLE_TENANT_ID_OK: ReadonlyMap<string, string> = new Map();
 
-const dbUrl = process.env.SUPABASE_DB_URL;
-if (!dbUrl) {
-  console.error(
-    "Error: SUPABASE_DB_URL must be set to a direct Postgres connection URL.\n" +
-      "In CI this comes from the SUPABASE_TEST_DB_URL secret (same as rls-coverage).",
-  );
-  process.exit(1);
-}
-
 interface RelRow {
   relname: string;
   has_tenant_id: boolean;
 }
 
 async function main(): Promise<void> {
-  const sql = postgres(dbUrl as string, { max: 1, idle_timeout: 10 });
+  const dbUrl = process.env.SUPABASE_DB_URL;
+  if (!dbUrl) {
+    console.error(
+      "Error: SUPABASE_DB_URL must be set to a direct Postgres connection URL.\n" +
+        "In CI this comes from the SUPABASE_TEST_DB_URL secret (same as rls-coverage).",
+    );
+    process.exit(1);
+  }
+  const sql = postgres(dbUrl, { max: 1, idle_timeout: 10 });
 
   const failures: string[] = [];
   const warnings: string[] = [];

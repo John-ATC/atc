@@ -378,4 +378,15 @@ describe("every script entry guard uses the shared realpath helper", () => {
     const rows = [...doc.matchAll(/^\| `scripts\/([^`]+)` \|/gm)].map((m) => m[1]).sort();
     expect(rows).toEqual([...files].sort());
   });
+
+  it("census classification of each script matches whether the file is actually guarded (#623)", () => {
+    const doc = readFileSync(join(repoRoot, "docs/testing/script-entry-census.md"), "utf8");
+    const claimed = new Map(
+      [...doc.matchAll(/^\| `scripts\/([^`]+)` \| ([^|]+) \|/gm)].map((m) => [m[1], m[2]] as const),
+    );
+    for (const f of files) {
+      const classification = claimed.get(f) ?? "";
+      expect(classification.includes("(guarded"), `${f} is ${guarded.includes(f) ? "guarded" : "not guarded"} but the census says "${classification.trim()}"`).toBe(guarded.includes(f));
+    }
+  });
 });
