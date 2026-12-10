@@ -149,20 +149,28 @@ workflow. Nothing checks that yet.
      port.
 
    **What is built.** `release.yaml` starts by hand only (Actions → Release → Run workflow), from
-   `dev` only, and does the one action chosen:
+   `dev` only, and does the one action chosen. Started from any other branch, its first job,
+   `refuse_other_branch`, fails the run; otherwise every job would be skipped and the run would
+   look green.
 
    | Action | GitLab job | What it does | Refuses when |
    | --- | --- | --- | --- |
    | `create_release_branch` | `create_release_branch` | pushes `release/x.y.z` at a commit of `dev` (default: the head) with the release token, so the push starts Verify and Integration on the branch | the version is not `x.y.z`; the commit is not a full SHA or not on `dev`; the newest Verify run for that exact commit on `dev` is missing, unfinished or not successful; tag `vX.Y.Z` exists; the branch exists at another commit; the token is not stored. If the branch already exists at the same commit, it passes and pushes nothing |
-   | `tag_release` | — (GitLab's `deploy-production.sh` tagged) | creates tag `vX.Y.Z` at the exact head of `release/x.y.z` and publishes a GitHub release with generated notes. By hand for now: **part 2 will call it after a successful production deploy** | the branch does not exist; the newest Verify run for that commit (on the branch or on `dev`) is not successful; the tag exists at another commit. Run again after a partial success, it creates only what is missing |
+   | `tag_release` | — (GitLab's `deploy-production.sh` tagged) | creates tag `vX.Y.Z` at the exact head of `release/x.y.z` and publishes a GitHub release with generated notes. By hand for now: **part 2 will call it after a successful production deploy** | the branch does not exist; the newest Verify run for that commit (on the branch or on `dev`) is not successful; `database_isolation` did not succeed in the newest Integration run for that exact commit pushed to `release/x.y.z` (latest attempt; missing, unfinished, skipped or failed all refuse, and there is no override, #696); the tag exists at another commit. Run again after a partial success, it creates only what is missing |
    | `release_merge_back` | `release_merge_back` | checks that what was tagged `vX.Y.Z` is in `dev` | the tag does not exist; the tagged commit is not an ancestor of `dev` **and** no merged pull request from `merge-back/x.y.z` into `dev`, from this repository, has a head that contains the tagged commit. The branch name alone is not trusted (#658) |
    | `inngest_sync` | `inngest_sync` | runs `ci/gitlab/inngest-sync.sh` unchanged, in the `production` Environment, so the reviewer approves each run | `INNGEST_API_KEY` is not stored |
-   | `deploy_rag_beta` | `deploy_rag_beta` | runs `ci/gitlab/deploy-rag-beta.sh` unchanged from `dev`, Environment `beta-atc-rag` | any of its five values is missing |
+   | `deploy_rag_beta` | `deploy_rag_beta` | runs `ci/gitlab/deploy-rag-beta.sh` unchanged from `dev`, Environment `beta-atc-rag` | the newest Verify run for the commit being deployed, on `dev`, is missing, unfinished or not successful (GitLab gated this job on green checks; the check runs in `environment_guard`, because this job's container has no `gh`); any of its five values is missing |
 
-   - **Environments must exist first.** A job that names an Environment GitHub does not know
-     creates it with no protection. `environment_guard`, which names none, runs before every
-     action and refuses unless `release-automation` and `beta-atc-rag` exist limited to named
-     branches and `production` exists with a required reviewer.
+   - **Environments must exist first, with their protection.** A job that names an Environment
+     GitHub does not know creates it with no protection. `environment_guard`, which names none,
+     runs before every action and reads the Environment's settings and its branch list. It
+     refuses unless the Environment is limited to named branches (not "protected branches",
+     which would admit any branch protected later) and the names are exactly: `dev` for
+     `release-automation` and `beta-atc-rag`; `dev` and `release/*` for `production`.
+     `production` must also require `John-ATC`'s approval and must not let administrators skip
+     it (`can_admins_bypass: false`). The branch limit is the real control: a workflow edited on
+     any other branch cannot reach those secrets. The guard only stops a job from running
+     against an Environment that was deleted or loosened.
    - **The token** reaches one step, the push. It is sent in an HTTP header set through the
      environment, never in the URL or the command line, and the push is create-only: it cannot
      move an existing branch. Everything else uses the workflow's own token: reading runs and
@@ -173,7 +181,8 @@ workflow. Nothing checks that yet.
      `github-authentication-token-expiration` response header and fails when the token expires
      within 21 days, is rejected, cannot read this repository, or reports no expiry.
      `report_failure` then opens the issue. A token with no expiry fails on purpose: it cannot
-     be warned about, and the decision is a token that expires.
+     be warned about, and the decision is a token that expires. It names `release-automation`
+     only after `release_token_guard` has checked that Environment as `environment_guard` does.
    - **Release branches run the normal checks.** `verify.yaml` and `integration.yaml` already
      listen for pushes to `release/x.y.z`, and `ci/github/env.sh` maps a token push like any
      other push; nothing needed changing.
@@ -191,15 +200,17 @@ workflow. Nothing checks that yet.
       commit `dev` already has, so it edits none. Start without it. If the first
       `create_release_branch` push is refused with a message about workflow files, add
       Workflows: Read and write to the token and run it again (the step is safe to repeat).
-   2. Create the Environment `release-automation`, limited to the branch `dev`, and store the
-      token there as the secret `RELEASE_TOKEN`.
+   2. Store the token as the secret `RELEASE_TOKEN` in the Environment `release-automation`.
+      **Already done (2026-12-10):** the Environments `production`, `release-automation` and
+      `beta-atc-rag` exist with the branch limits above, and `production` requires `John-ATC`
+      with `can_admins_bypass: false`. None holds a secret yet.
    3. Add `release_token_expiry` to the repository variable `ATC_SCHEDULED_JOBS`, after one
       manual run of it (Actions → Scheduled → Run workflow) is green.
-   4. `production`: required reviewer `John-ATC`; secret `INNGEST_API_KEY`. Do not run
-      `inngest_sync` before the reviewer rule exists (the guard refuses, but the rule is the
-      control).
-   5. `beta-atc-rag`, limited to `dev`: secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`,
-      `VERCEL_RAG_PROJECT_ID`; variable `RAG_BETA_HEALTH_URL`.
+   4. `production`: secret `INNGEST_API_KEY`. **Agents never approve a deployment** — a written
+      rule, not one GitHub enforces: agents act as `John-ATC`, the required reviewer, so GitHub
+      cannot tell an agent's approval from the operator's. Approve each run yourself.
+   5. `beta-atc-rag`: secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_RAG_PROJECT_ID`; variable
+      `RAG_BETA_HEALTH_URL`.
    6. A branch rule for `release/*` that blocks deletion and force-pushes already exists; check
       that it lets `John-ATC` create the branch.
 
@@ -233,7 +244,29 @@ workflow. Nothing checks that yet.
      resets any stored header first; this repository's checkouts keep none, but the push no
      longer depends on that.
 
+   Round-1 changes, observed in the sandbox, which holds `release-automation` and `beta-atc-rag`
+   with a `dev` branch limit and `production` with none:
+   - `release_token_guard` passed reading `release-automation`'s settings and branch list with
+     the workflow's own token, then `release_token_expiry` failed on the missing token
+     (48566165618).
+   - A run started from another branch failed at `refuse_other_branch`, every other job skipped
+     (48566442242).
+   - `tag_release` for the existing `release/9.0.1` was refused because no Integration run
+     exists for that commit on the branch (48566450052).
+   - `deploy_rag_beta`, with the check first placed in its own job, failed with no answer:
+     that job's container has no `gh` (48566456697). The check moved to `environment_guard`,
+     and a missing `gh` is now named in the error (`ENOENT`).
+   - `deploy_rag_beta` again, from `environment_guard`: refused because the Verify run for its
+     commit on `dev` had not finished; the deploy job was skipped (48566920487).
+
    **Not verified**
+   - The guard's refusals against the real repository: proven by tests with recorded answers
+     shaped like the settings read back from the real Environments on 2026-12-10; the private
+     sandbox cannot hold a required reviewer. That the workflow's own token can read the branch
+     list was seen only in the sandbox.
+   - `database_isolation` passing on a release branch, and the jobs list of a real Integration
+     run: no release branch has had an Integration run yet. The `isolation-tests` Environment
+     admits `release/*`, so the job can run there.
    - Anything that needs the real token: that a push with it starts Verify and Integration on
      the new branch; that the branch rule on `release/*` accepts it; the expiry header for a
      fine-grained token (the format is taken from GitHub's documentation of the header and is
