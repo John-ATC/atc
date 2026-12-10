@@ -21,7 +21,7 @@ import { inngest } from "./client";
 import { createServiceRoleClient } from "@/lib/db/service-role-client";
 import { sendEmail, type SendEmailInput, TENANT_BRANDING_COLUMNS } from "@/lib/email/send";
 import { formatMailingAddress } from "@/lib/email/format-mailing-address";
-import { signUnsubscribeToken } from "@/lib/email/unsubscribe-token";
+import { buildUnsubscribeUrl } from "@/lib/email/unsubscribe-url";
 import { QuoteEstimateExpiredEmail } from "@/emails/QuoteEstimateExpiredEmail";
 import { resolveEmailContent, renderOverrideBodyInLayout } from "@/lib/email/template-resolve";
 import { selectRepresentativeOption } from "@/lib/quotes/representative-option";
@@ -185,12 +185,12 @@ export const quoteEstimateExpirySweep = inngest.createFunction(
         ? `${baseUrl}/q/${r.customer_access_token}`
         : null;
 
-      const unsubToken = await signUnsubscribeToken({
+      const unsubscribeUrl = await buildUnsubscribeUrl({
+        baseUrl,
         email: contact.email,
-        tenant_id: r.tenant_id,
+        tenantId: r.tenant_id,
         category: "transactional",
       });
-      const unsubscribeUrl = `${baseUrl}/email/unsubscribe?token=${unsubToken}`;
 
       const layout = {
         branding: {

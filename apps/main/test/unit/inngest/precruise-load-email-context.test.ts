@@ -8,6 +8,7 @@
 // list stays empty (per-stop itinerary isn't captured until #485).
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { TEST_HMAC_KEY, expectLinkUnsubscribes } from "../helpers/unsubscribe-roundtrip";
 
 const mocks = vi.hoisted(() => ({
   selectArgs: [] as string[],
@@ -86,15 +87,18 @@ vi.mock("@/lib/db/service-role-client", () => ({
   }),
 }));
 
-vi.mock("@/lib/email/unsubscribe-token", () => ({
+// Companion tokens stay stubbed; unsubscribe signing is real so the #719
+// round-trip below exercises the actual token the handler verifies.
+vi.mock("@/lib/email/unsubscribe-token", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/email/unsubscribe-token")>()),
   signCompanionToken: () => "companion-token",
-  signUnsubscribeToken: () => "unsub-token",
 }));
 
 import { loadEmailContext } from "@/inngest/precruise-generate-and-send";
 import { createServiceRoleClient } from "@/lib/db/service-role-client";
 
 beforeEach(() => {
+  vi.stubEnv("INVITATION_TOKEN_HMAC_KEY", TEST_HMAC_KEY);
   mocks.selectArgs = [];
   mocks.eqArgs = [];
   mocks.bookingStatus = "confirmed";
@@ -111,6 +115,18 @@ beforeEach(() => {
     sailing_date: "2026-08-28",
     departure_port: "Miami, FL",
   };
+});
+
+describe("loadEmailContext — unsubscribe link (#719)", () => {
+  it("builds a signed link that the unsubscribe handler accepts and records", async () => {
+    const ctx = await loadEmailContext({
+      svc: createServiceRoleClient(),
+      booking_id: "b1",
+      tenant_id: "t1",
+      phase: "t_1",
+    });
+    await expectLinkUnsubscribes(ctx?.unsubscribeUrl, { email: "jordan@example.com", tenantId: "t1", reason: "unsubscribe_all" });
+  });
 });
 
 describe("loadEmailContext — bookings SELECT shape (#483)", () => {
