@@ -214,15 +214,20 @@ try {
     const job = name => workflow.slice(workflow.indexOf(`\n  ${name}:\n`) + 1).split(/\n  (?=[a-z_]+:\n)/)[0];
     assert.match(job("e2e_local"), /^    environment: local-e2e$/m);
     assert.doesNotMatch(job("e2e_local"), /secrets\./, "e2e_local runs on placeholders; a stored secret here needs its own review");
-    // database_isolation reads exactly the provider values its Environment holds; a ninth stored
-    // secret, or one read by another job, needs its own review. The GitHub App key is made in the job.
+    // database_isolation stores Stripe's test-mode values and nothing else; a fifth stored secret,
+    // or one read by another job, needs its own review. Its probe calls every route as a signed-in
+    // user, so a real Inngest or model key must never be offered to it: those are made in the job.
     const isolation = job("database_isolation");
     assert.match(isolation, /^    environment: isolation-tests$/m);
     assert.match(isolation, /^    runs-on: ubuntu-24\.04-arm$/m);
-    const stored = ["ANTHROPIC_API_KEY", "INNGEST_EVENT_KEY", "INNGEST_SIGNING_KEY", "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "OPENAI_API_KEY",
-      "STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"];
+    const stored = ["NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"];
     assert.deepEqual([...isolation.matchAll(/^          ([A-Z_]+): \$\{\{ secrets\.([A-Z_]+) \}\}$/gm)].map(match => { assert.equal(match[1], match[2]); return match[1]; }).sort(), stored);
     assert.equal(workflow.match(/secrets\./g).length, stored.length);
+    for (const [name, prefix] of [["ANTHROPIC_API_KEY", "sk-ant-"], ["OPENAI_API_KEY", "sk-"], ["INNGEST_SIGNING_KEY", "signkey-test-"], ["INNGEST_EVENT_KEY", ""]]) {
+      assert.doesNotMatch(workflow, new RegExp(`secrets\\.${name}\\b`), `${name} must be made in the job, never stored`);
+      assert.ok(isolation.includes(` ${name}:${prefix} `) || isolation.includes(` ${name}:${prefix};`), `${name} is generated per run`);
+    }
+    assert.match(isolation, /value=\$\{name#\*:\}\$\(openssl rand -hex 32\)\n            echo "::add-mask::\$value"\n            export "\$\{name%%:\*\}=\$value"\n/);
     assert.match(isolation, /openssl genpkey[^\n]+\n          echo "::add-mask::\$key"\n          export ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64=\$key\n/);
     assert.match(isolation, /\n          ci\/gitlab\/owned-isolation\.sh\n/);
   }

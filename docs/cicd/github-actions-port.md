@@ -152,15 +152,15 @@ by the operator. GitLab no longer verifies merges: each merge to `dev` is copied
 - [ ] After a quiet period: remove the legacy workflows, `.gitlab-ci.yml` and the GitLab-only
       contract checks, and rename `ci/gitlab/` (needs operator approval: renames and deletions).
 
-   What differs from GitLab for `database_isolation` (the first six rows above apply to it too,
-   except that its Docker and containment checks live in `owned-isolation.mjs`):
+   What differs from GitLab for `database_isolation` (the `e2e_local` table's rows "When it runs", "Pull requests", "Docker", "Serialising runs", "Job
+   id" and "`DOCKER_HOST`" apply to it too; its own containment and key rows are below):
 
    | Topic | GitLab (owned runner) | GitHub (hosted runner) |
    | --- | --- | --- |
    | Job identity | `GITLAB_CI=true` | `checkInputs` also accepts `hostedRunner()`: `GITHUB_ACTIONS=true`, `RUNNER_ENVIRONMENT=github-hosted`, `GITLAB_CI` not `true`. The exact commit, job id, Docker endpoint, Stripe test-mode prefixes and the ban on auth-bypass variables are required on both |
    | Daemon | must report `rootless` and ARM64 | must report ARM64; `rootless` is not required, only when `hostedRunner()` |
    | Resource containment proof | `owned-resource-bounds.mjs` baseline and final must pass; `ci-receipts/owned-resource-bounds.json` | not taken, only when `hostedRunner()`. `ci-receipts/owned-isolation.json` records `"resourceContainment": "not-measured-github-hosted"`. The per-container memory, CPU and process limits are still set |
-   | Provider values | hidden variables in the `isolation-tests` scope | secrets of the Environment `isolation-tests`, which only `dev` and release branches may use: the four Stripe test-mode values, the Anthropic and OpenAI keys, and the Inngest event and signing keys |
+   | Provider values | hidden variables in the `isolation-tests` scope | the four Stripe test-mode values are secrets of the Environment `isolation-tests`, which only `dev` and release branches may use. The Anthropic and OpenAI keys and the Inngest event and signing keys are random values made in the job, masked and discarded: the probe calls every route as a signed-in tenant user, so a real Inngest key could deliver events to a real Inngest environment (the key available was a production one) and a real model key could spend money. No check family needs a provider to answer |
    | GitHub App key | stored variable `ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64` | an RSA key generated in the job and discarded: the stored one cannot be read back from GitLab. The app id is `0`, so no key could authenticate, and none of the seven check families calls GitHub |
    | Child environment | `GITLAB_CI` is passed to the apps and checks | `GITHUB_ACTIONS` and `RUNNER_ENVIRONMENT` are passed as well, so guards that key on the host behave in the children as they do in the job |
    | Docker network | created with `--internal`; services reached through published ports | created without `--internal`, only when `hostedRunner()` (operator decision, 2026-12-09): a rootful daemon publishes no ports on an internal network, so nothing was reachable. The service containers can therefore reach the internet; they hold only credentials generated for that run |
@@ -176,10 +176,13 @@ by the operator. GitLab no longer verifies merges: each merge to `dev` is copied
    | `PLATFORM_PRIMARY_DOMAIN=127.0.0.1` for the owned apps | the launcher probes `127.0.0.1`, and the proxy answers 404 on any host that is not the platform domain |
    | The cross-tenant probe calls tenant B through its own host (`CROSS_TENANT_TENANT_HOST_SUFFIX`), the fixture supplies the tenant's legal name, and the probe has a 20-minute budget in the owned runtime | on the platform host every route answered 401 to a bearer caller, so the probe proved nothing; the dev server compiles each route on first request |
    | `isolation-step.mjs` accepts the `before-receipt` label | `database-isolation.sh` passes it, and every run ended there |
+   | The owned apps get `INNGEST_BASE_URL`, `INNGEST_EVENT_API_BASE_URL` and `INNGEST_API_BASE_URL` set to `http://127.0.0.1:9`, where nothing listens | the job must not be able to send events to a real Inngest environment, whatever key it was given (GitLab supplies a stored one). The SDK (4.5.1) reads its endpoints from these before anything else, so a send fails inside the job and the route answers with an error the probe reports. `INNGEST_DEV` is deliberately not set: dev mode would drop the serve endpoint's signature check |
+   | The cross-tenant probe refuses to run in the owned runtime without a tenant host suffix | falling back to the platform host would bring back the probe that proves nothing |
 
    GitLab was not run with any of these changes; only the unit tests cover its path. GitLab's job
    history holds no successful `database_isolation` run (seven failures, the last on 2026-10-13),
-   and the first three rows above are defects that would have failed there as well.
+   and no row of this last table is specific to a hosted runner: each answers a failure the GitLab
+   path is expected to hit as well (expected from the code, not observed there).
 
 
 ## Tests

@@ -19,6 +19,8 @@ export const providerInputs = Object.freeze([
   "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY",
   "GITHUB_APP_INSTALLATION_ID", "GITHUB_REPO_OWNER", "GITHUB_REPO_NAME",
 ]);
+// The discard port: no service of this job binds it.
+export const unreachableInngest = "http://127.0.0.1:9";
 const graphInputs = ["MICROSOFT_GRAPH_CLIENT_ID", "MICROSOFT_GRAPH_CLIENT_SECRET"];
 
 /** File variables contain paths; expand only the explicitly named PEM input. */
@@ -136,6 +138,10 @@ export function makeEnvironment(source) {
     PLATFORM_DOMAIN_REGEX: "^([a-z0-9-]+)\\.localhost$", PLATFORM_ENV: "development",
     // The apps answer on one address; a tenant is reached by its Host under this domain.
     CROSS_TENANT_TENANT_HOST_SUFFIX: "localhost",
+    // The probe reaches routes that send events. Whatever key was supplied, the client's event
+    // and API endpoints are a local port nothing listens on, so a send fails inside the job.
+    INNGEST_BASE_URL: unreachableInngest, INNGEST_EVENT_API_BASE_URL: unreachableInngest,
+    INNGEST_API_BASE_URL: unreachableInngest,
     APP_BASE_URL: "http://127.0.0.1:3000", NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
     MAIN_APP_URL: "http://127.0.0.1:3000", RAG_SERVICE_URL: "http://127.0.0.1:3001",
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_RAG_URL: "http://127.0.0.1:54322",

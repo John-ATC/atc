@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { assertBindings, bindingKeys, checkInputs, childBase, hostedRunner, images, makeEnvironment, providerInputs, resolveProviderInputs } from "./owned-isolation-config.mjs";
+import { assertBindings, bindingKeys, checkInputs, childBase, hostedRunner, images, makeEnvironment, providerInputs, resolveProviderInputs, unreachableInngest } from "./owned-isolation-config.mjs";
 import { checkedSource, ownedHealth, readPrivateReceipt, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
 import { removeOwnedDockerResources, retainOwnedReceipt } from "./owned-isolation-lifecycle.mjs";
 import { startGateway } from "./owned-isolation-gateway.mjs";
@@ -213,6 +213,14 @@ try {
   // to a slug, and must not mistake it for the platform host (which resolves no tenant for a bearer caller).
   assert.equal(new RegExp(env.PLATFORM_DOMAIN_REGEX).exec(`cross-tenant-probe-b.${env.CROSS_TENANT_TENANT_HOST_SUFFIX}`)?.[1], "cross-tenant-probe-b");
   assert.notEqual(`cross-tenant-probe-b.${env.CROSS_TENANT_TENANT_HOST_SUFFIX}`, env.PLATFORM_PRIMARY_DOMAIN);
+  // A send must fail inside the job whatever key was supplied: the SDK takes its event endpoint
+  // from INNGEST_EVENT_API_BASE_URL, then INNGEST_BASE_URL, and only then from INNGEST_DEV or the cloud.
+  for (const name of ["INNGEST_BASE_URL", "INNGEST_EVENT_API_BASE_URL", "INNGEST_API_BASE_URL"]) {
+    assert.equal(env[name], unreachableInngest);
+    assert.equal(makeEnvironment({ ...inputs, [name]: "https://inn.gs" }).env[name], unreachableInngest, `${name} cannot be inherited`);
+  }
+  assert.deepEqual([new URL(unreachableInngest).hostname, new URL(unreachableInngest).port], ["127.0.0.1", "9"]);
+  assert.ok(!Object.hasOwn(env, "INNGEST_DEV"), "dev mode would drop the serve endpoint's signature check");
   for (const name of bindingKeys) rejects(() => assertBindings({ ...env, [name]: "https://foreign.invalid" }, bindings), /binding/);
   for (const name of ["SUPABASE_TEST_DB_URL", "SUPABASE_RAG_TEST_DB_URL"]) {
     const foreign = { ...env, [name]: "postgresql://postgres:private@production.invalid:5432/postgres" };

@@ -133,6 +133,12 @@ function tenantHostFetch(tenantHost: string): typeof fetch {
   };
 }
 
+function probeFetchFor(suffix: string, owned: boolean): typeof fetch {
+  if (suffix) return tenantHostFetch(`${TENANT_B_SLUG}.${suffix}`);
+  if (owned) throw new Error("Owned cross-tenant probe requires CROSS_TENANT_TENANT_HOST_SUFFIX: on the platform host every route answers 401.");
+  return fetch;
+}
+
 async function requireLiveAppHealth(
   appBaseUrl: string,
   fetchHealth: typeof fetch = fetch,
@@ -579,6 +585,12 @@ describe("Route enumerator", () => {
     expect(requests[0].headers.get("authorization")).toBe("Bearer tenant-b-token");
   });
 
+  it("refuses to probe the owned runtime without a tenant host", () => {
+    expect(() => probeFetchFor("", true)).toThrow(/CROSS_TENANT_TENANT_HOST_SUFFIX/);
+    expect(probeFetchFor("", false)).toBe(fetch);
+    expect(probeFetchFor("localhost", true)).not.toBe(fetch);
+  });
+
   it("sends the tenant's own Host to the runtime's address, which fetch() cannot do", async () => {
     const seen: { host?: string; authorization?: string; method?: string; url?: string; body: string }[] = [];
     const server = createServer((incoming, outgoing) => {
@@ -812,7 +824,7 @@ describe("Cross-tenant probe", () => {
       APP_BASE_URL,
       routes,
       fixtures,
-      TENANT_HOST_SUFFIX ? tenantHostFetch(`${TENANT_B_SLUG}.${TENANT_HOST_SUFFIX}`) : fetch,
+      probeFetchFor(TENANT_HOST_SUFFIX, process.env.ATC_OWNED_ISOLATION === "true"),
     );
 
     if (failures.length > 0) {

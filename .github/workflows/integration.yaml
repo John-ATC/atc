@@ -119,7 +119,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
     timeout-minutes: 60
-    # Holds the eight provider values below and is limited to `dev` and release branches.
+    # Holds the four Stripe test-mode values below and is limited to `dev` and release branches.
     environment: isolation-tests
     services:
       # Rootful, for the reason given on e2e_local.
@@ -145,15 +145,13 @@ jobs:
       - uses: ./.github/actions/setup-job
         with:
           job: database_isolation
-      # The provider values are the Environment's, as on GitLab; the launcher refuses a Stripe key
-      # that is not test-mode. The GitHub App key is the exception: the stored one cannot be read
-      # back from GitLab, and with the app id 0 no key could authenticate, so a well-formed key
-      # is made here and discarded with the job, as e2e_local does.
+      # Only Stripe's values are stored, and the launcher refuses a Stripe key that is not
+      # test-mode. Every other provider value is made here and discarded with the job: the probe
+      # calls every route as a signed-in tenant user, so a real Inngest key could deliver events to
+      # a real Inngest environment and a real model key could spend money. The launcher also points
+      # the Inngest client at an address nothing listens on. The GitHub App key is well-formed but,
+      # with the app id 0, can authenticate nothing.
       - env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
-          INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
           NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
@@ -162,6 +160,11 @@ jobs:
           key=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null | base64 -w0)
           echo "::add-mask::$key"
           export ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64=$key
+          for name in ANTHROPIC_API_KEY:sk-ant- OPENAI_API_KEY:sk- INNGEST_SIGNING_KEY:signkey-test- INNGEST_EVENT_KEY:; do
+            value=${name#*:}$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            export "${name%%:*}=$value"
+          done
           export DOCKER_HOST=tcp://docker:2375 DOCKER_TLS_CERTDIR=""
           ci/gitlab/owned-isolation.sh
       - uses: actions/upload-artifact@v7
