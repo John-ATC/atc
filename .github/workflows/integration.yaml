@@ -7,8 +7,8 @@
 # The helpers check the same thing again: they refuse any ref that is not a protected `dev` or
 # release branch.
 #
-# Not here yet (#664): `test_database_drift` needs the operator to confirm which databases it may
-# read (#685).
+# Not here yet (#664): `test_database_drift`. Its RAG half is ready (#685); the main app's test
+# database is unreachable (#689).
 name: Integration
 
 on:

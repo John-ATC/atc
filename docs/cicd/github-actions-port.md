@@ -57,12 +57,26 @@ workflow. Nothing checks that yet.
      those runs carried two sandbox-only changes that are not in this repository: its `dev` was
      treated as protected (it cannot be protected there), and the checkout kept its token (the
      target-branch fetch needs one in a private repository).
-   - `test_database_drift` — not built. On GitLab its `SUPABASE_RAG_TEST_DB_URL` points at the
-     same Supabase project as the live RAG database, so copying it would put a credential for a
-     live database into GitHub. The operator decides first (#685).
-   - `database_isolation` — not built. It refuses placeholder provider credentials, the stored
-     ones are hidden on GitLab and cannot be read back, and `owned-isolation.mjs` and
-     `owned-resource-bounds.mjs` assert the owned runner's rootless ARM64 daemon throughout.
+   - `test_database_drift` — not built. RAG half ready: on GitLab `SUPABASE_RAG_TEST_DB_URL`
+     names the live RAG database, and the operator chose to keep checking it read-only (#685),
+     so a login with no table privileges was created there and its address is a secret of the
+     Environment `test-drift` (`dev` only); `pnpm rls:check` and `pnpm grants:check` report no
+     drift with it. Main half blocked: the main app's test database does not accept connections
+     (#689). `prepare-test-db.sh` does not yet refuse to reset the shared RAG database (#685).
+   - `database_isolation` — built, and **red until #696 is fixed**: six of its seven check
+     families pass and the seventh, the live cross-tenant probe, fails. Observed in the sandbox on
+     an ARM64 hosted runner, run 48441862249: `rls-snapshots` and `grants` report no drift for
+     main and RAG; `main-rls` 38 passed; `stripe-webhook` 10 passed; `rag-retrieval-scope` 9
+     passed; `ledger-objects` 3 passed; `cross-tenant` 18 passed, 1 failed. The failing test is
+     the live probe, which reached a tenant for the first time and reports non-404 answers,
+     server errors and an app that stops responding; no cross-tenant data was observed (#696).
+     Run 48442898815, the same content plus one seeded migration granting `anon` read access to
+     a table, failed at the `grants` family (main: drift detected) with `rls-snapshots` accepted.
+     The families run in order and stop at the first failure, so the later ones were not
+     attempted in that run. Both runs carried the sandbox-only changes described for `e2e_local`,
+     plus a redacted runtime-log tail and one log line in the health route. Not observed: a
+     green run of the whole job, and whether the per-run GitHub App key would be enough for a
+     family that called GitHub (none of the seven does).
 
    What differs from GitLab for `e2e_local`:
 
@@ -71,7 +85,7 @@ workflow. Nothing checks that yet.
    | When it runs | manual job on a push to `dev` or a release branch, after `typecheck`, `lint` and `unit_tests` | every push to `dev` or a release branch, alongside the Verify workflow (a job cannot wait on another workflow's jobs; the pull request already passed `verify`) |
    | Pull requests | never | never: the workflow has no `pull_request` trigger, so no run for a pull request, fork or not, can reach its Environment |
    | Docker | `docker:28.5.1-dind-rootless` service | `docker:28.5.1-dind` (rootful, digest pinned, `--privileged`): the rootless image cannot start on a hosted runner. The daemon is discarded with the job's VM |
-   | Resource containment proof | `owned-resource-bounds.mjs e2e baseline` and `final` must pass | skipped by `ci/gitlab/e2e-resource-bounds.sh`, only when `GITHUB_ACTIONS=true` and `GITLAB_CI` is not `true`. The proof shows the job stayed inside the cgroup it shares with other jobs on the operator's machine; a hosted VM is used once and shared with nothing |
+   | Resource containment proof | `owned-resource-bounds.mjs e2e baseline` and `final` must pass | skipped by `ci/gitlab/e2e-resource-bounds.sh`, only when `GITHUB_ACTIONS=true`, `RUNNER_ENVIRONMENT=github-hosted` and `GITLAB_CI` is not `true` (so a self-hosted GitHub runner is still measured). The proof shows the job stayed inside the cgroup it shares with other jobs on the operator's machine; a hosted VM is used once and shared with nothing |
    | GitHub App key | stored variable `ATC_E2E_GITHUB_APP_PRIVATE_KEY_B64` | an RSA key generated in the job and discarded. The app id is the placeholder `0`, so no key could authenticate; the app only needs a well-formed one to start. The job holds no secret |
    | Serialising runs | `resource_group: atc-local-e2e-service` | none: each run has its own VM and daemon, and a `concurrency:` group would drop a waiting run when a newer one arrives |
    | Job id | `CI_JOB_ID` | the job's check run id (`job.check_run_id`), so two jobs of one run never share container or receipt names |
@@ -138,6 +152,36 @@ by the operator. GitLab no longer verifies merges: each merge to `dev` is copied
 - [ ] After a quiet period: remove the legacy workflows, `.gitlab-ci.yml` and the GitLab-only
       contract checks, and rename `ci/gitlab/` (needs operator approval: renames and deletions).
 
+   What differs from GitLab for `database_isolation` (the first six rows above apply to it too,
+   except that its Docker and containment checks live in `owned-isolation.mjs`):
+
+   | Topic | GitLab (owned runner) | GitHub (hosted runner) |
+   | --- | --- | --- |
+   | Job identity | `GITLAB_CI=true` | `checkInputs` also accepts `hostedRunner()`: `GITHUB_ACTIONS=true`, `RUNNER_ENVIRONMENT=github-hosted`, `GITLAB_CI` not `true`. The exact commit, job id, Docker endpoint, Stripe test-mode prefixes and the ban on auth-bypass variables are required on both |
+   | Daemon | must report `rootless` and ARM64 | must report ARM64; `rootless` is not required, only when `hostedRunner()` |
+   | Resource containment proof | `owned-resource-bounds.mjs` baseline and final must pass; `ci-receipts/owned-resource-bounds.json` | not taken, only when `hostedRunner()`. `ci-receipts/owned-isolation.json` records `"resourceContainment": "not-measured-github-hosted"`. The per-container memory, CPU and process limits are still set |
+   | Provider values | hidden variables in the `isolation-tests` scope | secrets of the Environment `isolation-tests`, which only `dev` and release branches may use: the four Stripe test-mode values, the Anthropic and OpenAI keys, and the Inngest event and signing keys |
+   | GitHub App key | stored variable `ATC_OWNED_GITHUB_APP_PRIVATE_KEY_B64` | an RSA key generated in the job and discarded: the stored one cannot be read back from GitLab. The app id is `0`, so no key could authenticate, and none of the seven check families calls GitHub |
+   | Child environment | `GITLAB_CI` is passed to the apps and checks | `GITHUB_ACTIONS` and `RUNNER_ENVIRONMENT` are passed as well, so guards that key on the host behave in the children as they do in the job |
+   | Docker network | created with `--internal`; services reached through published ports | created without `--internal`, only when `hostedRunner()` (operator decision, 2026-12-09): a rootful daemon publishes no ports on an internal network, so nothing was reachable. The service containers can therefore reach the internet; they hold only credentials generated for that run |
+
+   Changes made for the port that are not host-conditional, so they apply on GitLab too:
+
+   | Change | Why |
+   | --- | --- |
+   | `childBase` passes `CI_COMMIT_BRANCH` and `CI_COMMIT_REF_PROTECTED` to the checks (#656) | the consumer's protected-ref gate could never pass without them |
+   | The `postgres` template is copied with new connections refused and its sessions ended, then re-admitted; the copy is given the template's owner | the image's `pg_cron` and `pg_net` workers stay attached, and a template may have no other session; the RAG reset role must own `public` |
+   | The storage service (`supabase/storage-api`, pinned by digest, 384 MiB) runs so its tables exist before the main migrations | four main migrations create storage policies; the image ships the `storage` schema without its tables |
+   | `PGSSLMODE=disable` for the migration push in `prepare-test-db.sh`, only when `ATC_OWNED_ISOLATION=true` | the Supabase CLI allows no fallback from TLS for a non-local host and drops URL parameters; the job's own disposable database serves no TLS |
+   | `PLATFORM_PRIMARY_DOMAIN=127.0.0.1` for the owned apps | the launcher probes `127.0.0.1`, and the proxy answers 404 on any host that is not the platform domain |
+   | The cross-tenant probe calls tenant B through its own host (`CROSS_TENANT_TENANT_HOST_SUFFIX`), the fixture supplies the tenant's legal name, and the probe has a 20-minute budget in the owned runtime | on the platform host every route answered 401 to a bearer caller, so the probe proved nothing; the dev server compiles each route on first request |
+   | `isolation-step.mjs` accepts the `before-receipt` label | `database-isolation.sh` passes it, and every run ended there |
+
+   GitLab was not run with any of these changes; only the unit tests cover its path. GitLab's job
+   history holds no successful `database_isolation` run (seven failures, the last on 2026-10-13),
+   and the first three rows above are defects that would have failed there as well.
+
+
 ## Tests
 
 `ci/github/test-github-port.mjs` (job `github_port_tests`) covers what has no GitLab namesake to
@@ -148,11 +192,15 @@ unit test: the sandbox runs above are their only proof.
 
 ## Follow-ups
 
-- #664 — stage 2: `e2e_local` is ported; `test_database_drift` and `database_isolation` remain.
+- #664 — stage 2: `e2e_local` and `database_isolation` are ported; `test_database_drift` remains.
+- #696 — the live cross-tenant probe fails now that it reaches a tenant; `database_isolation` is red
+  on `dev` until it is fixed.
+- #689 — the main app's test database is unreachable; blocks the main half of `test_database_drift`.
+- #656 — the protected-ref gate fix ships with the `database_isolation` port.
 - #684 — the tool profiles' Debian package pins can vanish from the live repositories; the Postgres
   client now comes from the apt archive, the rest does not.
-- #685 — the CI variable `SUPABASE_RAG_TEST_DB_URL` names the shared RAG database; blocks
-  `test_database_drift`.
+- #685 — the CI variable `SUPABASE_RAG_TEST_DB_URL` names the shared RAG database. Decided:
+  read-only check through a no-privilege login; the reset guard in `prepare-test-db.sh` remains.
 - #665 — stage 3: staging/production deploy and release automation. Until it lands, a production
   release is manual and operator-approved (D-411).
 - #666 — stage 4: scheduled jobs; Dependabot or Renovate.
