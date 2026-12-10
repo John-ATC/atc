@@ -4,6 +4,29 @@ Newest entries on top.
 
 ---
 
+## D-418 — 2026-12-10 — Scheduled jobs on GitHub: one runs, three wait for a credential, findings stay out of public logs
+
+**Decision.** `.github/workflows/scheduled.yaml` (PR #721) carries the scheduled stage. A nightly read-only drift check of the live RAG database runs unconditionally. `contract_canary`, `prod_drift` and `supabase_advisor` are ported but run on the timer only when the repository variable `ATC_SCHEDULED_JOBS` names them exactly; a malformed value fails a `schedule_gate` job. `nightly_full_test` is not ported and Renovate is dropped. A failed scheduled job opens, or comments on, one issue per job that holds only the job name and a run link. The drift, production-drift and advisor checks run through `ci/github/run-withheld.sh`, so their output never reaches a log or artifact; the post-merge drift job in `integration.yaml` got the same treatment.
+
+**Why.**
+- GitLab had no pipeline schedules, so no scheduled job had run since the October move; the nightly drift check is new, and is the only thing that notices a change made directly in the live database on a day without a merge.
+- The three gated jobs need an Anthropic test key, a production read login and a Supabase access token. None exists in CI, and storing production credentials is the operator's call. Built switched off, turning one on is a secret plus one variable.
+- A job that silently stays off because its name was mistyped looks the same as a job that passes, so the variable is validated and its failure is reported.
+- The repository is public: a policy difference in a live database or an advisor finding describes an unfixed weakness. The cost is that a failure that is not a finding is equally invisible and must be reproduced locally.
+- `nightly_full_test` resets remote test databases: the main one does not exist (#689) and the RAG one is the live database, which the reset guard refuses ([[D-417]]).
+
+**Rejected.**
+- *Copying GitLab's stored production addresses* (owner logins) to switch `prod_drift` on now.
+- *Scheduling the three jobs anyway* and letting them fail nightly until credentials arrive.
+- *Pasting findings into the failure issue*, as the pre-October workflows did in a private repository.
+- *A third audit round* for the remaining warnings: filed as #731.
+
+**Not verified.** No run started by GitHub's own timer has been observed (the sandbox timer fired nothing in fifty minutes); the three gated jobs have never run with credentials. #666 stays open: its acceptance on dependency updates waits for the operator's decision on how a Dependabot pull request is audited and merged.
+
+**Related artifacts.** PR #721, #666, #731, #689, `.github/workflows/scheduled.yaml`, `ci/github/scheduled-jobs-gate.mjs`, `ci/github/run-withheld.sh`, `ci/github/report-scheduled-failure.mjs`, `docs/runbooks/supabase-advisor-check.md`, `docs/cicd/github-actions-port.md`, environments `contracts`, `prod-drift`, `supabase-advisor` (dev only, empty), scheduled run 48487502068, [[D-417]].
+
+---
+
 ## D-417 — 2026-12-09 — Drift check on GitHub is RAG-only by name; resets refuse anything but a job's own database
 
 **Decision.** `test_database_drift` runs on GitHub after every push to `dev` for the RAG target only (PR #710), in a mode requested by name (`ATC_TEST_DRIFT_TARGETS=rag`) that prints that the main database is not checked and records `"main":"not-checked"` in its receipt. It reads the shared live RAG database through the login `ci_drift_reader`, which has no table privileges; that address is the one secret of the GitHub environment `test-drift` (dev only). `ci/gitlab/reset-target-guard.mjs`, called by `ci/gitlab/prepare-test-db.sh` and by `scripts/ci-reset-test-db.ts`, refuses to reset any database that is not the job's own local one unless `ATC_SHARED_RAG_PROJECT_REF` is set, and always refuses the project that variable names. The variable is set nowhere today.
