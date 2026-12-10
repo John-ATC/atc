@@ -1,6 +1,6 @@
-# Session state — last updated 2026-12-10 07:20 UTC
+# Session state — last updated 2026-12-10 08:25 UTC
 
-Issue sweep (`/issue-sweep`, sync-token 9) in progress, round 1, phase `executing`. Supervisor ran in a cloud
+Issue sweep (`/issue-sweep`, sync-token 9) in progress, round 2, phase `fold-in`. Supervisor ran in a cloud
 container (session https://claude.ai/code/session_01JWcf1rFm8kzYHBswJ5WamJ). The ledger
 (`issue-sweep-ledger.json`, repository root, gitignored) lives only in that container: if the container is
 gone, this file is the record. Do NOT re-triage or re-ask for approval; resume from the table below.
@@ -39,22 +39,24 @@ Ledger: `issue-sweep-ledger.json` at the repository root (container only). Phase
 
 | Batch | Issues | State | Next action |
 | --- | --- | --- | --- |
-| fold-716 | #716 | executor running, branch `feature/sweep-fold-716` | criterion 1 only; criterion 2 (wire the banner or remove the function) is an operator choice; then d091 + pre-pr + verifier |
-| fold-719 | #719 | executor running, branch `feature/sweep-fold-719` | unsubscribe links; criterion 5 (click a real link in a deployed environment) is operator-only; then audits + verifier |
-| fold-730 | #730 | executor running, branch `feature/sweep-fold-730` | then audits + verifier |
-| fold-docs | #705, #727, #728 | agent drafting a patch (`drafts/fold-docs.patch` in the container scratchpad) | supervisor applies it on `docs/sweep-fold-docs`, opens the PR (pre-pr review only), verifier |
-| observability-640 | #640 / PR #694 at 90d50578 | STOPPED at the three-round cap with 1 must-fix | operator decides: fourth round or park. Merge held until the operator confirms the production environment. Findings are not written here (public repo) |
+| fold-716 | #716 | MERGED PR #733 (`7700b26e`); #716 closed partly done | remainder #736 (banner: wire or remove; operator) |
+| fold-730 | #730 | MERGED PR #737 (`3aab71a3`); #730 closed, all criteria met | none |
+| fold-docs | #705, #727, #728 | MERGED PR #734 (`2b1ffe52`); all three closed | leftover wording on #735 |
+| fold-719 | #719 / PR #738 | round 2 at `c03d0fdd`: pre-pr clean, defect clean, d091 1 must-fix (group broadcast sent as transactional). Fix round 3 (the last allowed) running in worktree `fold-719` | re-run d091 + pre-pr + defect at the new head; if clean merge as "Partially completed: #719" (remainder #739) and close #719 partly done; if a must-fix remains, STOP and ask the operator |
+| observability-640 | #640 / PR #694 at 90d50578 | STOPPED at the three-round cap with 1 must-fix | operator decides: fourth round or park. Merge held until the operator confirms the production environment. Findings are not written here |
 | admin-526, review-650 | | parked | park comment on #650 at wrap-up |
 
 Not folded in (supervised, operator-only or needing a decision): #691, #695, #703, #706, #717, #718, #720,
-#723, #724, #725, #726, #729.
+#723, #724, #725, #726, #729. Filed in round 2: #735 (doc leftovers), #736 (banner decision), #739
+(remainder of #719). #736 and #739 are remainders of remainders and are not eligible for another fold-in round.
 
 ## Next step
 
-Finalize round-2 PRs as agents return (audits, verifier, merge one at a time, wait for Verify on `dev` after
-each). Then wrap-up: one docs PR with the MEMORY entries (PR #697 audit; PR #702 + superadmin ruling; PR #715
-currency rulings; D-numbers from `origin/dev` at that moment) and the sweep digest; consolidated
-instruction-file ask; disable (do not delete) the hourly task "Resume issue sweep if stalled".
+Finish PR #738 (see table). Then check for round-3 candidates (round 3 is the cap; #735 is the only doc-only
+one), then wrap-up: one docs PR with the MEMORY entries (PR #697 audit; PR #702 + superadmin ruling; PR #715
+currency rulings; PR #738: links go through `buildUnsubscribeUrl`, and an unsubscribe never stops
+`transactional` mail, read from spec 23.6; D-numbers from `origin/dev` at that moment) and the sweep digest;
+consolidated instruction-file ask; disable (do not delete) the hourly task "Resume issue sweep if stalled".
 
 ## Container facts a resumed supervisor needs
 
@@ -79,6 +81,9 @@ instruction-file ask; disable (do not delete) the hourly task "Resume issue swee
 - #716: wire the credential-health banner or remove the function? #729: unlinked inbound replies — most recent
   conversation or a new one? #640: move `apps/main/instrumentation.ts` under `src/`? #691: may the production
   database run ahead of the production build?
+- #739: task-reminder, abuse-state and quote-expiry mail is sent as transactional, so its unsubscribe link now
+  stops nothing: remove the link, or give that mail a category whose opt-out works? Also the unsubscribe
+  handler acts on a plain GET (a mail scanner could trigger it): add a confirmation step?
 - Fable weekly budget was never declared (default go taken).
 
 ## Open questions
