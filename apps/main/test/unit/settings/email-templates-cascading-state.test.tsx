@@ -23,7 +23,13 @@
 // reset step.
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { act, render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, cleanup, waitFor, fireEvent, configure } from "@testing-library/react";
+
+// #661 — findBy*/waitFor default to a 1000ms wall-clock window, which a loaded
+// CI runner can exceed before the save/load promise chain settles. Every wait
+// in this file polls for a state transition, so a generous ceiling only costs
+// time on failure (still well under the 30s vitest testTimeout).
+configure({ asyncUtilTimeout: 10_000 });
 
 vi.mock("@/lib/format-date", () => ({
   formatDate: (d: string) => d,
@@ -116,6 +122,16 @@ afterEach(() => {
 // Retrying until the value sticks is deterministic: the first attempt's act
 // flushes the pending reset (which also sets resetForTypeRef, so it can never
 // fire again for this type), and the retry always lands.
+// #661 — Save is disabled until the cascade reset populates subject/body, which
+// lands in a passive effect after the heading renders. Clicking a still-disabled
+// button is a silent no-op, so wait for the enabled state before saving.
+async function clickSave() {
+  await waitFor(() =>
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+}
+
 async function typeUntilItSticks(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   await waitFor(() => {
     fireEvent.change(input, { target: { value } });
@@ -241,7 +257,7 @@ describe("EmailTemplatesSettingsPage — template-switch clears banners (#1979)"
     render(<EmailTemplatesSettingsPage />);
     await screen.findByRole("heading", { name: "Booking confirmation" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await clickSave();
     await screen.findByText(/Saved at/);
 
     fireEvent.click(screen.getByText("Welcome"));
@@ -256,7 +272,7 @@ describe("EmailTemplatesSettingsPage — template-switch clears banners (#1979)"
     fetchMock.mockImplementationOnce(() =>
       Promise.resolve({ ok: false, status: 403, json: async () => ({}) } as Response),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await clickSave();
     await screen.findByText("Only the workspace owner can edit email templates.");
 
     fireEvent.click(screen.getByText("Welcome"));
@@ -537,7 +553,7 @@ describe("EmailTemplatesSettingsPage — save-triggered reload (#1912)", () => {
     // changed — this is the exact shape that used to re-fire the
     // template-switch reset cascade and wipe the sailing/booking selections
     // above even though the user never touched the template-type nav (#1912).
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await clickSave();
     await screen.findByText(/Saved at/);
 
     // The just-typed subject survives the reload (it isn't reset back to the
