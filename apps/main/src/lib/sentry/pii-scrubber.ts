@@ -1,13 +1,15 @@
 // §25.5 / §26.13 — Sentry PII scrubbing.
 //
 // Used by instrumentation-client.ts and sentry.server.config.ts in the
-// beforeSend, beforeSendTransaction and beforeBreadcrumb hooks, the last hooks
-// before an error event, a transaction (with its spans) or a breadcrumb is sent.
+// beforeSend, beforeSendTransaction, beforeSendSpan and beforeBreadcrumb hooks,
+// the last hooks before an error event, a transaction, a span or a breadcrumb
+// is sent.
 // No imports and no Node-only APIs: the server config also loads in the edge
 // runtime. One recursive walk over the whole event. Where it can, it fails
 // closed instead of matching names of known-bad fields:
-//   • Every query-parameter value and every URL fragment is dropped, in every
-//     string and in every query_string / http.query / url.query form. Only the
+//   • Every query-parameter value and every URL fragment (after a # in a word
+//     that looks like a URL) is dropped, in every string and in every
+//     query_string / http.query / url.query form. Only the
 //     pagination and column-list parameters in KEEP_VALUE_PARAMS keep a value,
 //     and only one shaped like an identifier or number.
 //   • Headers are allow-listed (SAFE_HEADERS), both as `headers` objects and as
@@ -17,9 +19,12 @@
 //     a `user` object keeps only its id.
 // Name- and pattern-based on top of that (it cannot be fail-closed):
 //   • Values of keys whose name contains a credential or personal-data word
-//     (SENSITIVE_NAME), at any depth, also as name=value or "name": value in text.
+//     (SENSITIVE_NAME), at any depth, also in text as name=value, "name": value
+//     and `name: value`.
 //   • Email addresses in any string; URL userinfo (user:pass@); the access token
 //     in TOKEN_PATH_PREFIXES routes (paths are kept), also percent-encoded.
+//   • Values of aria-label, title, alt, name, placeholder and data-* attributes
+//     in DOM selector strings.
 //
 // Exported standalone so it can be unit-tested without the Sentry SDK.
 
@@ -155,13 +160,28 @@ const TOKEN_PATH_PATTERNS: RegExp[] = [0, 1, 2].map((d) => {
 const DELIM = `\\s"'<>\``;
 // //user:pass@host → //host
 const USERINFO = new RegExp(`//[^/?#${DELIM}]*@`, "g");
-// ?query[#fragment] and #fragment. `?.`, `?:`, `a ? b` and `.#x` are code, not URLs.
-const URL_TAIL = new RegExp(`(?<=[^${DELIM}.])#[^${DELIM}]+|\\?(?![${DELIM}.?:)(,;]|$)[^${DELIM}]*`, "g");
+// ?query[#fragment]. `?.`, `?:` and `a ? b` are code, not URLs.
+const URL_TAIL = new RegExp(`\\?(?![${DELIM}.?:)(,;]|$)[^${DELIM}]*`, "g");
+// A word containing #: the part after # is a fragment only if the word looks
+// like a URL (URL_LIKE), so `Foo#bar`, `ul#nav` and `this.#z` stay as written.
+const HASH_WORD = new RegExp(`(?<![^${DELIM}])([^${DELIM}#]*)#([^${DELIM}]*)`, "g");
+// A trailing = in the fragment is a selector's [attr=" (the word ends at the quote).
+const URL_LIKE = /[/:=&%@?]/;
+const URL_LIKE_FRAGMENT = /[/:&%@?]|=(?!$)/;
+// DOM selectors the browser SDK builds (htmlTreeAsString) carry attribute values
+// that hold people's names: button[aria-label="Role for <name>"]. The value runs
+// to the next `"]` (the SDK does not escape quotes), else to the end.
+const SELECTOR_ATTRIBUTE = /\[(?:aria-label|title|alt|name|placeholder|data-[\w-]+)="/gi;
 const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@|%40|%2540)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z0-9-]+/g;
 // name=value and "name": value in free text (logs, messages); the name is
 // checked in code so the pattern itself never backtracks into the run.
 const TEXT_PAIR = new RegExp(`(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+=)([^&;,${DELIM}]*)`, "g");
 const JSON_PAIR = /("([A-Za-z0-9_.-]+)"\s*:\s*)("(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*)/g;
+// name: value (log lines, error text); one word, or an auth scheme and one word.
+const COLON_PAIR = new RegExp(
+  `(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+)([ \\t]*:[ \\t]*)((?:(?:Bearer|Basic|Token|Digest)[ \\t]+)?[^\\s,;}${DELIM}]+)`,
+  "gi",
+);
 
 let warnedOnFailure = false;
 
@@ -171,29 +191,95 @@ export function scrubPii<T>(value: T): T | null {
   try {
     return walk(value, new WeakSet(), undefined) as T;
   } catch {
-    // Once per process: the warning's own console breadcrumb comes back here.
-    if (!warnedOnFailure) {
-      warnedOnFailure = true;
-      console.warn("[sentry] PII scrubber failed; event dropped");
-    }
+    warnOnce();
     return null;
   }
 }
 
+// For beforeSendSpan. The SDK sends the original span when this hook returns
+// null, so it never does: if the walk throws, only the span's ids and timing
+// are kept and its name and attributes are replaced.
+export function scrubSpan<T extends object>(span: T): T {
+  try {
+    const out = walk(span, new WeakSet(), undefined);
+    if (out && typeof out === "object" && !Array.isArray(out)) return out as T;
+  } catch {
+    warnOnce();
+  }
+  return blankSpan(span) as T;
+}
+
+const SPAN_STRUCTURE_KEYS = [
+  "span_id",
+  "trace_id",
+  "parent_span_id",
+  "segment_id",
+  "start_timestamp",
+  "timestamp",
+  "end_timestamp",
+  "status",
+  "op",
+  "origin",
+  "is_segment",
+];
+const SPAN_SCRUB_FAILED = "[span redacted: scrubber failed]";
+
+function blankSpan(span: object): Record<string, unknown> {
+  // Legacy SpanJSON carries description + data, a streamed span name + attributes.
+  const out: Record<string, unknown> = { description: SPAN_SCRUB_FAILED, name: SPAN_SCRUB_FAILED, data: {}, attributes: {} };
+  for (const key of SPAN_STRUCTURE_KEYS) {
+    try {
+      const v = (span as Record<string, unknown>)[key];
+      if (typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && /^[\w.:-]{0,64}$/.test(v))) {
+        out[key] = v;
+      }
+    } catch {
+      // A throwing getter: leave the field out.
+    }
+  }
+  return out;
+}
+
+function warnOnce(): void {
+  // Once per process: the warning's own console breadcrumb comes back here.
+  if (!warnedOnFailure) {
+    warnedOnFailure = true;
+    console.warn("[sentry] PII scrubber failed; event dropped or span blanked");
+  }
+}
+
 function scrubString(s: string): string {
-  let out = s
-    .replace(USERINFO, "//")
+  let out = blankSelectorAttributes(s.replace(USERINFO, "//"))
     .replace(JSON_PAIR, (m, lead: string, name: string) => (isSensitiveKey(name) ? `${lead}"${REDACTED}"` : m))
     .replace(TEXT_PAIR, (m, name: string, value: string) =>
       value && isSensitiveKey(name.slice(0, -1)) ? name + REDACTED : m,
+    )
+    .replace(COLON_PAIR, (m, name: string, sep: string) => (isSensitiveKey(name) ? name + sep + REDACTED : m))
+    .replace(HASH_WORD, (m, before: string, after: string) =>
+      after && (URL_LIKE.test(before) || URL_LIKE_FRAGMENT.test(after)) ? `${before}#${REDACTED_ENCODED}` : m,
     )
     .replace(URL_TAIL, scrubUrlTail);
   for (const re of TOKEN_PATH_PATTERNS) out = out.replace(re, `$1$2${REDACTED}`);
   return out.replace(EMAIL, REDACTED);
 }
 
+// Each match resumes after the previous value: linear time.
+function blankSelectorAttributes(s: string): string {
+  SELECTOR_ATTRIBUTE.lastIndex = 0;
+  let out = "";
+  let from = 0;
+  for (let m = SELECTOR_ATTRIBUTE.exec(s); m; m = SELECTOR_ATTRIBUTE.exec(s)) {
+    const start = SELECTOR_ATTRIBUTE.lastIndex;
+    const end = s.indexOf('"]', start);
+    out += s.slice(from, start) + REDACTED;
+    if (end === -1) return out;
+    from = end;
+    SELECTOR_ATTRIBUTE.lastIndex = end + 2;
+  }
+  return out + s.slice(from);
+}
+
 function scrubUrlTail(tail: string): string {
-  if (tail.startsWith("#")) return `#${REDACTED_ENCODED}`;
   const hash = tail.indexOf("#");
   if (hash === -1) return `?${scrubQuery(tail.slice(1))}`;
   return `?${scrubQuery(tail.slice(1, hash))}${hash < tail.length - 1 ? `#${REDACTED_ENCODED}` : "#"}`;

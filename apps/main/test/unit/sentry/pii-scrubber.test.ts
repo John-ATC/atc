@@ -3,7 +3,7 @@
 // IPs and request bodies.
 
 import { describe, it, expect, vi } from "vitest";
-import { scrubPii } from "@/lib/sentry/pii-scrubber";
+import { scrubPii, scrubSpan } from "@/lib/sentry/pii-scrubber";
 
 describe("scrubPii — recursive redaction", () => {
   it("redacts top-level PII keys", () => {
@@ -475,7 +475,7 @@ describe("scrubPii — a scrub failure is reported", () => {
     expect(fresh(event)).toBeNull();
     expect(fresh(event)).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]).toEqual(["[sentry] PII scrubber failed; event dropped"]);
+    expect(warn.mock.calls[0]).toEqual(["[sentry] PII scrubber failed; event dropped or span blanked"]);
     warn.mockRestore();
   });
 });
@@ -789,9 +789,131 @@ describe("scrubPii — linear time on adversarial input", () => {
     ["quotes", '"k":'.repeat(50_000)],
     ["query separators", `?${"&".repeat(200_000)}`],
     ["encoded token paths", " %2Fq".repeat(40_000)],
+    ["unclosed selector attributes", '[title="'.repeat(25_000)],
+    ["selector attributes", '[alt="a"]'.repeat(22_000)],
+    ["colon pairs", "token:".repeat(33_000)],
+    ["hash words", "a#".repeat(100_000)],
   ])("%s (200k characters)", (_label, s) => {
     const start = performance.now();
     scrubPii({ message: s });
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+// #640 round 5 — the browser SDK builds DOM selectors (htmlTreeAsString) for
+// ui.click/ui.input breadcrumbs, INP span names and lcp.element / cls.source.*,
+// including aria-label/title/alt values; the app puts people's names there
+// (settings/users "Role for <member>", group-invite guest initials).
+describe("scrubPii — DOM selector attribute values", () => {
+  it("blanks aria-label and title values in a ui.click breadcrumb and an INP span name", () => {
+    const out = scrubPii({
+      breadcrumbs: [
+        {
+          category: "ui.click",
+          message:
+            'body > table > tr > td > button.h-8.w-[130px].text-xs[type="button"][aria-label="Role for Value-Name-K Value-Surname-K"][title="Can edit"]',
+        },
+        { category: "ui.click", message: 'button > div.flex.h-9.w-9[title="Value-Guest-L Value-Surname-L"]' },
+      ],
+      spans: [{ description: 'body > button[aria-label="Role for Value-Name-K Value-Surname-K"]', data: {} }],
+      contexts: { trace: { data: { "lcp.element": 'body > img[alt="Value-Guest-J"]', "cls.source.1": 'div[title="Value-Guest-J"]' } } },
+    });
+    expect(JSON.stringify(out)).not.toMatch(/Value-(?:Name|Surname|Guest)/);
+    expect((out as { breadcrumbs: Array<{ message: string }> }).breadcrumbs[0]!.message).toBe(
+      'body > table > tr > td > button.h-8.w-[130px].text-xs[type="button"][aria-label="[redacted]"][title="[redacted]"]',
+    );
+  });
+
+  it("blanks name, placeholder and data-* values, and an unterminated value to the end", () => {
+    expect(
+      scrubPii('input#q[name="Value-A"][placeholder="Value-B"] > div[data-person="Value-C"][alt="Value-D'),
+    ).toBe('input#q[name="[redacted]"][placeholder="[redacted]"] > div[data-person="[redacted]"][alt="[redacted]');
+  });
+
+  it("keeps the element, classes, id and type of the selector", () => {
+    const selector = 'form > button#save.btn.primary[type="submit"]';
+    expect(scrubPii(selector)).toBe(selector);
+  });
+});
+
+describe("scrubPii — `name: value` in free text", () => {
+  it("redacts the value after a credential or personal-data name and a colon", () => {
+    expect(scrubPii("login failed password: value-a for value-b")).toBe("login failed password: [redacted] for value-b");
+    expect(scrubPii("Authorization: Bearer value-c, retrying")).toBe("Authorization: [redacted], retrying");
+    expect(scrubPii("phone:value-d")).toBe("phone:[redacted]");
+  });
+
+  it("leaves other colon text alone", () => {
+    const text = "TypeError: Cannot read properties of undefined (reading 'x') at foo (app.js:10:5)";
+    expect(scrubPii(text)).toBe(text);
+  });
+});
+
+describe("scrubPii — a # outside a URL is not a fragment", () => {
+  it("keeps `Foo#bar`, `ul#nav` and code, and still drops URL fragments", () => {
+    expect(scrubPii("TypeError: Foo#bar is not a function")).toBe("TypeError: Foo#bar is not a function");
+    expect(scrubPii("ul#nav > li.active")).toBe("ul#nav > li.active");
+    expect(scrubPii("open page.html#access_token=value-a and /home#value-b")).toBe(
+      "open page.html#%5Bredacted%5D and /home#%5Bredacted%5D",
+    );
+  });
+});
+
+// beforeSendSpan: the SDK sends the ORIGINAL span when the hook returns null.
+describe("scrubSpan", () => {
+  it("scrubs a legacy span (description + data)", () => {
+    const out = scrubSpan({
+      span_id: "s1",
+      trace_id: "t1",
+      start_timestamp: 1,
+      op: "http.client",
+      description: "GET https://x.example.test/a?token=value-a",
+      data: { "url.full": "https://x.example.test/a?token=value-a", "http.request.header.authorization": "value-a" },
+    });
+    expect(out).toEqual({
+      span_id: "s1",
+      trace_id: "t1",
+      start_timestamp: 1,
+      op: "http.client",
+      description: "GET https://x.example.test/a?token=%5Bredacted%5D",
+      data: { "url.full": "https://x.example.test/a?token=%5Bredacted%5D" },
+    });
+  });
+
+  it("scrubs a streamed span (name + attributes)", () => {
+    const out = scrubSpan({
+      span_id: "s1",
+      trace_id: "t1",
+      start_timestamp: 1,
+      end_timestamp: 2,
+      status: "ok",
+      is_segment: false,
+      name: 'body > button[aria-label="Role for Value-Name-K"]',
+      attributes: { "user.email": "value-b@example.test", "url.full": "https://x.example.test/?q=value-c" },
+    });
+    expect(JSON.stringify(out)).not.toMatch(/value-[bc]|Value-Name-K/);
+    expect(out).toMatchObject({ span_id: "s1", end_timestamp: 2, status: "ok", is_segment: false });
+  });
+
+  it("returns a blanked span, never null or the original, when the walk throws", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const data = { "url.full": "https://x.example.test/?token=value-a" };
+    Object.defineProperty(data, "boom", {
+      enumerable: true,
+      get() {
+        throw new Error("unreadable");
+      },
+    });
+    const out = scrubSpan({ span_id: "s1", trace_id: "t1", start_timestamp: 1, op: "http.client", description: "GET /q/value-a", data });
+    expect(out).toEqual({
+      span_id: "s1",
+      trace_id: "t1",
+      start_timestamp: 1,
+      op: "http.client",
+      description: "[span redacted: scrubber failed]",
+      name: "[span redacted: scrubber failed]",
+      data: {},
+      attributes: {},
+    });
   });
 });
