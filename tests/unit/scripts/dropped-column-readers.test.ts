@@ -10,12 +10,17 @@
 // — so a future refactor can't quietly re-open the #137 failure mode or bury
 // every PR under false positives.
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { describe, it, expect } from "vitest";
 import {
   parseColumnOps,
   computeRemovedColumns,
   findViolations,
   parseExceptions,
+  findUnusedExceptions,
   type SourceFile,
 } from "../../../scripts/lib/dropped-column-readers";
 
@@ -187,5 +192,59 @@ describe("end-to-end (the BP38/#137 incident, reproduced)", () => {
       "cruise_line",
       "ship_name",
     ]);
+  });
+});
+
+describe("findUnusedExceptions", () => {
+  const v = (table: string, column: string) => ({ table, column });
+
+  it("returns nothing when every entry matches a violation", () => {
+    expect(findUnusedExceptions(new Set(["a.b"]), [v("a", "b")])).toEqual([]);
+  });
+
+  it("names an entry that matches no violation", () => {
+    expect(findUnusedExceptions(new Set(["a.b", "c.d"]), [v("a", "b")])).toEqual(["c.d"]);
+  });
+
+  it("returns nothing for an empty exception set", () => {
+    expect(findUnusedExceptions(new Set(), [v("a", "b")])).toEqual([]);
+  });
+});
+
+describe("check-dropped-column-readers CLI: unused exception entries (#730)", () => {
+  const root = path.resolve(__dirname, "../../..");
+  const tsx = path.join(root, "node_modules", ".bin", "tsx");
+  const run = (exceptions: string, reader = `await db.from("widgets").select("id, old_col");`) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exc-730-"));
+    try {
+      const w = (rel: string, body: string) => {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), body);
+      };
+      w("apps/main/supabase/migrations/001.sql", "CREATE TABLE public.widgets (id uuid, old_col text);\nALTER TABLE public.widgets DROP COLUMN old_col;");
+      w("apps/main/src/reader.ts", reader);
+      w("db/dropped-column-exceptions.txt", exceptions);
+      return spawnSync(tsx, [path.join(root, "scripts/check-dropped-column-readers.ts")], { cwd: dir, encoding: "utf8" });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("passes with a used entry", () => {
+    expect(run("widgets.old_col # deliberate\n").status).toBe(0);
+  });
+
+  it("passes with a blank or comment-only file", () => {
+    const clean = `await db.from("widgets").select("id");`;
+    expect(run("", clean).status).toBe(0);
+    expect(run("# nothing here\n\n", clean).status).toBe(0);
+  });
+
+  it("fails, names the entry and says to delete it when no reader violates it", () => {
+    const r = run("widgets.old_col # deliberate\nwidgets.ghost # stale\n");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("widgets.ghost");
+    expect(r.stderr).not.toContain("widgets.old_col");
+    expect(r.stderr).toMatch(/[Dd]elete/);
   });
 });
