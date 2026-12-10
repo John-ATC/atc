@@ -210,7 +210,28 @@ workflow. Nothing checks that yet.
    about copying releases between hosts.
 
    **Observed** in the sandbox, where the workflow's own token stood in for the release token
-   (it can push but, by GitHub's design, its pushes start no workflow): SANDBOX_STAGE3
+   (it can push but, by GitHub's design, its pushes start no workflow; none started on the two
+   branches it pushed):
+   - Refusals: no Environment (48553684169); Verify for the commit not finished (48553779385);
+     version `9.0` (48558037669); `tag_release` with no branch (48558014360);
+     `release_merge_back` with no tag (48558025595); a commit not on `dev` (48561811657); the
+     tag already exists (48561563315); `inngest_sync` with no `production` Environment
+     (48562209046) and with one that has no reviewer (48562278764); `deploy_rag_beta` without
+     its four values (48562355667, after the guard passed).
+   - Success at a commit whose Verify run on `dev` was green: `release/9.0.1` created
+     (48561041961, no token text in the log); `release/9.0.2` created (48561672325) and the
+     same request again pushed nothing (48561941124); `v9.0.1` tagged and published at the
+     branch head (48561200910) and the same request again created nothing (48561309379);
+     `release_merge_back` passed because the tagged commit is in `dev` (48561415119).
+   - Merge-back through a pull request: tag `v9.0.9` on a commit `dev` lacked was refused
+     (48558175571); after a pull request from `merge-back/9.0.9` was squash-merged and its
+     branch deleted, the same check passed, naming the pull request (48562080009).
+   - `release_token_expiry` with no token stored failed and `report_failure` opened an issue
+     (48557866932).
+   - The first push failed with HTTP 400, "Duplicate header: Authorization": the sandbox's
+     checkout keeps its credential, and git sent that header and the token's. The push now
+     resets any stored header first; this repository's checkouts keep none, but the push no
+     longer depends on that.
 
    **Not verified**
    - Anything that needs the real token: that a push with it starts Verify and Integration on
