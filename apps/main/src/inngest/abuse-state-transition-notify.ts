@@ -21,6 +21,7 @@ import { withPlatformAdminAudit } from "@/lib/db/platform-admin-client";
 import { sendEmail, TENANT_BRANDING_COLUMNS } from "@/lib/email/send";
 import { formatMailingAddress } from "@/lib/email/format-mailing-address";
 import { AbuseStateTransition } from "@/emails/AbuseStateTransition";
+import { buildUnsubscribeUrl } from "@/lib/email/unsubscribe-url";
 import { safeAwait } from "@/lib/db/safe-mutation";
 import {
   dispatchPendingTransitionOutbox,
@@ -168,7 +169,12 @@ export const abuseStateTransitionNotify = inngest.createFunction(
                 },
                 tenant_legal_name: tenantRow.legal_name ?? "Your tenant",
                 tenant_business_address: formatMailingAddress(tenantRow.mailing_address),
-                unsubscribe_url: `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/email/unsubscribe?u=${admin.id}`,
+                unsubscribe_url: await buildUnsubscribeUrl({
+                  baseUrl: process.env.NEXT_PUBLIC_APP_URL ?? "",
+                  email: admin.email,
+                  tenantId: tenantRow.id,
+                  category: "transactional",
+                }),
               },
               recipient_name: admin.display_name ?? "tenant administrator",
               dimension: data.dimension!,

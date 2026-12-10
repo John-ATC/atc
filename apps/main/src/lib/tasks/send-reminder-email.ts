@@ -11,6 +11,7 @@ import { sendEmail } from "@/lib/email/send";
 import { formatMailingAddress } from "@/lib/email/format-mailing-address";
 import { resolveEmailContent, renderOverrideBodyInLayout } from "@/lib/email/template-resolve";
 import { TaskReminder } from "@/emails/TaskReminder";
+import { buildUnsubscribeUrl } from "@/lib/email/unsubscribe-url";
 import type { BrandedLayoutProps } from "@/emails/BrandedLayout";
 
 type TenantRow = {
@@ -110,7 +111,12 @@ export async function sendTaskReminderEmail(args: {
   const appUrl = process.env.PLATFORM_APP_URL ?? "https://app.example.com";
   const taskUrl = `${appUrl}/crm/tasks/${task.id}`;
   // §37.3.2 — operational reminder; suppression honors unsubscribe.
-  const unsubscribeUrl = `${appUrl}/email/unsubscribe?token=task-reminder`;
+  const unsubscribeUrl = await buildUnsubscribeUrl({
+    baseUrl: appUrl,
+    email: user.email,
+    tenantId: tenant_id,
+    category: "task_reminder",
+  });
 
   const recipientName = [user.first_name, user.last_name].filter(Boolean).join(" ") || user.email;
 

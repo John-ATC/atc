@@ -122,8 +122,8 @@ export async function sendGroupInvitationEmail(args: {
   const { generateToken: genToken } = await import("@/lib/groups/invitation-token");
   const inviteUrl = `${baseUrl}/group/invite/${await genToken(args.invitationId)}`;
 
-  const { signUnsubscribeToken } = await import("@/lib/email/unsubscribe-token");
-  const unsubToken = await signUnsubscribeToken({ email: inv.invitee_email, tenant_id: args.tenantId, category: "group_invitation" });
+  const { buildUnsubscribeUrl } = await import("@/lib/email/unsubscribe-url");
+  const unsubscribeUrl = await buildUnsubscribeUrl({ baseUrl, email: inv.invitee_email, tenantId: args.tenantId, category: "group_invitation" });
 
   const layoutProps = {
     branding: {
@@ -135,7 +135,7 @@ export async function sendGroupInvitationEmail(args: {
     },
     tenant_legal_name: tenant.legal_name ?? "Travel Agency",
     tenant_business_address: formatMailingAddress(tenant.mailing_address),
-    unsubscribe_url: `${baseUrl}/email/unsubscribe?token=${unsubToken}`,
+    unsubscribe_url: unsubscribeUrl,
   };
 
   const invList = (allInvitations ?? []) as { rsvp_state: string }[];
