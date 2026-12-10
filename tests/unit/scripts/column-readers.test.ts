@@ -200,6 +200,56 @@ describe("findSelectViolations", () => {
     );
     expect(v).toHaveLength(0);
   });
+
+  describe("filter and ordering arguments (#610)", () => {
+    const live = new Map([
+      ["rag_retrieval_log", new Set(["id", "occurred_at", "tenant_id"])],
+    ]);
+
+    it("mutation: the escaped #562 shape `.lt(\"created_at\")` on rag_retrieval_log fails the gate", () => {
+      const v = findSelectViolations(live, [
+        src(`await db.from("rag_retrieval_log").delete().lt("created_at", cutoffIso);`),
+      ]);
+      expect(v).toHaveLength(1);
+      expect(v[0]).toMatchObject({ table: "rag_retrieval_log", column: "created_at" });
+    });
+
+    it("passes the fixed shape `.lt(\"occurred_at\")`", () => {
+      const v = findSelectViolations(live, [
+        src(`await db.from("rag_retrieval_log").delete().lt("occurred_at", cutoffIso);`),
+      ]);
+      expect(v).toHaveLength(0);
+    });
+
+    it.each(["eq", "neq", "gt", "gte", "lte", "like", "ilike", "is", "in", "not", "order"])(
+      "checks the first argument of .%s()",
+      (method) => {
+        const v = findSelectViolations(live, [
+          src(`await db.from("rag_retrieval_log").select("id").${method}("bogus_col", 1);`),
+        ]);
+        expect(v.map((x) => x.column)).toEqual(["bogus_col"]);
+      },
+    );
+
+    it("does not flag dotted foreign-table filters or comment prose", () => {
+      const v = findSelectViolations(live, [
+        src(
+          [
+            `// the old \`.lt("created_at", cutoff)\` never matched`,
+            `await db.from("rag_retrieval_log").select("id").eq("conversations.user_id", u);`,
+          ].join("\n"),
+        ),
+      ]);
+      expect(v).toHaveLength(0);
+    });
+
+    it("reports the line of the filter call", () => {
+      const v = findSelectViolations(live, [
+        src(`await db\n  .from("rag_retrieval_log")\n  .select("id")\n  .gte("created_at", x);`),
+      ]);
+      expect(v[0].line).toBe(4);
+    });
+  });
 });
 
 // ─── parseExceptions ────────────────────────────────────────────────────────

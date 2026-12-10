@@ -49,7 +49,7 @@ export async function getTenantCredentialHealth(
     .select("changes")
     .eq("tenant_id", tenant_id)
     .eq("action", "credential.decryption_failed")
-    .gte("created_at", since);
+    .gte("occurred_at", since);
 
   for (const row of (auditRows ?? []) as Array<{ changes: { adapter_id?: string } | null }>) {
     const adapter_id = row.changes?.adapter_id;

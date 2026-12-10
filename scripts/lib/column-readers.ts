@@ -10,6 +10,12 @@
 // ops). Then scan source files for `.select("col, ...")` strings anchored to
 // `.from("<table>")` calls and flag column names absent from the live set.
 //
+// The same window is also scanned for PostgREST filter/ordering methods
+// (`.eq/.lt/.order/...("col", ...)`): a nonexistent column there raises 42703
+// at runtime exactly like one in a select list (#610, rag_retrieval_log
+// `.lt("created_at")`). Only the FIRST argument, as a plain string literal, is
+// checked; `.or("...")`, `.match({...})`, raw SQL and `.rpc()` args are not.
+//
 // Known limits (documented, not hidden):
 //   - `.select("*")` is skipped — wildcard readers are not checkable here.
 //   - Embedded resources (`.select("rel(col)")`) are skipped — they reference
@@ -143,6 +149,21 @@ const FROM_RE = /\.from\(\s*["'](?:public\.)?([a-z_][a-z0-9_]*)["']\s*\)/gi;
 // Matches .select( followed by a quoted string (first arg only).
 const SELECT_RE = /\.select\(\s*["']([^"']*)["']/g;
 
+// First argument of a PostgREST filter/ordering method, as a plain identifier
+// literal. Dotted ("rel.col") and JSON-path ("col->k") forms don't match.
+const FILTER_RE =
+  /\.(?:eq|neq|gt|gte|lt|lte|like|ilike|is|in|not|contains|containedBy|overlaps|order|filter|textSearch|rangeGt|rangeGte|rangeLt|rangeLte|rangeAdjacent)\(\s*["']([a-z_][a-z0-9_]*)["']/gi;
+
+// Blank out comments (keeping offsets and newlines) so prose that mentions
+// `.lt("col", …)` isn't read as a filter. `//` must follow whitespace or line
+// start so a URL inside a string literal isn't mistaken for a comment.
+function blankComments(text: string): string {
+  const blank = (m: string): string => m.replace(/[^\n]/g, " ");
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, blank)
+    .replace(/(^|\s)\/\/[^\n]*/g, blank);
+}
+
 const WINDOW_CHARS = 800;
 
 export function findSelectViolations(
@@ -171,28 +192,34 @@ export function findSelectViolations(
       const hardCap = index + WINDOW_CHARS;
       const nextFrom = i + 1 < froms.length ? froms[i + 1].index : content.length;
       const windowEnd = Math.min(nextFrom, hardCap, content.length);
-      const windowText = content.slice(index, windowEnd);
+      const windowText = blankComments(content.slice(index, windowEnd));
+
+      const report = (col: string, offset: number): void => {
+        if (liveCols.has(col)) return;
+        const absoluteIdx = index + offset;
+        const line = content.slice(0, absoluteIdx).split("\n").length;
+        const lineStart = content.lastIndexOf("\n", absoluteIdx) + 1;
+        let lineEnd = content.indexOf("\n", absoluteIdx);
+        if (lineEnd < 0) lineEnd = content.length;
+        violations.push({
+          file: src.file,
+          line,
+          table,
+          column: col,
+          snippet: content.slice(lineStart, lineEnd).trim(),
+        });
+      };
 
       SELECT_RE.lastIndex = 0;
       let sm: RegExpExecArray | null;
       while ((sm = SELECT_RE.exec(windowText)) !== null) {
-        for (const col of parseSelectColumns(sm[1])) {
-          if (liveCols.has(col)) continue;
+        for (const col of parseSelectColumns(sm[1])) report(col, sm.index);
+      }
 
-          const absoluteIdx = index + sm.index;
-          const line = content.slice(0, absoluteIdx).split("\n").length;
-          const lineStart = content.lastIndexOf("\n", absoluteIdx) + 1;
-          let lineEnd = content.indexOf("\n", absoluteIdx);
-          if (lineEnd < 0) lineEnd = content.length;
-
-          violations.push({
-            file: src.file,
-            line,
-            table,
-            column: col,
-            snippet: content.slice(lineStart, lineEnd).trim(),
-          });
-        }
+      FILTER_RE.lastIndex = 0;
+      let flm: RegExpExecArray | null;
+      while ((flm = FILTER_RE.exec(windowText)) !== null) {
+        report(flm[1].toLowerCase(), flm.index);
       }
     }
   }
