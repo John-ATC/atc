@@ -1,9 +1,10 @@
 import http from "node:http";
 
-/** A forwarding gateway only: GoTrue issues/verifies tokens and PostgREST executes RLS.
+/** A forwarding gateway only: GoTrue issues/verifies tokens, PostgREST and the storage service execute RLS.
  * @param {number} port @param {number} restPort @param {string} anon @param {string} service
+ * @param {number} [storagePort] only the database the storage service is bound to forwards to it
  */
-export async function startGateway(port, restPort, anon, service) {
+export async function startGateway(port, restPort, anon, service, storagePort) {
   const server = http.createServer((request, response) => {
     const key = request.headers.apikey;
     if (key !== anon && key !== service) {
@@ -13,10 +14,12 @@ export async function startGateway(port, restPort, anon, service) {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const auth = url.pathname.startsWith("/auth/v1/");
     const rest = url.pathname.startsWith("/rest/v1/");
-    if (!auth && !rest) { response.writeHead(404).end(); return; }
-    const upstream = http.request({ hostname: "docker", port: auth ? 19999 : restPort,
-      method: request.method, path: url.pathname.slice(8) + url.search,
-      headers: { ...request.headers, host: `docker:${auth ? 19999 : restPort}` },
+    const storage = storagePort !== undefined && url.pathname.startsWith("/storage/v1/");
+    if (!auth && !rest && !storage) { response.writeHead(404).end(); return; }
+    const upstreamPort = auth ? 19999 : storage ? storagePort : restPort;
+    const upstream = http.request({ hostname: "docker", port: upstreamPort,
+      method: request.method, path: url.pathname.slice(storage ? 11 : 8) + url.search,
+      headers: { ...request.headers, host: `docker:${upstreamPort}` },
       timeout: 30_000,
     }, incoming => {
       response.writeHead(incoming.statusCode ?? 502, incoming.headers);

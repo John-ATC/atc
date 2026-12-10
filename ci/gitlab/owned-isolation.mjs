@@ -28,7 +28,7 @@ const receiptOutput = path.join(root, "ci-receipts/database.sha");
 const status = { schema: 1, passed: false, stages: [], cleanup: false, images,
   resourceContainment: hosted ? "not-measured-github-hosted" : "measured",
   declaredResourceCaps: { jobMiB: 3072, jobCpu: 3, serviceMiB: 2048, serviceCpu: 1,
-    postgresMiB: 768, authMiB: 128, restEachMiB: 128, redisMiB: 64, appHeapEachMiB: 1024 } };
+    postgresMiB: 768, authMiB: 128, storageMiB: 384, restEachMiB: 128, redisMiB: 64, appHeapEachMiB: 1024 } };
 
 function command(executable, args, options = {}) {
   const { substage = "preflight", diagnostic = false, ...execution } = options;
@@ -48,7 +48,8 @@ function dockerEnv() {
     DOCKER_HOST: "tcp://docker:2375", DOCKER_TLS_CERTDIR: "", DOCKER_CONFIG: path.join(temporary, "docker-client") };
 }
 function docker(args, options) {
-  let substage = { info: "docker-info", pull: "image-pull", stop: "auth-stop", start: "auth-start" }[args[0]];
+  let substage = { info: "docker-info", pull: "image-pull" }[args[0]];
+  if (["stop", "start"].includes(args[0])) substage = `${args.at(-1).endsWith("-storage") ? "storage" : "auth"}-${args[0]}`;
   if (["network", "volume"].includes(args[0]) && args[1] === "create") substage = `${args[0]}-create`;
   if (args[0] === "exec") substage = args.includes("pg_isready") ? "postgres-readiness" : stage === "managed-postgres" ? "postgres-role-passwords" : "database-clone";
   return command("docker", ["--config", path.join(temporary, "docker-client"), "--host", "tcp://docker:2375", ...args], { substage, ...options, env: dockerEnv() });
@@ -219,7 +220,21 @@ try {
     GOTRUE_JWT_AUD: "authenticated", GOTRUE_JWT_DEFAULT_GROUP_NAME: "authenticated", GOTRUE_JWT_ADMIN_ROLES: "service_role",
   }, [], ["--publish", "19999:9999"]);
   await ready("gotrue", () => httpOk("http://docker:19999/health"));
+  // The image ships an empty `storage` schema: the storage service creates its tables, as GoTrue
+  // does for `auth`. Main migrations and the RLS family need them, and the family uses the API.
+  const storage = service("storage", images.storage, 384, {
+    ANON_KEY: generated.anon, SERVICE_KEY: generated.service, AUTH_JWT_SECRET: generated.jwtSecret,
+    PGRST_JWT_SECRET: generated.jwtSecret,
+    DATABASE_URL: `postgresql://supabase_storage_admin:${generated.password}@db:5432/postgres`,
+    FILE_SIZE_LIMIT: "52428800", STORAGE_BACKEND: "file", FILE_STORAGE_BACKEND_PATH: "/tmp/atc-storage",
+    TENANT_ID: "stub", REGION: "stub", STORAGE_S3_REGION: "stub", GLOBAL_S3_BUCKET: "stub",
+    ENABLE_IMAGE_TRANSFORMATION: "false", S3_PROTOCOL_ENABLED: "false",
+  }, [], ["--publish", "15000:5000"]);
+  await ready("storage", () => httpOk("http://docker:15000/status"));
+  sql("postgres", `DO $$ BEGIN IF to_regclass('storage.buckets') IS NULL OR to_regclass('storage.objects') IS NULL
+    OR to_regprocedure('storage.foldername(text)') IS NULL THEN RAISE EXCEPTION 'managed storage schema is incomplete'; END IF; END $$;`);
   docker(["stop", "--time", "15", auth]);
+  docker(["stop", "--time", "15", storage]);
   // Clone the real managed schemas before either application's migrations are applied.
   // The image's pg_net and pg_cron workers stay attached to `postgres`, and a template may have no
   // other session: refuse them for the copy alone, then let them return.
@@ -228,6 +243,7 @@ try {
     "CREATE DATABASE atc_rag_test WITH TEMPLATE postgres;",
     "ALTER DATABASE postgres WITH ALLOW_CONNECTIONS true;"].join("\n"));
   docker(["start", auth]);
+  docker(["start", storage]);
   for (const [name, database, port] of [["rest-main", "postgres", 13000], ["rest-rag", "atc_rag_test", 13001]]) {
     service(name, images.rest, 128, { PGRST_DB_URI: `postgres://authenticator:${generated.password}@db:5432/${database}`,
       PGRST_DB_SCHEMAS: "public", PGRST_DB_ANON_ROLE: "anon", PGRST_JWT_SECRET: generated.jwtSecret,
@@ -237,11 +253,12 @@ try {
   service("redis", images.redis, 64, {}, ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb",
     "--maxmemory-policy", "noeviction"], ["--publish", "16379:6379"]);
   evidence.begin(stage, "gateway-main");
-  resources.servers.push(await startGateway(54321, 13000, generated.anon, generated.service));
+  resources.servers.push(await startGateway(54321, 13000, generated.anon, generated.service, 15000));
   evidence.end();
   evidence.begin(stage, "gateway-rag");
   resources.servers.push(await startGateway(54322, 13001, generated.anon, generated.service));
   evidence.end();
+  await ready("storage", () => httpOk("http://docker:15000/status"));
   status.stages.push("managed-main-rag-auth-rest-ready");
   const key = randomBytes(32).toString("hex");
   const launchFile = path.join(temporary, "launch.json");

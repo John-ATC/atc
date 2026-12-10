@@ -34,6 +34,8 @@ try {
     [["exec", "db", "pg_isready"], "postgres-readiness"],
     [["exec", "db", "psql"], "postgres-role-passwords"],
     [["pull"], "image-pull"], [["info"], "docker-info"], [["stop"], "auth-stop"], [["start"], "auth-start"],
+    [["stop", "--time", "15", "atc-isolation-1-a-storage"], "storage-stop"], [["start", "atc-isolation-1-a-storage"], "storage-start"],
+    [["stop", "--time", "15", "atc-isolation-1-a-auth"], "auth-stop"], [["run"], "storage-create", { substage: "storage-create" }],
   ]) {
     try { execute(args, options); assert.fail("Production command must propagate failure."); }
     catch (error) { assert.equal(error.runtimeDiagnostic.substage, expected); evidence.data.failure = error.runtimeDiagnostic; }
@@ -44,7 +46,7 @@ try {
   }
   const readySource = launcher.slice(launcher.indexOf("async function ready("), launcher.indexOf("async function httpOk("));
   const ready = vm.runInNewContext(`${readySource}\nready`, { evidence, stage: "real-auth-schema", resources: { children: [] }, delay: async () => {} });
-  for (const [name, substage] of [["gotrue", "auth-readiness"], ["rest-main", "rest-main-readiness"], ["rest-rag", "rest-rag-readiness"], ["main-provenance", "main-app-readiness"], ["rag", "rag-app-readiness"]]) {
+  for (const [name, substage] of [["gotrue", "auth-readiness"], ["storage", "storage-readiness"], ["rest-main", "rest-main-readiness"], ["rest-rag", "rest-rag-readiness"], ["main-provenance", "main-app-readiness"], ["rag", "rag-app-readiness"]]) {
     await assert.rejects(ready(name, async () => { throw new Error(sentinel); }, 2), error => {
       assert.equal(error.runtimeDiagnostic.substage, substage); evidence.data.failure = error.runtimeDiagnostic; return true;
     });

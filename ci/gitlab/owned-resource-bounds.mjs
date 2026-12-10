@@ -343,7 +343,7 @@ function containerObservation(raw, name, run, expectedImage) {
     && (requested.pids === null || (Number.isSafeInteger(requested.pids) && requested.pids >= -1)), "INVALID_CHILD_REQUEST");
   if (run.startsWith("atc-isolation-")) {
     const role = name.slice(run.length + 1);
-    const mib = { db: 768, auth: 128, "rest-main": 128, "rest-rag": 128, redis: 64 }[role];
+    const mib = { db: 768, auth: 128, storage: 384, "rest-main": 128, "rest-rag": 128, redis: 64 }[role];
     requireValue(mib && requested.memoryBytes === mib * 1048576 && requested.memorySwapBytes === requested.memoryBytes
       && requested.nanoCpus === 1e9 && requested.pids === 128, "CHILD_REQUEST_CHANGED");
   }
@@ -558,7 +558,7 @@ function assertClosedBaseline(snapshot, context) {
         && (run.startsWith("atc-isolation-") ? name.startsWith(run + "-") : name === run), "INVALID_OWNED_NAMES");
       const role = name.slice(run.length + 1);
       const expectedImage = run.startsWith("atc-isolation-")
-        ? ({ db: images.postgres, auth: images.auth, "rest-main": images.rest, "rest-rag": images.rest, redis: images.redis })[role]
+        ? ({ db: images.postgres, auth: images.auth, storage: images.storage, "rest-main": images.rest, "rest-rag": images.rest, redis: images.redis })[role]
         : context.witnessImage;
       const requested = container.requestedChildLimits;
       const state = container.state;
@@ -645,7 +645,7 @@ export function createOwnedResourceBounds(context, effects = {}) {
       snapshot.containers = names.map(name => {
         const role = name.slice(expected.run.length + 1);
         const expectedImage = expected.run.startsWith("atc-isolation-")
-          ? ({ db: images.postgres, auth: images.auth, "rest-main": images.rest, "rest-rag": images.rest, redis: images.redis })[role]
+          ? ({ db: images.postgres, auth: images.auth, storage: images.storage, "rest-main": images.rest, "rest-rag": images.rest, redis: images.redis })[role]
           : context.witnessImage;
         return containerObservation(raw.find(value => value.Name === `/${name}`), name, expected.run, expectedImage);
       });

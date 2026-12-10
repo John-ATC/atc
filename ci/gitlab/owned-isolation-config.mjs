@@ -9,6 +9,8 @@ export const images = Object.freeze({
   auth: "supabase/gotrue:v2.196.0@sha256:93bfec0a41cfe3ed81d03c9c1c8807fd230b8ecea260cf999b8a7204ccc7d5cf",
   rest: "postgrest/postgrest:v14.17@sha256:b48f6387a6cab5013eb19401361a316a3a9cf7f4c2893ea98f54f8a3effbe178",
   redis: "redis:7.4.7-alpine@sha256:eaa5baba4031beadea0a970d578807f96ff6caf9282f1878f316059ed889a178",
+  // The release Supabase CLI 2.109.1 (ATC_SUPABASE_CLI_VERSION) pairs with its Postgres 17.6.1 image.
+  storage: "supabase/storage-api:v1.62.5@sha256:a82f97f86be04a93f6872b19acfc862aec14357f089687e738a02d2bec6eb86a",
 });
 
 export const providerInputs = Object.freeze([

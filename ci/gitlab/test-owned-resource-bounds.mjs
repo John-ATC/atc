@@ -30,10 +30,10 @@ function raw(challenge, kind = "service") {
   return `challenge=${challenge}\nhostname=${kind === "service" ? id.slice(0, 12) : "dddddddddddd"}\nbootId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\nnamespace=cgroup:[${kind === "service" ? 456 : 123}]\nfilesystemMagic=63677270\ndevice=30\ninode=${kind === "service" ? 200 : 100}\nselfMembership=0::/\ninitMembership=0::/\nmount=45 44 0:30 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw\nmemory.max=${kind === "service" ? 2147483648 : 3221225472}\nmemory.swap.max=0\nmemory.current=32768\nmemory.peak=65536\nmemory.events=low 0\nmemory.events=high 0\nmemory.events=max 0\nmemory.events=oom 0\nmemory.events=oom_kill 0\nmemory.events=oom_group_kill 0\npids.max=max\npids.current=20\npids.peak=25\npids.events=max 0\ncpu.max=${kind === "service" ? 100000 : 300000} 100000\ncpu.stat=usage_usec 10\ncpu.stat=user_usec 5\ncpu.stat=system_usec 5\ncpu.stat=nr_periods 1\ncpu.stat=nr_throttled 0\ncpu.stat=throttled_usec 0\nSwapTotal:=0\nSwapFree:=0\n${kind === "job" ? parentRaw() : "parentState=absent\n"}`;
 }
 function inspected(role = "db") {
-  const mib = { db: 768, auth: 128, "rest-main": 128, "rest-rag": 128, redis: 64 }[role];
-  return { Id: role === "db" ? id : ({ auth: "e", "rest-main": "f", "rest-rag": "1", redis: "2" })[role].repeat(64),
+  const mib = { db: 768, auth: 128, storage: 384, "rest-main": 128, "rest-rag": 128, redis: 64 }[role];
+  return { Id: role === "db" ? id : ({ auth: "e", storage: "3", "rest-main": "f", "rest-rag": "1", redis: "2" })[role].repeat(64),
     Name: `${"/" + binding.run}-${role}`, Image: "9".repeat(64), RestartCount: 0,
-    Config: { Image: ({ db: images.postgres, auth: images.auth, "rest-main": images.rest, "rest-rag": images.rest, redis: images.redis })[role],
+    Config: { Image: ({ db: images.postgres, auth: images.auth, storage: images.storage, "rest-main": images.rest, "rest-rag": images.rest, redis: images.redis })[role],
       Labels: { "atc.owned-isolation": binding.run }, Env: [secret], Cmd: [secret] },
     State: { Running: true, Dead: false, Restarting: false, OOMKilled: false, Pid: 50, ExitCode: 0, StartedAt: "2026-10-11T16:00:00.000000000Z", Error: secret },
     HostConfig: { Memory: mib * 1048576, MemorySwap: mib * 1048576, NanoCpus: 1e9, PidsLimit: 128,
@@ -47,7 +47,7 @@ function info() {
 }
 function setup(options = {}) {
   const root = mkdtempSync(path.join(fixture, "case-"));
-  const state = { phase: "baseline", items: options.all ? ["db", "auth", "rest-main", "rest-rag", "redis"].map(inspected) : [inspected()], calls: [] };
+  const state = { phase: "baseline", items: options.all ? ["db", "auth", "storage", "rest-main", "rest-rag", "redis"].map(inspected) : [inspected()], calls: [] };
   const context = { root, ...binding, get containers() { return state.items.map(value => value.Name.slice(1)); }, docker(args, configuration) {
     state.calls.push(args);
     assert.ok(configuration.timeout <= 10000);
@@ -204,7 +204,7 @@ try {
   assert.equal(test.resource.evidence.runtimeAcceptance, false);
   assert.equal(test.resource.evidence.policy.childEnforcement, false);
   assert.equal(test.resource.evidence.final.daemon.childEnforcement, false);
-  assert.equal(test.resource.evidence.final.containers.length, 5);
+  assert.equal(test.resource.evidence.final.containers.length, 6);
   assert.equal(test.state.calls.filter(value => value[0] === "exec").length, 2);
   assert.equal(test.resource.evidence.final.containers[2].membership, "inferred-from-verified-ordinary-launch-in-current-rootless-driver-none-daemon");
   assert.equal(readFileSync(test.resource.output, "utf8").includes(secret), false);

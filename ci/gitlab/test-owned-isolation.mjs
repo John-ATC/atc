@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { assertBindings, bindingKeys, checkInputs, childBase, hostedRunner, images, makeEnvironment, providerInputs, resolveProviderInputs } from "./owned-isolation-config.mjs";
 import { checkedSource, ownedHealth, readPrivateReceipt, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
 import { removeOwnedDockerResources, retainOwnedReceipt } from "./owned-isolation-lifecycle.mjs";
+import { startGateway } from "./owned-isolation-gateway.mjs";
 import "./test-owned-isolation-cleanup.mjs";
 import "./test-owned-isolation-startup.mjs";
 
@@ -130,6 +131,32 @@ try {
   // they must be refused before they are ended, and admitted again only after the copy.
   const clone = ["ALLOW_CONNECTIONS false", "pg_terminate_backend(pid)", "CREATE DATABASE atc_rag_test WITH TEMPLATE postgres", "ALLOW_CONNECTIONS true"].map(text => launcher.indexOf(text));
   assert.deepEqual(clone, [...clone].sort((a, b) => a - b).filter(index => index >= 0));
+  // The image's `storage` schema is empty until the storage service has run. Its tables must exist
+  // (and be proven to) before the template is copied and before any application migration, the
+  // service may hold no session during the copy, and it must be answering again before acceptance.
+  const storageOrder = ['service("storage", images.storage, 384,', 'ready("storage",', "to_regclass('storage.buckets') IS NULL",
+    'docker(["stop", "--time", "15", storage]);', "CREATE DATABASE atc_rag_test WITH TEMPLATE postgres", 'docker(["start", storage]);',
+    'await ready("storage", () => httpOk("http://docker:15000/status"));\n  status.stages.push("managed-main-rag-auth-rest-ready")',
+    'stage = "real-app-bootstrap"'].map(text => launcher.indexOf(text));
+  assert.deepEqual(storageOrder, [...storageOrder].sort((a, b) => a - b).filter(index => index >= 0));
+  for (const [key, value] of [["DATABASE_URL", "`postgresql://supabase_storage_admin:${generated.password}@db:5432/postgres`"],
+    ["AUTH_JWT_SECRET", "generated.jwtSecret"], ["ANON_KEY", "generated.anon"], ["SERVICE_KEY", "generated.service"], ["STORAGE_BACKEND", '"file"']]) {
+    assert.ok(launcher.includes(`${key}: ${value}`), `The storage service must use only this job's generated ${key}.`);
+  }
+  // Only the gateway of the database the storage service is bound to forwards to it: the RAG
+  // gateway answers 404 itself, while the main one reaches for its upstream (absent here: 502).
+  for (const [storagePort, expected] of [[undefined, 404], [15000, 502]]) {
+    const gateway = await startGateway(0, 13000, "anon-control", "service-control", storagePort);
+    try {
+      const base = `http://127.0.0.1:${gateway.address().port}`;
+      const get = (route, apikey) => fetch(base + route, { headers: apikey ? { apikey } : {} }).then(response => response.status);
+      assert.equal(await get("/storage/v1/bucket", "service-control"), expected);
+      assert.equal(await get("/storage/v1/bucket"), 401, "Storage is behind the same API-key check as auth and REST.");
+      assert.equal(await get("/storage/v1", "service-control"), 404);
+      assert.equal(await get("/functions/v1/x", "anon-control"), 404);
+      controls += 4;
+    } finally { await new Promise(resolve => gateway.close(resolve)); }
+  }
   const pemFile = path.join(fixture, "provider.pem");
   writeFileSync(pemFile, inputs.GITHUB_APP_PRIVATE_KEY, { mode: 0o600 });
   const fileInput = { ...inputs, ATC_OWNED_GITHUB_APP_PRIVATE_KEY_FILE: pemFile };

@@ -1411,11 +1411,11 @@
       "path": "ci/gitlab/owned-isolation-bindings.mjs"
     },
     {
-      "sha256": "fb7a0271057c2dda719ae69ddd7add74ce1a755b1b0b6778070204cdef47ef1e",
+      "sha256": "abd08ec3f9e261aa8b56d27401a8b5a7d4c33e4a148c9be43b5769780a14ae82",
       "path": "ci/gitlab/owned-isolation-config.mjs"
     },
     {
-      "sha256": "d2c72383cba6c23cb3d3c3ce1e098392c2abdedc4de2df8e5f6ac1230171fb18",
+      "sha256": "4e6bb74a21875ac409c90d8a38ce5d6c0216a080279cf21be2e30f8cfd82deb7",
       "path": "ci/gitlab/owned-isolation-gateway.mjs"
     },
     {
@@ -1427,7 +1427,7 @@
       "path": "ci/gitlab/owned-isolation-provenance.mjs"
     },
     {
-      "sha256": "9dc7323297ae858e1f0d5b0a3e7a93d759eae32035d635cd2fa1830473ebe2f7",
+      "sha256": "5576d2bac3892281a92c1c3ac7ce40eaa41465491e24893b19c3f3d1aa0fd091",
       "path": "ci/gitlab/owned-isolation.mjs"
     },
     {
@@ -1435,7 +1435,7 @@
       "path": "ci/gitlab/owned-isolation.sh"
     },
     {
-      "sha256": "288673cd74e3f5af98d6b4fc784a94b85bfc3ea910abe096fb050a2aaa84e47e",
+      "sha256": "82c39636625049c0ce363093756218b27821942b601a2c4b8885d38980a7107d",
       "path": "ci/gitlab/owned-resource-bounds.mjs"
     },
     {
@@ -1467,7 +1467,7 @@
       "path": "ci/gitlab/run-workspace.sh"
     },
     {
-      "sha256": "b17d4321e4f40dd42cd69a126160455def04ee9636ccd652c2ab3678250b9b31",
+      "sha256": "ae42aaeceea24eea0deea114bac33c1ed499ec2f8b3492f442d4da160d0bcbf2",
       "path": "ci/gitlab/runtime-evidence.mjs"
     },
     {
@@ -1527,11 +1527,11 @@
       "path": "ci/gitlab/test-owned-isolation-startup.mjs"
     },
     {
-      "sha256": "52fdb515d054b0fae13942a19e01b2ed008f4b86ed038d61913286663d74199f",
+      "sha256": "670e3185e3c237ec1d7ce73aab61f9cf7330b37e836f9af02c40b3416d9df6af",
       "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {
-      "sha256": "4835df5e6439935168ec1fb7e5b4117ea3ea81247cc8554524f61049c2e4b8c9",
+      "sha256": "22107fe0b4a527a1eee208ef83f64caedf7067a0b862feb7a00efbff212f4a7c",
       "path": "ci/gitlab/test-owned-resource-bounds.mjs"
     },
     {
@@ -1555,7 +1555,7 @@
       "path": "ci/gitlab/test-release-merge-back.mjs"
     },
     {
-      "sha256": "646cee28cba9d82afa6afb8e3ed5cb4767a86867494dac768aace2f09837e5aa",
+      "sha256": "7be3cc1928a141f794491ef75d2ab1eeaf1fa3c95974ebc7577a3c5256ca771b",
       "path": "ci/gitlab/test-runtime-evidence.mjs"
     },
     {
