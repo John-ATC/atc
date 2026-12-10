@@ -214,3 +214,29 @@ describe("POST /api/bookings/[id]/line-items — happy path", () => {
     );
   });
 });
+
+// #616 — only 2-decimal currencies are accepted (a /100 display path would
+// render JPY 1000 as 10.00); a rejected currency must stop before the insert.
+describe("POST /api/bookings/[id]/line-items — currency guard (#616)", () => {
+  it.each(["JPY", "KWD", "ZZZ"])("returns 400 and inserts nothing for currency %s", async (currency) => {
+    const res = await POST(makePostReq({ ...VALID_BODY, currency }), PARAMS);
+
+    expect(res.status).toBe(400);
+    expect(JSON.stringify((await res.json() as { details: unknown }).details)).toContain("currency");
+    expect(mocks.lineItemsInsert).not.toHaveBeenCalled();
+  });
+
+  it("stores an accepted currency in its canonical uppercase form", async () => {
+    const res = await POST(makePostReq({ ...VALID_BODY, currency: "cop" }), PARAMS);
+
+    expect(res.status).toBe(201);
+    expect(mocks.lineItemsInsert).toHaveBeenCalledWith(expect.objectContaining({ currency: "COP" }));
+  });
+
+  it("still succeeds when currency is omitted (no currency key inserted)", async () => {
+    const res = await POST(makePostReq(), PARAMS);
+
+    expect(res.status).toBe(201);
+    expect(mocks.lineItemsInsert.mock.calls[0]![0]).not.toHaveProperty("currency");
+  });
+});

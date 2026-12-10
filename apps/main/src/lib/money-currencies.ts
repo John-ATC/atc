@@ -1,5 +1,5 @@
 // ISO-4217 alphabetic codes whose minor-unit exponent is 2 (#616). Written from
-// memory, NOT checked against the published ISO-4217 list (tracked in the PR).
+// memory, NOT checked against the published ISO-4217 list (tracked in #720).
 // Zero-decimal (JPY, KRW, VND, CLP, ISK, ...), three-decimal (KWD, BHD, OMR,
 // JOD, TND, IQD, LYD), four-decimal, funds, metals and test/no-currency codes
 // (XAU, XTS, XXX, ...) are deliberately absent. Pure data: safe in client bundles.
