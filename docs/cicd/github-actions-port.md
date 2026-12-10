@@ -270,8 +270,9 @@ Moving the gate to a trusted context is #669.
 ## Cutover checklist
 
 Cut over on 2026-12-09, after stage 1 only, by operator decision: no release is planned, so the
-release automation (#665) is ported last. Until then a release is started on the GitLab pipeline
-by the operator. GitLab no longer verifies merges: each merge to `dev` is copied there with
+release automation (#665) is ported last. Until then a release is a manual, operator-approved
+procedure: the GitLab release jobs cannot run one (that project holds none of the deploy
+credentials they need; see the scoping comment on #665). GitLab no longer verifies merges: each merge to `dev` is copied there with
 `git push -o ci.skip`.
 
 - [x] Import GitLab issues created since the first import, in order, before any pull request is
