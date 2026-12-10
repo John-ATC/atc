@@ -98,6 +98,7 @@ const SENDERS: Array<[string, string, string]> = [
   ["quote expiry", "transactional", "transactional"],
   ["pre-cruise", "pre_cruise", "pre_cruise"],
   ["group invitation / reminder", "group_invitation", "group_invitation"],
+  ["group broadcast", "group_invitation", "group_invitation"],
   ["concierge message", "concierge_message", "concierge"],
   ["compliance nightly", "marketing", "marketing"],
 ];

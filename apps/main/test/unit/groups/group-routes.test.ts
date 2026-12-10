@@ -395,6 +395,22 @@ describe("POST /api/groups/[id]/broadcast", () => {
     expect(firstCall.html).toContain("Hello");
   });
 
+  it("sends under a non-transactional category so an unsubscribe stops it (#719)", async () => {
+    mocks.groupMaybeSingle.mockResolvedValue({
+      data: { id: GROUP_ID, cruise_line: null, ship_name: null, sailing_date: null },
+      error: null,
+    });
+    mocks.membersBranch.mockResolvedValue({
+      data: [{ invitee_email: "a@example.com" }],
+      error: null,
+    });
+    const res = await BROADCAST_POST(postReq({ subject: "Hi", message: "Body." }), PARAMS);
+    expect(res.status).toBe(200);
+    expect(mocks.sendTenantNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ template_id: "group_broadcast", category: "group_invitation" }),
+    );
+  });
+
   it("renders without 500 when mailing_address is a JSONB object, not a string", async () => {
     // mailing_address is a JSONB column ({line1,city,state,zip,country}). Passed
     // raw into renderToStaticMarkup it throws "Objects are not valid as a React

@@ -110,7 +110,8 @@ export async function sendTaskReminderEmail(args: {
 
   const appUrl = process.env.PLATFORM_APP_URL ?? "https://app.example.com";
   const taskUrl = `${appUrl}/crm/tasks/${task.id}`;
-  // §37.3.2 — operational reminder; suppression honors unsubscribe.
+  // §37.3.2 — operational reminder. Sent as transactional (must-send, §23.6), so an
+  // unsubscribe does not stop it; whether it should is tracked in #739.
   const unsubscribeUrl = await buildUnsubscribeUrl({
     baseUrl: appUrl,
     email: user.email,
