@@ -5,10 +5,11 @@
 // no Node-only APIs: the server config is also loaded in the edge runtime.
 // Recursively walks the event JSON and:
 //   • Redacts any field whose key is in PII_FIELD_NAMES (case-insensitive).
-//   • Strips URL query params named in PII_QUERY_PARAMS from event.request.url,
-//     event.request.query_string, breadcrumb URLs and span URL/query attributes.
-//   • Drops credential headers (cookie, authorization, ...) from
-//     event.request.headers, and event.request.cookies.
+//   • In every string: redacts the values of PII_QUERY_PARAMS in query strings
+//     and URL fragments, and the access token in TOKEN_PATH_PREFIXES routes
+//     (request.url, Referer, breadcrumb from/to, span names and attributes).
+//   • Drops credential headers (cookie, authorization, *-token, *-signature, ...)
+//     from any headers object, and event.request.cookies.
 //   • Drops event.request.data (request body) unconditionally — operators
 //     opt-in per handler by calling Sentry.setExtra after manual redaction.
 //
@@ -31,38 +32,83 @@ const PII_FIELD_NAMES = new Set([
 const PII_QUERY_PARAMS = new Set([
   "email",
   "token",
+  "token_hash",
+  "access_token",
+  "refresh_token",
+  "id_token",
   "code",
+  "code_verifier",
   "key",
+  "api_key",
+  "apikey",
   "signature",
+  "sig",
+  "secret",
+  "password",
+  "otp",
+  "session",
 ]);
 
-// Lowercase header names whose values are credentials.
-const SENSITIVE_HEADERS = new Set([
-  "cookie",
-  "cookies",
-  "set-cookie",
-  "authorization",
-  "proxy-authorization",
-  "x-api-key",
-]);
+// Routes whose next path segment is a bearer token (src/app/**/[token]).
+const TOKEN_PATH_PREFIXES = [
+  "q",
+  "i",
+  "companion",
+  "group/invite",
+  "api/groups/invite",
+  "api/public/chat",
+  "api/public/quote",
+];
+
+// Lowercase header names, or name fragments, whose values are credentials.
+const SENSITIVE_HEADER =
+  /cookie|auth|token|secret|signature|api-?key|password|session|challenge/;
 
 // Span attribute keys that hold a full URL / a bare query string.
 const URL_KEYS = new Set(["url", "url.full", "http.url"]);
 const QUERY_KEYS = new Set(["query_string", "http.query", "url.query"]);
 
 const REDACTED = "[redacted]";
+const REDACTED_ENCODED = encodeURIComponent(REDACTED);
 
-export function scrubPii<T>(value: T): T {
-  return walk(value) as T;
+const INLINE_PII_PARAM = new RegExp(
+  `([?&#;](?:${[...PII_QUERY_PARAMS].join("|")})=)[^&#\\s"'<>]*`,
+  "gi",
+);
+// The token route must start the path: at the start of the string, after
+// whitespace or a quote, or after //host (no scheme pattern: it backtracks
+// quadratically on long strings).
+const PATH_TOKEN = new RegExp(
+  `(^|[\\s"'(]|//[^/\\s?#"']+)(/(?:${TOKEN_PATH_PREFIXES.join("|")})/)[^/?#\\s"'<>]+`,
+  "gi",
+);
+
+// Returns null (drop the event) if scrubbing throws: an unscrubbed event must
+// never be sent, and a throw here would make Sentry send the error instead.
+export function scrubPii<T>(value: T): T | null {
+  try {
+    return walk(value, new WeakSet()) as T;
+  } catch {
+    return null;
+  }
 }
 
-function walk(value: unknown): unknown {
-  if (value === null || value === undefined) return value;
-  if (typeof value === "string") return value;
-  if (typeof value !== "object") return value;
+function scrubString(s: string): string {
+  return s
+    .replace(INLINE_PII_PARAM, `$1${REDACTED_ENCODED}`)
+    .replace(PATH_TOKEN, `$1$2${REDACTED}`);
+}
+
+function walk(value: unknown, ancestors: WeakSet<object>): unknown {
+  if (typeof value === "string") return scrubString(value);
+  if (value === null || typeof value !== "object") return value;
+  if (ancestors.has(value)) return "[Circular]";
+  ancestors.add(value);
 
   if (Array.isArray(value)) {
-    return value.map((v) => walk(v));
+    const arr = value.map((v) => walk(v, ancestors));
+    ancestors.delete(value);
+    return arr;
   }
 
   const out: Record<string, unknown> = {};
@@ -71,8 +117,18 @@ function walk(value: unknown): unknown {
       out[key] = REDACTED;
       continue;
     }
+    if (key === "sdkProcessingMetadata" && v && typeof v === "object") {
+      // SDK-internal and deleted before the envelope is built, except the
+      // dynamicSamplingContext (the envelope's trace header). It holds live
+      // Scope objects (self-referencing) that the SDK still reads after us.
+      const meta = v as Record<string, unknown>;
+      out[key] = meta.dynamicSamplingContext
+        ? { ...meta, dynamicSamplingContext: walk(meta.dynamicSamplingContext, ancestors) }
+        : meta;
+      continue;
+    }
     if (URL_KEYS.has(key) && typeof v === "string") {
-      out[key] = stripQueryParams(v);
+      out[key] = scrubString(stripQueryParams(v));
       continue;
     }
     if (QUERY_KEYS.has(key)) {
@@ -82,16 +138,11 @@ function walk(value: unknown): unknown {
     if (key === "cookies") {
       continue;
     }
-    if (key === "description" && typeof v === "string") {
-      // http.client span descriptions embed the URL: "GET https://x/y?token=..."
-      out[key] = v.replace(INLINE_PII_QUERY, `$1${REDACTED_ENCODED}`);
-      continue;
-    }
     if (key === "headers" && v && typeof v === "object" && !Array.isArray(v)) {
       const headers: Record<string, unknown> = {};
       for (const [hk, hv] of Object.entries(v as Record<string, unknown>)) {
-        if (SENSITIVE_HEADERS.has(hk.toLowerCase())) continue;
-        headers[hk] = hv;
+        if (SENSITIVE_HEADER.test(hk.toLowerCase())) continue;
+        headers[hk] = walk(hv, ancestors);
       }
       out[key] = headers;
       continue;
@@ -100,16 +151,11 @@ function walk(value: unknown): unknown {
       // event.request.data — body. Drop entirely.
       continue;
     }
-    out[key] = walk(v);
+    out[key] = walk(v, ancestors);
   }
+  ancestors.delete(value);
   return out;
 }
-
-const REDACTED_ENCODED = encodeURIComponent(REDACTED);
-const INLINE_PII_QUERY = new RegExp(
-  `([?&](?:${[...PII_QUERY_PARAMS].join("|")})=)[^&\\s#]*`,
-  "gi",
-);
 
 // request.query_string is a string, a {key: value} object, or [key, value] pairs.
 function stripQueryString(v: unknown): unknown {
