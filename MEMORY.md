@@ -4,6 +4,85 @@ Newest entries on top.
 
 ---
 
+## D-422 — 2026-12-10 — Unsubscribe links go through one helper; an unsubscribe never stops transactional mail
+
+**Decision.** Every unsubscribe link in `apps/main/src` is built by `buildUnsubscribeUrl` (`apps/main/src/lib/email/unsubscribe-url.ts`), which signs a token and points at the one handler, `GET /api/email/unsubscribe` (PR #738, #719). `sendEmail` no longer applies an `unsubscribe_all` suppression to a send whose category is `transactional`; hard bounces and complaints still block every category. Group broadcasts now send as `group_invitation`, not `transactional`, so an unsubscribe stops them.
+
+**Why.**
+- On `dev`, eight senders built links no route answered (wrong path, fixed-word tokens, `?u=`, `?email=`), so no click had ever recorded anything. Making them work also made the handler's mapping live for the first time: every category except marketing and travel news writes `unsubscribe_all`, which blocked all later mail to that address in that tenant, including breach, termination and abuse notices.
+- Spec §23.6 lists transactional mail as "Unlimited (must-send)", and `rate-limit.ts` says the same. That wording sits in the rate-limit column: reading it as "an unsubscribe does not stop it" is this sweep's interpretation, taken without an operator ruling, and the operator can overrule it.
+- A broadcast is coordinator-written free text sent in bulk, not must-send mail, so it could not stay in the exempt category.
+
+**Rejected.**
+- *A per-category suppression reason or a new email category.* Needs a change to a database check constraint (a migration, supervised).
+- *Removing the links from operational mail* (task reminder, abuse notice, quote expiry). A per-sender product decision, left to #739.
+- *Changing the handler to a confirm-then-POST flow* in the same PR. Tracked in #739.
+
+**Not verified.** No link was clicked in a deployed environment (#739, operator-only). Task-reminder, abuse-state and quote-expiry mail is sent as `transactional`, so the link it carries currently stops nothing (#739). The handler records on a plain GET, so a mail scanner that opens links could trigger it (#739; not reproduced). Broadcasts now count toward the group reminder cadence's three-per-24-hours check. The guard test `apps/main/test/unit/email/unsubscribe-url-guard.test.ts` is a tripwire for realistic shapes, not proof: split strings and aliased imports get past it.
+
+**Related artifacts.** PR #738, #719, #739, `apps/main/src/lib/email/unsubscribe-url.ts`, `apps/main/src/lib/email/send.ts`, `apps/main/src/app/api/email/unsubscribe/route.ts`, `apps/main/src/app/api/groups/[id]/broadcast/route.ts`, `apps/main/test/unit/email/unsubscribe-scope.test.ts`, spec §23.3 and §23.6, [[D-383]].
+
+---
+
+## D-421 — 2026-12-10 — Only two-decimal currencies are accepted on write
+
+**Decision.** Money writes accept only ISO-4217 currencies whose minor unit is 2 (PR #715, #616). Zero-decimal and three-decimal currencies are rejected at input with `invalid_currency`; an imported booking with an unsupported currency goes back to review instead of being stored. The accepted set is a static list in `apps/main/src/lib/money-currencies.ts`, checked by `isTwoDecimalCurrency` (`lib/money.ts`) and the zod schema in `lib/money-schema.ts`.
+
+**Why.**
+- Amounts are stored as integer cents and four display paths divide by 100, so 1000 yen stored as 1000 would render as 10.00.
+- Operator rulings, verbatim: "Zero decimal currencies not allowed" and "Reject three-decimal currencies too".
+- `Intl` is not ISO-4217 data: on Node 24 it reported 0 digits for COP, HUF, IDR and PKR and 2 digits for made-up codes, and it differs between builds. Hence a static list.
+
+**Rejected.**
+- *Exponent-aware storage and display* supporting JPY, KRW, BHD and the like.
+- *Deriving the exponent from `Intl.NumberFormat`.* Wrong for several real codes and build-dependent.
+- *Guarding the reconciliation upload's parsed currency.* It is never stored or used, and the guard failed a whole statement on one line.
+
+**Not verified.** The list was written from knowledge and has not been compared with the published ISO-4217 table. Existing rows were not checked and no database constraint enforces the rule (#720, needs a migration and a production read).
+
+**Related artifacts.** PR #715, #616, #720, `apps/main/src/lib/money-currencies.ts`, `apps/main/src/lib/money.ts`, `apps/main/src/lib/money-schema.ts`, `apps/main/src/lib/import/promote.ts`.
+
+---
+
+## D-420 — 2026-12-10 — Inbound reply linkage rides `email_log.template_variables`; received attachments are superadmin-only
+
+**Decision.** A persona `email_customer` send records its conversation in `email_log.template_variables.conversation_id`, and an inbound reply is attached to that conversation only when it still belongs to the same tenant and contact (PR #702, #559). A malformed, deleted or mismatched linkage gets a fresh conversation. Received attachments are not stored: `GET /api/admin/inbound-emails/[id]/attachments/[attachmentId]` returns the provider's short-lived download address on demand, and the route is restricted to the `superadmin` platform role (`assertPlatformRole(["superadmin"])`).
+
+**Why.**
+- The linkage needed no schema change, so it could ship without a migration.
+- Attaching a reply to the contact's most recent conversation can put it in the wrong thread; a verified linkage or a new conversation cannot.
+- Operator ruling, verbatim: "attachments superadmin only". Attachments are customer content and the provider's address is a bearer link.
+
+**Rejected.**
+- *A new `conversation_id` column on `email_log`.* A migration for something a JSON field already carries.
+- *Copying attachments into our own storage.* More customer data at rest, for a rarely used admin view.
+- *Any platform admin role may open attachments.* Overruled by the operator.
+
+**Not verified.** A send with no recorded linkage still attaches to the most recent conversation, where the design says to create one: a product decision, #729. The remaining Phase 2 work is #703; the conversation-create and message-insert pair is not atomic (#718). Whether attachment file names in the admin list should also be hidden from the reviewer and support roles is an open operator question.
+
+**Related artifacts.** PR #702, #359, #559, #703, #718, #729, `apps/main/src/lib/email/inbound.ts`, `apps/main/src/app/api/admin/inbound-emails/[id]/attachments/[attachmentId]/route.ts`, `apps/main/src/lib/groups/send-invitation-email.ts`.
+
+---
+
+## D-419 — 2026-12-10 — #614 audit: on the repository evidence the July build was compatible with the 19 migrations ahead of it; nothing was checking
+
+**Decision.** Recorded a read-only audit (`docs/cicd/614-prod-schema-ahead-audit.md`, PR #697, wording tightened in PR #734) of the July production build against the nineteen migrations (17 main, 2 RAG) that are in the repository ahead of that build's tree. All nineteen read as compatible with it. Three replaced or altered a function the build was calling; one of them, `increment_tenant_ai_cost`, would also have written a recovery marker that no deployed code consumed until the 2026-11-17 release. Whether and how far the production database may run ahead of the production build was split out undecided to #691.
+
+**Why.**
+- The next release should not have to re-derive this.
+- Compatibility held because each replaced function kept its name, arguments and grants, not because any rule or check compares a migration with the build production is running: review runs against `dev`. A `CREATE OR REPLACE FUNCTION` is live for the deployed build the moment it is applied.
+
+**Rejected.**
+- *Deciding the database-ahead policy inside the sweep.* The operator's call; its home is a runbook only the orchestrator writes, and the proposed rule waits on #691.
+- *Adding a guard now.* Nothing was found broken, and what to enforce depends on #691.
+- *Querying production* to date each apply or to inspect the marker drain. Not available to the sweep; the marker question is #726.
+
+**Not verified.** These are conclusions from migration text and the July code. No production system was queried: when each migration was applied is not known, and no outcome was observed. The RAG production ledger was not checked at the release (noted on #644).
+
+**Related artifacts.** PR #697, PR #734, `docs/cicd/614-prod-schema-ahead-audit.md`, #614, #691, #725, #726, #644, [[D-383]].
+
+---
+
 ## D-418 — 2026-12-10 — Scheduled jobs on GitHub: one runs, three wait for a credential, findings stay out of public logs
 
 **Decision.** `.github/workflows/scheduled.yaml` (PR #721) carries the scheduled stage. A nightly read-only drift check of the live RAG database runs unconditionally. `contract_canary`, `prod_drift` and `supabase_advisor` are ported but run on the timer only when the repository variable `ATC_SCHEDULED_JOBS` names them exactly; a malformed value fails a `schedule_gate` job. `nightly_full_test` is not ported and Renovate is dropped. A failed scheduled job opens, or comments on, one issue per job that holds only the job name and a run link. The drift, production-drift and advisor checks run through `ci/github/run-withheld.sh`, so their output never reaches a log or artifact; the post-merge drift job in `integration.yaml` got the same treatment.
