@@ -1,0 +1,200 @@
+# The release steps on GitHub (#665, part 1): everything except the production deploy. Started by
+# hand only ("Run workflow"), from the default branch only, one action per run.
+#
+#   create_release_branch  pushes release/x.y.z at a commit of dev whose Verify run is green
+#   tag_release            tags the head of release/x.y.z as vX.Y.Z and publishes the release, once
+#                          its Verify run and its database_isolation job are green (#696)
+#   release_merge_back     checks that what was released as vX.Y.Z is back in dev
+#   inngest_sync           tells Inngest to re-read production's functions (touches production)
+#   deploy_rag_beta        deploys the RAG app's beta from dev, at a commit whose Verify run is green
+#
+# Tags are the record of what was released; `main` is not moved. Nothing here deploys the main
+# app to production: that is part 2, which will call tag_release after a successful deploy.
+#
+# A job that names an Environment GitHub does not know creates it, unprotected. environment_guard
+# therefore checks first, from a job that names none, that the Environment exists with its
+# protection; every action waits on it.
+#
+# Decisions and operator steps: docs/cicd/github-actions-port.md, stage 3.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        required: true
+        type: choice
+        options:
+          - create_release_branch
+          - tag_release
+          - release_merge_back
+          - inngest_sync
+          - deploy_rag_beta
+      version:
+        description: Release version x.y.z (create_release_branch, tag_release, release_merge_back)
+        required: false
+        type: string
+      commit:
+        description: Full commit SHA on dev to release (create_release_branch; default is the head of dev)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.action }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ATC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+jobs:
+  # Every other job is limited to the default branch, so a run started elsewhere would skip them
+  # all and look green. This makes it fail instead.
+  refuse_other_branch:
+    if: github.ref_name != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: 'echo "ERROR: the release workflow runs from the default branch only; start it from there." >&2; exit 1'
+
+  environment_guard:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/github
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ACTION: ${{ inputs.action }}
+        run: node ci/github/release.mjs require-environment
+      # As on GitLab, the RAG beta deploys only a commit whose checks passed. Asked here because
+      # this job has `gh` and deploy_rag_beta's container does not; that job needs this one.
+      - if: inputs.action == 'deploy_rag_beta'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/github/release.mjs require-green-verify
+
+  # The release token is what makes the push start Verify and Integration on the new branch: a
+  # push with the workflow's own token starts nothing. It reaches the push step only.
+  create_release_branch:
+    needs: environment_guard
+    if: github.ref_name == github.event.repository.default_branch && inputs.action == 'create_release_branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-automation
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+        run: node ci/github/release.mjs create-check
+      - if: steps.check.outputs.push == 'true'
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SHA: ${{ steps.check.outputs.sha }}
+        run: node ci/github/release.mjs push-branch
+
+  # By hand for now. A tag starts no workflow, so the workflow's own token is enough.
+  tag_release:
+    needs: environment_guard
+    if: github.ref_name == github.event.repository.default_branch && inputs.action == 'tag_release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/github
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: node ci/github/release.mjs tag
+
+  release_merge_back:
+    needs: environment_guard
+    if: github.ref_name == github.event.repository.default_branch && inputs.action == 'release_merge_back'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/github
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: node ci/github/release.mjs merge-back
+
+  # Production: the Environment's required reviewer approves each run before it starts.
+  inngest_sync:
+    needs: environment_guard
+    if: github.ref_name == github.event.repository.default_branch && inputs.action == 'inngest_sync'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-job
+        with:
+          job: inngest_sync
+      - env:
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          # The public address Inngest calls; the same value .gitlab-ci.yml sets.
+          INNGEST_SERVE_URL: "https://ai-travelconcierge.com/api/inngest"
+        run: ci/gitlab/inngest-sync.sh
+
+  deploy_rag_beta:
+    needs: environment_guard
+    if: github.ref_name == github.event.repository.default_branch && inputs.action == 'deploy_rag_beta'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 30
+    environment: beta-atc-rag
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-job
+        with:
+          job: deploy_rag_beta
+      - env:
+          # The version .gitlab-ci.yml pins.
+          ATC_VERCEL_CLI_VERSION: "63.1.2"
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_RAG_PROJECT_ID: ${{ secrets.VERCEL_RAG_PROJECT_ID }}
+          RAG_BETA_HEALTH_URL: ${{ vars.RAG_BETA_HEALTH_URL }}
+        run: ci/gitlab/deploy-rag-beta.sh

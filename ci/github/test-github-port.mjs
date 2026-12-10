@@ -248,20 +248,22 @@ try {
   {
     const workflow = readFileSync(path.join(root, ".github/workflows/scheduled.yaml"), "utf8").split("\n").filter(line => !/^\s*#/.test(line)).join("\n").replace(/ +# [^\n"]*$/gm, "");
     const triggers = workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:"));
-    const names = ["test_database_drift", "contract_canary", "prod_drift", "supabase_advisor"];
+    const names = ["test_database_drift", "contract_canary", "prod_drift", "supabase_advisor", "release_token_expiry"];
     assert.equal(triggers, `\non:\n  schedule:\n    - cron: "0 8 * * *"\n    - cron: "0 9 * * *"\n    - cron: "0 9 * * 1"\n  workflow_dispatch:\n    inputs:\n      job:\n        description: The one job to run now\n        required: true\n        type: choice\n        options:\n${names.map(name => `          - ${name}\n`).join("")}`);
     assert.doesNotMatch(workflow, /pull_request|workflow_run|issue_comment|\bpush:/);
     assert.match(workflow, /\npermissions:\n  contents: read\n\ndefaults:/, "the workflow's token reads contents and nothing else");
-    assert.equal(workflow.match(/^\s*permissions:/gm).length, 2, "only report_failure may widen the token");
+    assert.equal(workflow.match(/^\s*permissions:/gm).length, 3, "only report_failure and release_token_guard may widen the token");
     const job = name => workflow.slice(workflow.indexOf(`\n  ${name}:\n`) + 1).split(/\n  (?=[a-z_]+:\n)/)[0];
     const jobNames = [...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/^  ([a-z_]+):$/gm)].map(match => match[1]);
-    assert.deepEqual(jobNames, ["schedule_gate", ...names, "report_failure"]);
+    assert.deepEqual(jobNames, ["schedule_gate", ...names.slice(0, -1), "release_token_guard", "release_token_expiry", "report_failure"]);
     // [environment, cron, gated by the variable, stored secrets, the script]
     const expected = {
       test_database_drift: ["test-drift", "0 8 * * *", false, ["SUPABASE_RAG_TEST_DB_URL"], "ci/gitlab/test-drift.sh"],
       contract_canary: ["contracts", "0 9 * * *", true, ["STRIPE_TEST_SECRET_KEY", "ANTHROPIC_API_KEY_TEST"], "pnpm tsx scripts/record-contracts.ts"],
       prod_drift: ["prod-drift", "0 8 * * *", true, ["SUPABASE_PROD_DB_URL", "SUPABASE_RAG_PROD_DB_URL"], "ci/gitlab/prod-drift.sh"],
       supabase_advisor: ["supabase-advisor", "0 9 * * 1", true, ["SUPABASE_ACCESS_TOKEN"], "pnpm tsx scripts/check-supabase-advisors.ts"],
+      // Not a GitLab job: the release token (#665) must be renewed before it expires.
+      release_token_expiry: ["release-automation", "0 8 * * *", true, ["RELEASE_TOKEN"], "node ci/github/token-expiry.mjs"],
     };
     for (const name of names) {
       const [environment, cron, gated, secrets, script] = expected[name], text = job(name);
@@ -270,11 +272,17 @@ try {
       // A gated job reads the gate's validated answer, never the raw variable: `contains()` ignores
       // case and would let a misspelt name leave a job off in silence. The drift job waits on nothing.
       const gate = gated ? ` &&\n      needs.schedule_gate.outputs.${name} == 'true'` : "";
-      assert.ok(text.includes(`${gated ? "    needs: schedule_gate\n" : ""}    if: >-\n      ${gated ? "!cancelled() && " : ""}github.ref_name == github.event.repository.default_branch &&\n      ((github.event_name == 'workflow_dispatch' && inputs.job == '${name}') ||\n      (github.event_name == 'schedule' && github.event.schedule == '${cron}'${gate}))\n`), `${name}: default branch only, its own choice or its own timer${gated ? ", and listed" : ""}`);
+      // The token check names release-automation only after release_token_guard has checked its protection.
+      const guarded = name === "release_token_expiry";
+      const needsLine = guarded ? "    needs: [schedule_gate, release_token_guard]\n" : gated ? "    needs: schedule_gate\n" : "";
+      const guardTerm = guarded ? "needs.release_token_guard.result == 'success' &&\n      " : "";
+      assert.ok(text.includes(`${needsLine}    if: >-\n      ${gated ? "!cancelled() && " : ""}${guardTerm}github.ref_name == github.event.repository.default_branch &&\n      ((github.event_name == 'workflow_dispatch' && inputs.job == '${name}') ||\n      (github.event_name == 'schedule' && github.event.schedule == '${cron}'${gate}))\n`), `${name}: default branch only, its own choice or its own timer${gated ? ", and listed" : ""}`);
       assert.equal(/^    needs:/m.test(text), gated);
       assert.doesNotMatch(text, /vars\.[A-Z]/, "only schedule_gate reads the variable");
       assert.ok(triggers.includes(`- cron: "${cron}"\n`));
-      assert.ok(text.includes(`      - uses: ./.github/actions/setup-job\n        with:\n          job: ${name}\n`));
+      // The token check runs one script of ours and needs no tool profile; it reports a missing token itself.
+      const own = name === "release_token_expiry";
+      assert.equal(text.includes(`      - uses: ./.github/actions/setup-job\n        with:\n          job: ${name}\n`), !own);
       assert.match(text, /persist-credentials: false/);
       assert.deepEqual([...text.matchAll(/secrets\.([A-Z_]+)/g)].map(match => match[1]), secrets, `${name} reads exactly its own secrets`);
       // Each secret reaches one step only, under its own name, and that step is the one that runs the script.
@@ -282,10 +290,17 @@ try {
       assert.equal(steps.length, 1, `${name}: one step holds the secrets`);
       for (const secret of secrets) assert.ok(steps[0].includes(`          ${secret}: \${{ secrets.${secret} }}\n`));
       assert.ok(steps[0].includes(script), `${name} runs its GitLab namesake's command`);
-      assert.ok(steps[0].includes(`        run: |\n          ci/gitlab/require-vars.sh ${secrets.join(" ")}\n`), `${name} must fail on a missing credential before anything else`);
+      if (!own) assert.ok(steps[0].includes(`        run: |\n          ci/gitlab/require-vars.sh ${secrets.join(" ")}\n`), `${name} must fail on a missing credential before anything else`);
       assert.doesNotMatch(text, /continue-on-error|issues: write|GH_TOKEN|github\.token/);
     }
-    assert.equal(workflow.match(/secrets\./g).length, 6);
+    assert.equal(workflow.match(/secrets\./g).length, 7);
+    // The guard runs on the same conditions as the token check, names no Environment and holds no
+    // secret; it only reads the Environment's settings with the workflow's own token.
+    const guard = job("release_token_guard");
+    assert.ok(guard.includes(`    needs: schedule_gate\n    if: >-\n      !cancelled() && github.ref_name == github.event.repository.default_branch &&\n      ((github.event_name == 'workflow_dispatch' && inputs.job == 'release_token_expiry') ||\n      (github.event_name == 'schedule' && github.event.schedule == '0 8 * * *' &&\n      needs.schedule_gate.outputs.release_token_expiry == 'true'))\n`));
+    assert.ok(guard.includes("    permissions:\n      contents: read\n      actions: read\n"));
+    assert.doesNotMatch(guard, /environment:|secrets\.|vars\./);
+    assert.ok(guard.includes("          GH_TOKEN: ${{ github.token }}\n          RELEASE_ACTION: release_token_expiry\n        run: node ci/github/release.mjs require-environment\n"));
     assert.match(job("test_database_drift"), /^      CI_ENVIRONMENT_NAME: monitoring\/test-drift$/m);
     assert.match(job("test_database_drift"), /^      ATC_TEST_DRIFT_TARGETS: rag$/m);
     assert.match(job("contract_canary"), /\n      - run: node ci\/gitlab\/compare-contract-schemas\.mjs tests\/contracts\/fixtures-baseline tests\/contracts\/fixtures contract-drift\.txt\n/);
@@ -297,7 +312,7 @@ try {
     assert.ok(job("supabase_advisor").includes("\n          ci/github/run-withheld.sh supabase_advisor - pnpm tsx scripts/check-supabase-advisors.ts\n"));
     assert.doesNotMatch(job("supabase_advisor"), /upload-artifact/);
     for (const [name, receipt] of [["prod_drift", "ci-receipts/prod-drift-status.tsv"], ["test_database_drift", "ci-receipts/test-drift.json"]]) assert.deepEqual([...job(name).matchAll(/^          path: (.+)$/gm)].map(match => match[1]), [receipt]);
-    for (const name of names.filter(name => name !== "contract_canary")) assert.equal(job(name).match(/\b(pnpm|ci\/gitlab\/(?!require-vars)[a-z-]+\.sh)\b/g).length, 1, `${name} runs its check only through run-withheld.sh`);
+    for (const name of names.filter(name => name !== "contract_canary" && name !== "release_token_expiry")) assert.equal(job(name).match(/\b(pnpm|ci\/gitlab\/(?!require-vars)[a-z-]+\.sh)\b/g).length, 1, `${name} runs its check only through run-withheld.sh`);
     {
       const withheld = (args, script) => {
         const temp = mkdtempSync(path.join(tmp, "withheld-"));
@@ -327,10 +342,12 @@ try {
     for (const name of names.slice(1)) assert.ok(gateJob.includes(`      ${name}: \${{ steps.gate.outputs.${name} }}\n`));
     const { listed, gated: gatedNames } = await import("./scheduled-jobs-gate.mjs");
     assert.deepEqual(gatedNames, names.slice(1));
-    assert.deepEqual(listed(undefined), { contract_canary: false, prod_drift: false, supabase_advisor: false });
+    const off = { contract_canary: false, prod_drift: false, supabase_advisor: false, release_token_expiry: false };
+    assert.deepEqual(listed(undefined), off);
     assert.deepEqual(listed(""), listed(undefined));
-    assert.deepEqual(listed("prod_drift"), { contract_canary: false, prod_drift: true, supabase_advisor: false });
-    assert.deepEqual(listed("supabase_advisor,contract_canary,prod_drift"), { contract_canary: true, prod_drift: true, supabase_advisor: true });
+    assert.deepEqual(listed("prod_drift"), { ...off, prod_drift: true });
+    assert.deepEqual(listed("release_token_expiry"), { ...off, release_token_expiry: true });
+    assert.deepEqual(listed("supabase_advisor,contract_canary,prod_drift"), { ...off, contract_canary: true, prod_drift: true, supabase_advisor: true });
     for (const bad of ["prod_drift, supabase_advisor", " prod_drift", "prod_drift ", "prod-drift", "contracts", "PROD_DRIFT", "Prod_Drift", "prod_drift_x", "xprod_drift", "prod_drift,", ",prod_drift", "prod_drift,,supabase_advisor", "prod_drift;supabase_advisor", "prod_drift\n", "prod_drift,prod_drift", "test_database_drift", "nightly_full_test", "all", "true", ","]) assert.throws(() => listed(bad), /ATC_SCHEDULED_JOBS/, JSON.stringify(bad));
     {
       const gateRun = value => {
@@ -339,16 +356,16 @@ try {
         const result = spawnSync(process.execPath, [path.join(root, "ci/github/scheduled-jobs-gate.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...(value === undefined ? {} : { ATC_SCHEDULED_JOBS: value }) } });
         return { status: result.status, stderr: result.stderr, output: readFileSync(output, "utf8") };
       };
-      assert.deepEqual(gateRun(undefined), { status: 0, stderr: "", output: "contract_canary=false\nprod_drift=false\nsupabase_advisor=false\n" });
-      assert.equal(gateRun("prod_drift").output, "contract_canary=false\nprod_drift=true\nsupabase_advisor=false\n");
+      assert.deepEqual(gateRun(undefined), { status: 0, stderr: "", output: "contract_canary=false\nprod_drift=false\nsupabase_advisor=false\nrelease_token_expiry=false\n" });
+      assert.equal(gateRun("prod_drift").output, "contract_canary=false\nprod_drift=true\nsupabase_advisor=false\nrelease_token_expiry=false\n");
       const refusedGate = gateRun("prod-drift");
       assert.equal(refusedGate.status, 1);
       assert.equal(refusedGate.output, "", "a malformed list must switch nothing on");
-      assert.match(refusedGate.stderr, /^ERROR: ATC_SCHEDULED_JOBS has 1 entry that is not one of: contract_canary, prod_drift, supabase_advisor\./);
+      assert.match(refusedGate.stderr, /^ERROR: ATC_SCHEDULED_JOBS has 1 entry that is not one of: contract_canary, prod_drift, supabase_advisor, release_token_expiry\./);
     }
     assert.doesNotMatch(workflow, /prepare-test-db|db:reset|database-isolation\.sh|renovate/i, "nothing scheduled resets a database or runs Renovate");
     const reporter = job("report_failure");
-    assert.ok(reporter.includes(`    needs: [schedule_gate, ${names.join(", ")}]\n    if: >-\n      always() && github.ref_name == github.event.repository.default_branch &&\n      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))\n`));
+    assert.ok(reporter.includes(`    needs: [schedule_gate, ${[...names.slice(0, -1), "release_token_guard", "release_token_expiry"].join(", ")}]\n    if: >-\n      always() && github.ref_name == github.event.repository.default_branch &&\n      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))\n`));
     assert.ok(reporter.includes("    permissions:\n      contents: read\n      issues: write\n"));
     // Two reporters that looked for a job's open issue at once would each open one.
     assert.ok(reporter.includes("    concurrency:\n      group: scheduled-failure-report\n      cancel-in-progress: false\n"));
@@ -359,7 +376,7 @@ try {
     // The reporter, against a recorded `gh`: one issue per failed job, found again by its title,
     // and nothing in the text but the job's name and the run's address.
     const { failedJobs, report, title, label } = await import("./report-scheduled-failure.mjs");
-    const needs = (results, gate = "success") => JSON.stringify(Object.fromEntries(["schedule_gate", ...names].map((name, index) => [name, { result: [gate, ...results][index], outputs: {} }])));
+    const needs = (results, gate = "success") => JSON.stringify(Object.fromEntries(["schedule_gate", ...names.slice(0, -1), "release_token_guard", "release_token_expiry"].map((name, index) => [name, { result: [gate, ...results][index] ?? "skipped", outputs: {} }])));
     assert.deepEqual(failedJobs(needs(["success", "skipped", "skipped", "skipped"], "failure")), ["schedule_gate"]);
     const runUrl = "https://github.com/example/repo/actions/runs/123";
     assert.deepEqual(failedJobs(needs(["success", "skipped", "skipped", "skipped"])), []);
@@ -388,6 +405,15 @@ try {
       assert.equal(none.calls.length, 0);
     }
   }
+  // A plain YAML value cannot hold ": ". GitHub rejects the whole file, and on push it records a
+  // failed run with no jobs, so the mistake shows only when the workflow is next needed.
+  for (const file of readdirSync(path.join(root, ".github/workflows")).filter(name => name.endsWith(".yaml"))) {
+    for (const line of readFileSync(path.join(root, ".github/workflows", file), "utf8").split("\n")) {
+      const value = line.match(/^\s*(?:- )?[A-Za-z0-9_-]+: (.*)$/)?.[1];
+      if (value && !/^['"|>&*!\[{#]/.test(value)) assert.doesNotMatch(value.replace(/ #.*$/, ""), /: /, `${file}: quote this value: ${line.trim()}`);
+    }
+  }
+  await import("./test-release.mjs");
   console.log("OK: GitHub port — classifier, required-check wiring, comment author filter, context mapping, the integration and scheduled workflows, and the scheduled-failure reporter.");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
