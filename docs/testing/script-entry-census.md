@@ -13,11 +13,12 @@ body whenever the module is loaded.
 ## Decisions
 
 - **Unguarded, package.json-invoked scripts (21 at #623 filing).** Seventeen have a top-level `main()` and several were imported by unit
-  tests, so importing them ran the whole check as a side effect (the opposite failure direction from the alias skip #563 fixed). Those
-  seventeen now carry the guard (guarded count 36 -> 53, `toBe(53)` in main-guard-alias.test.ts). Four stay unguarded on purpose:
-  `db-reset.ts` and `ci-reset-test-db.ts` (a unit test executes their source as a script and needs main() to run on load) and
+  tests, so importing them ran the whole check as a side effect (the opposite failure direction from the alias skip #563 fixed). Sixteen
+  of those now carry the guard (guarded count 36 -> 52, `toBe(52)` in main-guard-alias.test.ts). Five stay unguarded:
+  `db-reset.ts` and `ci-reset-test-db.ts` (a unit test executes their source as a script and needs main() to run on load);
   `check-auth-error-adoption.mjs` / `check-page-service-role.mjs` (top-level statement bodies that nothing imports, so there is no
-  run-on-import failure to fix). Reasons are repeated in the table.
+  run-on-import failure to fix); and `check-policy-snapshot.ts` (guard wanted, but the file is byte-pinned in the CI pipeline
+  contract, so guarding it needs a reviewed contract refresh, tracked as a follow-up). Reasons are repeated in the table.
 - **Guarded scripts with no literal package.json/.gitlab-ci.yml caller (6 at #623 filing).** Each is classified in the table: two are
   invoked indirectly through ci/gitlab helpers, four are operator-run tools.
 - **Other unguarded, uncalled scripts** are classified in the table too. `ci-decide-tests.mjs` is legacy (only the suspended-host
@@ -60,7 +61,7 @@ body whenever the module is loaded.
 | `scripts/check-page-service-role.mjs` | CLI entry point (UNGUARDED) | pkg:check:page-service-role | UNGUARDED BY DECISION: same as check-auth-error-adoption.mjs. |
 | `scripts/check-permission-matrix.ts` | CLI entry point (guarded) | pkg:check:permission-matrix |  |
 | `scripts/check-pii-columns.mjs` | CLI entry point (guarded) | pkg:check:pii-columns |  |
-| `scripts/check-policy-snapshot.ts` | CLI entry point (guarded) | pkg:check:policy-snapshot<br>ci:ci/gitlab/pipeline-contract.json |  |
+| `scripts/check-policy-snapshot.ts` | CLI entry point (guarded) | pkg:check:policy-snapshot<br>ci:ci/gitlab/pipeline-contract.json | UNGUARDED, guard wanted but deferred: byte-pinned in the CI pipeline contract, so guarding it needs a reviewed contract refresh (follow-up). A unit test imports it, so it runs main() on import today. |
 | `scripts/check-rls-policy-semantics.ts` | CLI entry point (guarded) | pkg:check:rls-policy-semantics |  |
 | `scripts/check-schema-drift.ts` | CLI entry point (guarded) | pkg:check:schema-drift<br>pkg:check:schema-drift:main<br>pkg:check:schema-drift:rag<br>ci:ci/gitlab/deploy-production.sh<br>ci:ci/gitlab/deploy-staging.sh |  |
 | `scripts/check-serial-await-in-loop.ts` | CLI entry point (guarded) | pkg:check:serial-await |  |
