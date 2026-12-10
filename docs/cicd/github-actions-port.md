@@ -73,13 +73,25 @@ workflow. Nothing checks that yet.
        addresses are still required (GitLab's behaviour), and with it a stored main address is
        refused, so the line has to be deleted when #689 is resolved. An unset RAG address fails
        both checks: with an explicit target, "no target checked" is a failure.
-     - **Reset guard (#685):** `prepare-test-db.sh` now asks `ci/gitlab/reset-target-guard.mjs`
-       before its first database command. A URL that names the project in
-       `ATC_SHARED_RAG_PROJECT_REF` is refused under either target, and a RAG URL that is not the
-       job's own local service is refused when that variable is unset. No job on GitHub prepares
-       a remote database today (`database_isolation` prepares its own, at `docker:15432`), so
-       the variable is not set anywhere yet: the scheduled jobs (#666), and GitLab's nightly job
-       if it is ever run again, must supply it or their RAG preparation fails closed.
+     - **Reset guard (#685):** `prepare-test-db.sh` asks `ci/gitlab/reset-target-guard.mjs`
+       before its first database command, and `scripts/ci-reset-test-db.ts` asks it again before
+       it connects. The URL decides, never the target or the variable's name:
+       - the job's own local database (`docker`, `localhost`, `127.0.0.1`, `[::1]`) is allowed;
+       - any other database is refused under either target unless `ATC_SHARED_RAG_PROJECT_REF`
+         names the shared RAG project, the URL shows which Supabase project it reaches (a direct
+         `db.<reference>.supabase.co` host, or a pooler host with the reference in the user
+         name), and that project is a different one;
+       - a URL that contains the shared reference anywhere is refused;
+       - a URL that the reset client could read differently from the guard is refused: any
+         parameters or fragment, more than one `@`, several hosts, a percent-encoded host. A raw
+         IP address or an unfamiliar host name shows no project, so it is refused too.
+
+       The reference is not committed here. No job on GitHub prepares a remote database today
+       (`database_isolation` prepares its own, at `docker:15432`), so the variable is set
+       nowhere yet. **Any job that resets a remote database must set it** — the scheduled jobs
+       (#666), and GitLab's nightly job if it is ever run again — or both its main and RAG
+       preparation fail closed. A test database URL stored with `?sslmode=…` or other
+       parameters has to be stored without them.
      - **Observed** in the sandbox, with the drift job alone and the sandbox-only changes
        described for `e2e_local`: run 48466592315 printed `[rag] no drift` for both checks and the
        not-checked notice (receipt `rls: 0, grants: 0`); run 48466884493, with two lines added to
@@ -232,7 +244,8 @@ unit test: the sandbox runs above are their only proof.
 - #684 — the tool profiles' Debian package pins can vanish from the live repositories; the Postgres
   client now comes from the apt archive, the rest does not.
 - #685 — the CI variable `SUPABASE_RAG_TEST_DB_URL` names the shared RAG database. Decided:
-  read-only check through a no-privilege login, with a reset guard in `prepare-test-db.sh`.
+  read-only check through a no-privilege login, with a reset guard in `prepare-test-db.sh` and
+  `scripts/ci-reset-test-db.ts`.
 - #665 — stage 3: staging/production deploy and release automation. Until it lands, a production
   release is manual and operator-approved (D-411).
 - #666 — stage 4: scheduled jobs; Dependabot or Renovate.

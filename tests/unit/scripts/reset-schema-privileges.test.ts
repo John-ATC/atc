@@ -4,9 +4,10 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { psqlInvocation } from "../../../scripts/lib/psql-invocation";
+import { resetRefusal } from "../../../ci/gitlab/reset-target-guard.mjs";
 
 const root = path.resolve(import.meta.dirname, "../../..");
-const ownerUrl = "postgresql://schema_owner:fixture-password@database.invalid:5432/reset_fixture";
+const ownerUrl = "postgresql://schema_owner:fixture-password@docker:15432/reset_fixture";
 const producers = [
   { script: "ci-reset-test-db.ts", target: "main" },
   { script: "ci-reset-test-db.ts", target: "rag" },
@@ -31,6 +32,8 @@ async function executeProducer(source: string, script: string, target: string) {
     "node:path": { join: path.join },
     "./lib/redact-secrets": { redactSecrets: () => "redacted" },
     "./lib/psql-invocation": { psqlInvocation },
+    // The real guard (#685): the fixture URL is the job's own local database, the only kind it lets through unasked.
+    "../ci/gitlab/reset-target-guard.mjs": { resetRefusal },
   };
   const compiled = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: false },

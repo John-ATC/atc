@@ -57,6 +57,7 @@
 
 import postgres from "postgres";
 import { redactSecrets } from "./lib/redact-secrets";
+import { resetRefusal } from "../ci/gitlab/reset-target-guard.mjs";
 
 type Target = "main" | "rag";
 
@@ -86,6 +87,14 @@ if (!dbUrl) {
     `ci-reset-test-db: RESET_TARGET_DB_URL not set — skipping ${target} reset (Dependabot / secret-less run).`,
   );
   process.exit(0);
+}
+
+// Asked here as well as in ci/gitlab/prepare-test-db.sh, so no caller can reach the reset without
+// it: the RAG database behind a TEST-named variable is the shared, live one (#685).
+const refusal = resetRefusal(target, dbUrl, process.env.ATC_SHARED_RAG_PROJECT_REF);
+if (refusal) {
+  console.error(`ci-reset-test-db: refusing to reset the ${target} database: ${refusal} (#685).`);
+  process.exit(1);
 }
 
 async function main(): Promise<void> {

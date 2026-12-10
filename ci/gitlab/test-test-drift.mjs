@@ -88,38 +88,72 @@ fs.appendFileSync("commands",command+"\\n"); process.exit(Number(e[command.start
   // Without the request, a missing main URL still fails: both-target behaviour is unchanged.
   assert.notEqual(spawnSync("bash", ["ci/gitlab/test-drift.sh"], { cwd: temp, env: { ...env, SUPABASE_TEST_DB_URL: undefined }, encoding: "utf8" }).status, 0); count++;
 
-  // The shared RAG database is refused for a reset by what the URL names (#685), and a remote RAG
-  // URL is refused outright when nothing says which project is the shared one.
+  // #685: a reset is judged by what every reader of the URL will connect to. Only the job's own
+  // local database passes without ATC_SHARED_RAG_PROJECT_REF; a remote one passes only when that
+  // variable is set and the URL shows a single, different project. The target name decides nothing.
   const ref = "abcdefghijklmnopqrst", other = "zyxwvutsrqponmlkjihg";
   const pooler = project => `postgresql://postgres.${project}:pw@aws-0-eu.pooler.supabase.com:5432/postgres`;
   const direct = project => `postgresql://postgres:pw@db.${project}.supabase.co:5432/postgres`;
-  for (const [target, url, shared, refused] of [
-    ["rag", "postgresql://postgres:pw@docker:15432/atc_rag_test", undefined, false],
-    ["main", "postgresql://postgres:pw@docker:15432/postgres", undefined, false],
-    ["rag", "postgresql://postgres:pw@docker:15432/atc_rag_test", ref, false],
-    ["rag", pooler(other), ref, false], ["rag", direct(other), ref, false], ["main", pooler(other), undefined, false],
-    ["rag", pooler(ref), ref, true], ["rag", direct(ref), ref, true], ["rag", direct(ref).replace(ref, ref.toUpperCase()), ref, true],
-    ["rag", pooler(ref).replace(".", "%2E"), ref, true],
-    // The shared project is refused under either name: handing it over as "main" changes nothing.
-    ["main", pooler(ref), ref, true], ["main", direct(ref), ref, true],
-    ["rag", pooler(other), undefined, true], ["rag", pooler(other), "", true], ["rag", "postgresql://rag.invalid/rag", undefined, true],
-    ["rag", pooler(other), "not-a-reference", true], ["rag", "not a url", ref, true], ["rag", undefined, ref, true],
-    ["rag", "https://docker:15432/x", ref, true], ["other", pooler(other), ref, true],
-  ]) {
+  const owned = "postgresql://postgres:pw@docker:15432/atc_test";
+  const rows = [];
+  for (const target of ["main", "rag"]) {
+    rows.push(
+      // The job's own database, with and without the variable.
+      [target, owned, undefined, false], [target, owned, ref, false], [target, owned, "", false],
+      [target, "postgres://postgres:pw@localhost:54322/postgres", undefined, false],
+      [target, "postgresql://postgres:pw@127.0.0.1/postgres", undefined, false], [target, "postgresql://postgres:pw@[::1]:5432/postgres", undefined, false],
+      // Another project, named and readable.
+      [target, pooler(other), ref, false], [target, direct(other), ref, false],
+      // The shared project, in every place its reference can sit.
+      [target, pooler(ref), ref, true], [target, direct(ref), ref, true], [target, direct(ref).replace(ref, ref.toUpperCase()), ref, true],
+      [target, pooler(ref).replace(".", "%2E"), ref, true], [target, `postgresql://postgres:pw@docker:15432/${ref}`, ref, true],
+      // Variable unset or empty: nothing remote, the shared project included, under either target.
+      [target, pooler(ref), undefined, true], [target, direct(ref), undefined, true], [target, pooler(other), undefined, true],
+      [target, direct(other), "", true], [target, "postgresql://db.invalid/postgres", undefined, true],
+      // What the reset client reads differently from Node: a second @, several hosts, an encoded host.
+      [target, `postgresql://postgres:pw@docker:15432@db.${ref}.supabase.co/postgres`, other, true],
+      [target, `postgresql://postgres:p@w@docker:15432/postgres`, undefined, true],
+      [target, `postgresql://postgres:pw@docker:15432,db.${other}.supabase.co:5432/postgres`, undefined, true],
+      [target, `postgresql://postgres:pw@db.${other}.supabase.co,db.${other}.supabase.co/postgres`, ref, true],
+      [target, "postgresql://postgres:pw@dock%65r:15432/postgres", undefined, true],
+      // Parameters and fragments can replace the host.
+      [target, `${owned}?host=db.${other}.supabase.co`, undefined, true], [target, `${owned}?hostaddr=203.0.113.7`, undefined, true],
+      [target, `${owned}?service=shared`, undefined, true], [target, `${direct(other)}?sslmode=require`, ref, true], [target, `${owned}#x`, undefined, true],
+      // A raw address or an unfamiliar name shows no project.
+      [target, "postgresql://postgres:pw@203.0.113.7:5432/postgres", ref, true], [target, "postgresql://postgres:pw@[2001:db8::1]:5432/postgres", ref, true],
+      [target, "postgresql://postgres:pw@2130706433/postgres", ref, true], [target, "postgresql://postgres:pw@0x7f.1/postgres", undefined, true],
+      [target, "postgresql://postgres:pw@[0:0:0:0:0:0:0:1]/postgres", undefined, true], [target, "postgresql://postgres:pw@localhost.:5432/postgres", undefined, true],
+      [target, "postgresql://postgres:pw@db.invalid:5432/postgres", ref, true], [target, `postgresql://postgres:pw@aws-0-eu.pooler.supabase.com:5432/postgres`, ref, true],
+      [target, `postgresql://postgres.${other}:pw@pooler.invalid:5432/postgres`, ref, true],
+      // Not a usable URL or reference at all.
+      [target, pooler(other), "not-a-reference", true], [target, "not a url", ref, true], [target, undefined, ref, true], [target, "", undefined, true],
+      [target, "https://docker:15432/x", ref, true], [target, "postgresql://postgres:pw@docker:15432/a b", undefined, true],
+      [target, "postgresql://postgres:pw@docker\\@db.invalid/postgres", undefined, true], [target, "postgresql://postgres:%E0%A4%A@docker/postgres", undefined, true],
+    );
+  }
+  rows.push(["other", owned, ref, true], [undefined, owned, ref, true]);
+  for (const [target, url, shared, refused] of rows) {
     const reason = resetRefusal(target, url, shared);
-    assert.equal(reason !== null, refused, `${target} ${shared}: ${reason}`);
-    if (reason) for (const secretish of ["pw", ref, other, "supabase"]) assert.ok(!reason.includes(secretish), "a refusal must not quote the URL");
+    assert.equal(reason !== null, refused, `${target} ${shared} ${rows.findIndex(row => row[1] === url)}: ${reason}`);
+    if (reason) for (const part of ["pw", ref, other, "supabase", "docker", "invalid", "203.0", "://"]) assert.ok(!reason.includes(part), "a refusal must not quote the URL");
     count++;
   }
   const guard = (target, extra) => spawnSync(process.execPath, [path.join(root, "ci/gitlab/reset-target-guard.mjs"), target], { env: { PATH: clean.PATH, ...extra }, encoding: "utf8" });
-  assert.equal(guard("rag", { RESET_GUARD_DB_URL: "postgresql://postgres:pw@docker:15432/atc_rag_test" }).status, 0);
-  for (const extra of [{ RESET_GUARD_DB_URL: pooler(ref), ATC_SHARED_RAG_PROJECT_REF: ref }, { RESET_GUARD_DB_URL: pooler(other) }, {}]) {
-    const refused = guard("rag", extra);
+  for (const target of ["main", "rag"]) { assert.equal(guard(target, { RESET_GUARD_DB_URL: owned }).status, 0); count++; }
+  for (const [target, extra] of [
+    ["rag", { RESET_GUARD_DB_URL: pooler(ref), ATC_SHARED_RAG_PROJECT_REF: ref }], ["rag", { RESET_GUARD_DB_URL: pooler(other) }],
+    ["main", { RESET_GUARD_DB_URL: pooler(ref) }], ["main", { RESET_GUARD_DB_URL: direct(other) }], ["rag", {}],
+  ]) {
+    const refused = guard(target, extra);
     assert.equal(refused.status, 1);
-    assert.match(refused.stderr, /^ERROR: refusing to reset the rag database: .+\(#685\)\.$/m);
-    assert.doesNotMatch(refused.stdout + refused.stderr, /postgres(ql)?:\/\/|pooler/);
+    assert.match(refused.stderr, new RegExp(`^ERROR: refusing to reset the ${target} database: .+\\(#685\\)\\.$`, "m"));
+    assert.doesNotMatch(refused.stdout + refused.stderr, /postgres(ql)?:\/\/|pooler|supabase\.co/);
     count++;
   }
+  // The reset itself asks too, before it opens a connection, so no caller can skip the guard.
+  const reset = readFileSync(path.join(root, "scripts/ci-reset-test-db.ts"), "utf8");
+  const asked = reset.indexOf("resetRefusal(target, dbUrl, process.env.ATC_SHARED_RAG_PROJECT_REF)");
+  assert.ok(asked > 0 && asked < reset.indexOf("postgres(dbUrl"), "ci-reset-test-db.ts must ask the guard before it connects"); count++;
   // The guard has to stand before the first command that reaches the database.
   const preparation = readFileSync(path.join(root, "ci/gitlab/prepare-test-db.sh"), "utf8");
   const guardAt = preparation.indexOf('RESET_GUARD_DB_URL="$database_url" node "$script_dir/reset-target-guard.mjs" "$target"\n');

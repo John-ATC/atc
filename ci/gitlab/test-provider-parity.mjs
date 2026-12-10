@@ -24,12 +24,12 @@ const env = {
   REAL_TSX_LOADER: tsx, REAL_NODE: process.execPath, TRACE_FILE: path.join(temp, "trace.jsonl"),
   ATC_SUPABASE_CLI_VERSION: "2.50.5", CI_PIPELINE_SOURCE: "schedule", ATC_SCHEDULE_KIND: "nightly",
   CI_COMMIT_REF_PROTECTED: "true", CI_COMMIT_BRANCH: "trunk", CI_DEFAULT_BRANCH: "trunk",
-  SUPABASE_TEST_DB_URL: "postgresql://test.invalid/main", SUPABASE_RAG_TEST_DB_URL: "postgresql://test.invalid/rag",
+  SUPABASE_TEST_DB_URL: "postgresql://postgres:fixture@db.zyxwvutsrqponmlkjihg.supabase.co:5432/main", SUPABASE_RAG_TEST_DB_URL: "postgresql://postgres:fixture@db.zyxwvutsrqponmlkjihh.supabase.co:5432/rag",
   NEXT_PUBLIC_SUPABASE_URL: "https://test.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture-anon",
   SUPABASE_SERVICE_ROLE_KEY: "fixture-service", APP_BASE_URL: "https://app.invalid",
   STRIPE_TEST_SECRET_KEY: "fixture-stripe", STRIPE_WEBHOOK_SECRET: "fixture-webhook",
   SUPABASE_PROD_DB_URL: "postgresql://prod.invalid/main", SUPABASE_RAG_PROD_DB_URL: "postgresql://prod.invalid/rag",
-  // Names the shared RAG project (#685); the fixture's RAG URL above is a different, remote one.
+  // Names the shared RAG project (#685); the fixture's URLs above name two other projects.
   ATC_SHARED_RAG_PROJECT_REF: "abcdefghijklmnopqrst",
 };
 function run(command, args, overrides = {}, expected = 0) {
@@ -143,12 +143,14 @@ try {
     const statuses = readFileSync(path.join(repo, "ci-receipts/prod-drift-status.tsv"), "utf8");
     if (fail) assert.ok(statuses.includes(`${fail}\t29`));
   }
-  // #685: the shared RAG database is never prepared, whichever target it is offered as, and a
-  // remote RAG URL is not prepared when nothing names the shared project. No command may run.
-  const shared = `postgresql://postgres.${env.ATC_SHARED_RAG_PROJECT_REF}:fixture@pooler.invalid:5432/rag`;
+  // #685: the shared RAG database is never prepared, whichever target it is offered as, and no
+  // remote URL is prepared under either target when nothing names the shared project. No command may run.
+  const shared = `postgresql://postgres.${env.ATC_SHARED_RAG_PROJECT_REF}:fixture@aws-0-eu.pooler.supabase.com:5432/postgres`;
   for (const [target, overrides] of [
     ["rag", { SUPABASE_RAG_DB_URL: shared }], ["main", { SUPABASE_DB_URL: shared }],
     ["rag", { SUPABASE_RAG_DB_URL: env.SUPABASE_RAG_TEST_DB_URL, ATC_SHARED_RAG_PROJECT_REF: undefined }],
+    ["main", { SUPABASE_DB_URL: env.SUPABASE_TEST_DB_URL, ATC_SHARED_RAG_PROJECT_REF: undefined }],
+    ["main", { SUPABASE_DB_URL: shared, ATC_SHARED_RAG_PROJECT_REF: undefined }],
   ]) {
     writeFileSync(env.TRACE_FILE, "");
     const refused = spawnSync("bash", ["ci/gitlab/prepare-test-db.sh", target], { cwd: repo, env: { ...env, ...main, ...overrides }, encoding: "utf8" });
