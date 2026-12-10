@@ -4,6 +4,7 @@ Keep the nightly DB-backed suites on the dedicated test/staging database and rec
 
 **Owner:** operator (platform/infra) — not automatable; every recovery step needs the Supabase dashboard or the store that holds the nightly job's variables (GitLab CI/CD variables, environment `nightly-tests`).
 **Status:** COMPLETED by D-257; issue #386 is closed. Retain this as the credential-rotation and disaster-recovery procedure.
+**Current state:** per #689 (open), the database that GitLab's `SUPABASE_TEST_DB_URL` names did not accept connections when last checked (2026-12-09), so no main test database is reachable today; `docs/cicd/github-actions-port.md` records the same. Step 1 below is what would restore one.
 **Refs:** D-112, D-257, PR #385, issue #386.
 
 ---
@@ -69,7 +70,7 @@ The nightly job (`nightly_full_test` in `.gitlab-ci.yml`) reads these as GitLab 
 
 `SUPABASE_RAG_TEST_DB_URL` and `ANTHROPIC_API_KEY_TEST` are read by the same job but are not part of this procedure: it replaces the main test project only. (On GitLab `SUPABASE_RAG_TEST_DB_URL` names the shared, live RAG database, #685; see `docs/cicd/github-actions-port.md`.)
 
-The four names above are the ones `ci/gitlab/nightly-tests.sh` reads, directly (`SUPABASE_TEST_DB_URL`) or through the preflight `scripts/check-critical-rag-db.ts` it runs (the other three). The names and the `nightly-tests` scope come from the scripts, `.gitlab-ci.yml` and `ci/gitlab/README.txt`; whether the GitLab project actually holds them there has not been checked (that needs the GitLab project settings). The legacy GitHub Actions repo secrets `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, `SUPABASE_TEST_SERVICE_KEY` and `SUPABASE_TEST_DB_URL` were read only by the frozen workflow and no longer affect the nightly (the GitLab variable `SUPABASE_TEST_DB_URL` above is a different store). `SUPABASE_TEST_URL` and `SUPABASE_TEST_ANON_KEY` are still read by the GitLab staging deploy (`ci/gitlab/deploy-staging.sh`), a different job and environment.
+The four names above are the ones `ci/gitlab/nightly-tests.sh` reads, directly (`SUPABASE_TEST_DB_URL`) or through the preflight `scripts/check-critical-rag-db.ts` it runs (the other three). The names and the `nightly-tests` scope come from the scripts, `.gitlab-ci.yml` and `ci/gitlab/README.txt`; whether the GitLab project actually holds them there has not been checked (that needs the GitLab project settings). The legacy GitHub Actions repo secrets `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, `SUPABASE_TEST_SERVICE_KEY` and `SUPABASE_TEST_DB_URL` were read only by the frozen legacy workflows (`ci/legacy-github-workflows/nightly-full-test.yml` and `deploy.yml`) and no longer affect the nightly (the GitLab variable `SUPABASE_TEST_DB_URL` above is a different store). `SUPABASE_TEST_URL` and `SUPABASE_TEST_ANON_KEY` are still read by the GitLab staging deploy (`ci/gitlab/deploy-staging.sh`), a different job and environment.
 
 A remote database is reset only if `ATC_SHARED_RAG_PROJECT_REF` is set and the URL shows it is a different project (`ci/gitlab/reset-target-guard.mjs`, #685); `.gitlab-ci.yml` does not set it, so it would have to be a GitLab variable (whether one exists has not been checked). Without it the job's preparation stage refuses the new project's URL.
 
@@ -92,7 +93,7 @@ Treat all four values as secrets: paste them straight into the GitLab variable s
 - [ ] New test project exists in us-east-1 with the prod-matching schema applied.
 - [ ] The four variables in step 2 resolve to the new project.
 - [ ] `SUPABASE_TEST_DB_URL` is the session-mode pooler URL on port 5432 (not the IPv6 direct connection; reachability from the runner is unverified, see the caveat).
-- [ ] A nightly run started as in step 4 is green, with the DB-backed suites executing (not skipped).
+- [ ] Not checkable today: a green nightly run with the DB-backed suites executing (not skipped), as in step 4. Until #666 ports or replaces the job, confirm the new project another way, for example by running the seed and a DB-backed suite against it by hand.
 
 ## Rollback
 

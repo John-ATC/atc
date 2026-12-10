@@ -60,7 +60,11 @@ Migrations are applied to prod by the GitLab `deploy_production` job
      GitLab merge request from `merge-back/x.y.z` into `dev` (#652). That job belongs to
      the unported GitLab release pipeline (#665). Until #665 lands, fixes made on a release
      branch return to `dev` through a GitHub pull request, agreed with the operator; no
-     GitHub automation checks it.
+     GitHub automation checks it. The GitLab job never looks at GitHub pull requests: it
+     exits 0 only when the release commit is already an ancestor of GitLab's `dev` (a merged
+     merge-back PR copied to GitLab's `dev` by the mirror push satisfies that only if the
+     release commit is in its history, which a squash merge would not give), and otherwise
+     it fails for want of a merged GitLab merge request.
 
 Because migration-apply happens *inside* the approved prod deploy, schema changes
 ship with the code that needs them — one approval, one ledger-correct apply.

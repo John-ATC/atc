@@ -11,7 +11,7 @@ A full inventory of every automated check, test process, and code-review subagen
 | TypeScript typecheck | Static analysis | **Universal** | PR CI |
 | ESLint (+ custom rules) | Static analysis | Universal core; rules project-specific | PR CI |
 | Vitest unit tests | Testing | **Universal** | PR CI |
-| Secret scan (GitGuardian) | Security | **Universal** | PR CI |
+| Secret scan (GitGuardian) | Security | **Universal** | PR CI (`secret_scan`, gitleaks, in `verify`) |
 | CVE scan (`pnpm audit`) | Security | **Universal** | PR CI |
 | SonarCloud | Static analysis / security | **Universal** | PR CI |
 | CodeQL | Static analysis / security | **Universal** | Archived; see §7 |
@@ -22,17 +22,17 @@ A full inventory of every automated check, test process, and code-review subagen
 | d091-reviewer subagent | Code review | **Universal for Supabase+Next.js+AI**; partially universal | Every PR |
 | pre-pr-reviewer subagent | Code review | **Universal** | Every PR |
 | pr-audit-section-check (historical; live gate is `audit_marker_gate`, §13) | Process enforcement | **Universal** (with audit subagents) | PR CI |
-| Dependency ignore watch | Dependency hygiene | Universal when you hold back major bumps | Monthly cron |
+| Dependency ignore watch | Dependency hygiene | Universal when you hold back major bumps | Archived; no schedule runs it today (§29) |
 | Dependabot + cooldown + automerge (historical, §14) | Dependency hygiene | **Universal** | Daily (paused, #666) |
 | Dependabot regression detector (historical, §15) | Dependency hygiene | Universal | On Dependabot PR (archived) |
-| RLS snapshot + diff | DB security | **Supabase multi-tenant apps** | PR CI |
-| Grants snapshot + diff | DB security | **Supabase apps** | PR CI |
+| RLS snapshot + diff | DB security | **Supabase multi-tenant apps** | PR: DB-free `check:policy-snapshot`; DB diff after merge, not on PRs (§16) |
+| Grants snapshot + diff | DB security | **Supabase apps** | After merge, not on PRs (§16) |
 | Dropped column reader guard | DB migration safety | Supabase JS or any string-query ORM | PR CI |
-| Page service-role guard | Auth / privilege escalation | Next.js App Router + Supabase service role | PR CI |
+| Page service-role guard | Auth / privilege escalation | Next.js App Router + Supabase service role | PR CI via its Vitest test (`unit_tests`); the script runs in local `pnpm verify` |
 | Auth error adoption check | API consistency | Apps with centralized auth error handler | PR CI |
-| Cross-tenant probe | Tenant isolation | **Any multi-tenant SaaS** | PR CI + nightly |
-| Nightly full test suite | Integration testing | Apps with DB-backed nightly tests | Nightly cron |
-| Contracts canary | API drift detection | Apps with recorded API fixtures | Nightly cron |
+| Cross-tenant probe | Tenant isolation | **Any multi-tenant SaaS** | After merge, in `database_isolation` on pushes to `dev` and release branches (red until #696); not on PRs, no nightly run |
+| Nightly full test suite | Integration testing | Apps with DB-backed nightly tests | Not scheduled today: `nightly_full_test` is unported (#666) |
+| Contracts canary | API drift detection | Apps with recorded API fixtures | Daily on GitHub (`scheduled.yaml`), switched off until credentials are stored (#666) |
 | Stryker mutation testing | Test quality | Apps wanting to validate test effectiveness | On-demand |
 
 ---
@@ -298,20 +298,20 @@ These checks apply to any application using Supabase with multi-tenant row-level
 
 ### 16. RLS Snapshot + Diff
 
-**What it does:** Captures a snapshot of all Row-Level Security policies in the Supabase database and compares them on every PR. Fails (or warns on dev) if policies drifted without an intentional migration.
+**What it does:** Captures a snapshot of all Row-Level Security policies in the Supabase database and compares them with the committed snapshot. Flags policies that drifted without an intentional migration. The DB comparison runs after merge, not on pull requests (see CI behavior).
 
 **Implementation:**
 ```bash
 # Capture snapshot
 pnpm rls:snapshot        # writes db/rls-snapshot-main.sql + db/rls-snapshot-rag.sql
 
-# Check drift on PR
+# Check drift against a database
 pnpm rls:check           # fails if current DB policies != snapshot file
 ```
 - `scripts/rls-snapshot.ts` — connects to Supabase, queries `pg_policies`, writes SQL
 - `scripts/rls-snapshot-diff.ts` — diffs current policies against committed snapshot
 
-**CI behavior:** Fails the PR if drift is detected. Developer must run `pnpm rls:snapshot`, review the diff, and commit the updated snapshot file.
+**CI behavior:** On a PR, only the DB-free `check:policy-snapshot` guard runs (in `verify`): it fails when a policy migration does not change its snapshot. `pnpm rls:check` and `pnpm grants:check` run after merge on pushes to `dev` and release branches in `database_isolation` (main and RAG, in a job-local database), and in `test_database_drift` (RAG only, #689; also daily on a timer); neither blocks a PR. Developer must run `pnpm rls:snapshot`, review the diff, and commit the updated snapshot file.
 
 **New project notes:** Apply to any Supabase project with RLS. For a new travel agency app: copy scripts verbatim; update the target project IDs in the Supabase MCP configuration.
 
@@ -409,7 +409,7 @@ These apply to any application with strict tenant isolation requirements — not
 **Implementation:**
 - `tests/security/cross-tenant-probe.test.ts` — route enumerator + fixture-based probe
 - `tests/security/cross-tenant-allowlist.json` — routes that legitimately return 2xx without tenant auth (public endpoints)
-- Runs in CI as the `Cross-Tenant Probe` step
+- Runs after merge as the `cross-tenant` family of `database_isolation` (`pnpm test:cross-tenant`, `.github/workflows/integration.yaml`), not on pull requests
 
 **Current state:** The uninterrupted RLS holder rebuilds the main and RAG test databases and always runs route enumeration. Main/RAG live acceptance remains mandatory for human CI. Until #1913 provisions a compatible test-DB-bound host, an absent app host produces an explicit `host-unavailable` receipt that claims no live cross-tenant acceptance. Historically, Dependabot had a separate secret-less exemption (GitHub-era; no current Dependabot workflow). When live mode is configured, the event SHA attests the checked-out probe and rebuilt test databases, while the shared application host revision remains explicitly unverified outside the release staging health-SHA check.
 
