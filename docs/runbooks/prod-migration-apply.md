@@ -22,10 +22,14 @@ Migrations are applied to prod by the GitLab `deploy_production` job
 
 1. Cut a release with the `create-release` web pipeline (`ATC_MANUAL_JOB=create-release`,
    `RELEASE_VERSION=x.y.z`). It pushes `release/x.y.z` from `dev` and triggers its pipeline.
-2. The triggered release pipeline runs the jobs `deploy_production` lists in its
+2. The triggered release pipeline holds the jobs `deploy_production` lists in its
    `needs`: `guards_build`, `typecheck`, `lint`, `unit_tests`, `secret_scan`,
    `cve_scan`, `contract_tests`, `semgrep_source_analysis`,
    `gitlab_migration_validation`, `database_isolation` and `deploy_staging`.
+   `database_isolation` and `deploy_staging` are themselves manual jobs on a
+   release pipeline (`when: manual`, `allow_failure: false`), so the operator
+   plays three jobs in order: `database_isolation`, `deploy_staging`, then
+   `deploy_production`.
 3. `deploy_production` waits on **all** of those jobs directly (#1349). If any
    fails, prod is blocked. Staging is **not** optional on this pipeline: the
    job's rules offer it only when `STAGING_PIPELINE_ENABLED` is `"true"` on a
@@ -34,14 +38,15 @@ Migrations are applied to prod by the GitLab `deploy_production` job
    (`ci-receipts/staging.sha`). The job also checks `database_isolation`'s
    receipt (`ci-receipts/database.sha`) against the release commit first.
 
-   **Gates the pre-2026-10 GitHub deploy had that this pipeline does not:** the
-   cross-tenant probe and the RLS snapshot diff are **not** in
-   `deploy_production`'s `needs`. `pnpm test:cross-tenant` runs only in the
-   nightly script (`ci/gitlab/nightly-tests.sh`), and no GitLab job in
-   `.gitlab-ci.yml` runs an RLS snapshot diff. #409 tracks running the critical
-   integration suites before merge instead of nightly only. Do not read a green
-   release pipeline as proof of either check.
-4. `deploy_production` then **waits for the operator to play it**.
+   **Where the RLS snapshot diff and the cross-tenant probe run.** The
+   pre-2026-10 GitHub deploy had them as jobs of their own (`rls-snapshot-diff`,
+   `cross-tenant-probe`). Neither name is in `deploy_production`'s `needs`, but
+   both checks still gate production: `database_isolation` runs
+   `ci/gitlab/database-isolation.sh`, which runs `pnpm rls:check`
+   (`scripts/rls-snapshot-diff.ts`), `pnpm grants:check`, the RLS and Stripe
+   webhook integration tests, and `pnpm test:cross-tenant` (the same list is in
+   `ci/gitlab/isolation-checks.mjs` for the owned-isolation path).
+4. `deploy_production` then **waits for the operator to play it**, as the last of the three manual jobs.
 5. Once played, `ci/gitlab/deploy-production.sh` runs, in order:
    - `supabase db push --include-all --db-url "$SUPABASE_PROD_DB_URL"` (from `apps/main`) — applies every
      pending migration **and records each in the `schema_migrations` ledger**.
@@ -95,7 +100,7 @@ migrations is prohibited.
 
 ## Out-of-band drift detection
 
-`prod-drift-check.yml` (nightly, read-only) diffs prod grants/RLS against the
+The GitLab `prod_drift` scheduled job (`ci/gitlab/prod-drift.sh`; history: `prod-drift-check.yml` until 2026-10, not ported to GitHub Actions yet, #666) is nightly and read-only. It diffs prod grants/RLS against the
 committed baselines and opens a deduped `prod-drift` issue on divergence. It's
 decoupled from releases and from `STAGING_PIPELINE_ENABLED`, so manual changes to
 prod surface even when no release is in flight (D-289).

@@ -77,7 +77,7 @@ Treat all four values as secrets: paste them straight into the GitHub secret sto
 
 ### 4. Dispatch the nightly once and confirm green
 
-- Trigger `nightly-full-test.yml` via **workflow_dispatch** (Actions tab → the nightly workflow → *Run workflow*).
+- Trigger the nightly once. History: this step was written for `nightly-full-test.yml` via **workflow_dispatch** (Actions tab → the nightly workflow → *Run workflow*), which no longer exists as a live workflow. Today the suites belong to the GitLab `nightly_full_test` job, which runs on a pipeline schedule with `ATC_SCHEDULE_KIND=nightly`; it is not ported to GitHub Actions yet (#666).
 - Confirm the run is green end-to-end, specifically that the previously-skipped DB-backed suites (RLS, proxy, the four cross-tenant Inngest probes) now **execute** rather than skip.
 - If `SUPABASE_TEST_DB_URL` was set to a direct-connection string, this is where it fails — re-check the pooler caveat in step 2.
 
