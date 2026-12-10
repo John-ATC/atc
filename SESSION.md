@@ -1,4 +1,4 @@
-# Session state — last updated 2026-12-10 01:50 UTC
+# Session state — last updated 2026-12-10 03:10 UTC
 
 Issue sweep (`/issue-sweep`, sync-token 9) in progress, round 1, phase `executing`. Supervisor ran in a cloud
 container (session https://claude.ai/code/session_01JWcf1rFm8kzYHBswJ5WamJ). The ledger
@@ -18,39 +18,34 @@ gone, this file is the record. Do NOT re-triage or re-ask for approval; resume f
 
 ## Just completed
 
-- **#441 merged and closed**: PR #692 squash-merged as `aa4da5fa`; issue closed with evidence comment.
-- #526 closed as stale by its executor (already on dev, commit 8f375354), verified; remainder #695 open.
-- #560 closed as stale by the email executor (verification of that close is running, see PR #702).
-- Remainder issues filed by executors: #691 (from #614, operator policy decision), #695 (from #526),
-  #703 (from #559).
-- AGENTS.md line 23 edit (drop `/triage`) committed on the runbook branch (operator-approved).
+- Merged and closed with evidence: PR #692 (`aa4da5fa`) → #441; PR #693 (`f82f44b4`) → #624, #659, #662,
+  and #680 as partly done (remainder #705); PR #697 (`65871a0d`) → #614 as partly done (remainder #691).
+- #526 closed as stale (verified), remainder #695. #560 was closed as stale, then REOPENED and labelled
+  `blocked`: its ordering criteria rest on an integration test no GitHub job runs (#664).
+- Remainder issues filed: #691, #695, #703, #705, #706 (from #608, needs pinned CI files).
 
 ## In flight (per batch; PR numbers are GitHub)
 
-| Batch | Issues | PR / branch | State | Next action |
-| --- | --- | --- | --- | --- |
-| runbooks-624 | #624 #659 #662 #680 | #693 `docs/sweep-runbooks-624` | mr-open; pushed head `ff1eea7e`; **two local commits not pushed** (`1f3bcd25` scheduled-jobs wording, `de795608` AGENTS.md) in worktree `.claude/worktrees/runbooks-624` | push them (local verify under load has been timing out; static checks pass), update PR body, one scoped pre-pr re-review that posts its marker, re-verify #662/#680, file #680 remainder (nightly-test-db-migration.md steps 2 and 4), merge |
-| observability-640 | #640 | #694 `feature/sweep-observability-640` head `7201d25d` | fix round 1 done; round-2 pre-pr clean; round-2 D-091: 4 warnings on PII-scrubber coverage and env registration (details in the review); acceptance re-verify running | fix round 2 for the scrubber; file remainder for #640 (criteria 1 and 3 need Sentry access; `instrumentation.ts` at app root may not be detected by Next 16 — operator question open) and an env-registration follow-up |
-| email-fable-1 | #614 | #697 `feature/sweep-email-614` head `61d19300` (doc-only) | fix round 1 done; round-2 pre-pr clean (2 nits); fable re-verify running | on `met` for criterion 3: marker-posting pre-pr run, merge, close #614 as partial with remainder #691; prepend MEMORY entry (text was in scratchpad `memory-entry-614.md`; if lost, rewrite from the PR) |
-| tests-607 | #607 | #699 `feature/sweep-tests-607` head `92345558` | round-2 audits clean; verifier: criterion 3 partial (bare `vi.useFakeTimers()` exempts a file but does not pin the date); fix round 2 running | re-audit both (posting markers) + re-verify, merge |
-| ci-608 | #608 #623 | #700 `feature/sweep-ci-608` head `40f71b78` | fix round 1 running (MR-rule blind spots, census cells, top-level env exit, and CI `classification_guard` failure: a test reads `docs/testing/script-entry-census.md`) | re-audit + re-verify; file #608 remainder (delete ten legacy cases in `deploy-test-db-provenance.test.ts`: needs pinned CI files, not approved) and a follow-up to guard `scripts/check-policy-snapshot.ts` (pinned) |
-| db-610 | #610 | #701 `feature/sweep-db-610` head `66283553` | fix round 1 running (`messages.user_id` read in `dob-estimate-reprompt-eligible.ts` hidden by an over-broad exception; `audit_log` read ignores error; comment-blanking not string-aware; 8 filter methods missed) | re-audit + re-verify, merge. Behaviour change to tell the operator: the credential-health banner starts reflecting decryption failures |
-| email-359 | #359 #559 #560 | #702 `feature/sweep-email-359` head `4a218d11` | pre-pr clean, marker posted (1 warning: two hand-rolled UUID regexes duplicate `isUuid`); D-091 (opus), defect-reviewer and verifier running | fix round, re-audit; #559 closes partial with #703; executor's `memory_entry` to prepend after merge |
-| settings-661 | #661 | `feature/sweep-settings-661` | executing | audits + verifier on its PR |
-| docs-646 | #646 | `feature/sweep-docs-646` | executing | audits + verifier on its PR |
-| money-616 | #616 | `feature/sweep-money-616` | executing | audits + verifier on its PR |
-| invite-441 | #441 | #692 | **merged** | none |
-| admin-526 | #526 | none | parked/terminal (closed stale, split #695) | none |
-| review-650 | #650 | none | parked: needs a session on the operator's machine (evidence archive, MR intent text) | comment the park reason on #650 at wrap-up |
+Ledger: `issue-sweep-ledger.json` at the repository root (container only), round 1.
 
-All PR branches are pushed; a lost container loses only the two unpushed runbook commits above and
-in-progress agent work.
+| Batch | PR | Head | State | Next action |
+| --- | --- | --- | --- | --- |
+| settings-661 | #704 | 9d7b87c3 | verified, both markers posted | merge once gate re-run is green and Verify on dev `65871a0d` is not red; close #661 (met, 50/50 runs under load) |
+| ci-608 | #700 | 54ab1569 | fix round 1 done | round-2 d091 + pre-pr + re-verify running; then merge; #623 close if met, #608 partly done with #706 |
+| email-359 | #702 | 4a218d11 | fix round running | one must-fix (duplicate conversation on webhook redelivery); then d091 + pre-pr + defect re-audit and re-verify; #359 met, #559 partly done with #703 |
+| observability-640 | #694 | 7201d25d | fix round 2 running | scrubber crash on real transaction events (blocking); round 3 is the cap; HOLD MERGE for the operator (see Blocked on user); file #640 remainder |
+| tests-607 | #699 | 92345558 | fix round 2 running | round-3 audits (posting) + re-verify |
+| db-610 | #701 | 66283553 | fix round running | re-audit + re-verify |
+| money-616 | none yet | | executor running | audits + verifier when the PR opens (#616: reject zero-decimal currencies at input) |
+| docs-646 | none yet | | executor running | pre-pr only if doc-only; verifier |
+| admin-526, review-650 | | | parked | park comment on #650 at wrap-up |
 
 ## Next step
 
-Push the two runbook commits, then finalize PRs in this order as their agents return: #697, #699, #693, #701,
-#700, #694, #702, then the three executing batches. After each merge wait for the Verify run on `dev` before
-the next. Then fold-in round, wrap-up (issue trail, instruction-file ask, digest PR, ledger delete gate).
+Finalize in this order as agents return: #704, #700, #701, #699, #702, then #616/#646 PRs; #694 only after
+the operator answers. Wait for the Verify run on `dev` after each merge. Then wrap-up: one docs PR carrying
+the MEMORY entries (from PR #697 and PR #702; assign D-numbers from `origin/dev` at that moment), the three
+observed-voice lines in `docs/cicd/614-prod-schema-ahead-audit.md` (7, 9, 10), and the sweep digest.
 
 ## Container facts a resumed supervisor needs
 
@@ -69,6 +64,10 @@ the next. Then fold-in round, wrap-up (issue trail, instruction-file ask, digest
 
 - #640: move `apps/main/instrumentation.ts` under `src/`? (Server-side Sentry may not start otherwise; moving
   it changes when env validation runs at boot.)
+- #694: merge once reviews pass, or wait until production's environment is confirmed to pass the start-up
+  check? (If the hosting platform runs the start-up hook and that check fails, every request returns 500; D-182.)
+- #702: should the new inbound-attachment download route be superadmin-only (it is open to superadmin,
+  reviewer and support)?
 - #691: may the production database run ahead of the production build, and by how much?
 - Fable weekly budget was never declared (default go taken; 4 fable dispatches so far).
 
