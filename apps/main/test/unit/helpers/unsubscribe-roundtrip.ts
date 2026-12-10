@@ -5,7 +5,8 @@
 // has to be exactly /api/email/unsubscribe (Next maps the file to that path;
 // there is no page, rewrite or alias for any other path). The handler is then
 // called with the link's own query string and must redirect to
-// /email/unsubscribe-confirmed after upserting an email_suppressions row.
+// /email/unsubscribe-confirmed after upserting an email_suppressions row with
+// the reason the sender's category maps to.
 
 import { expect, vi } from "vitest";
 
@@ -13,7 +14,13 @@ export const TEST_HMAC_KEY = "test-hmac-key-32-bytes-long-pad!!";
 
 export async function expectLinkUnsubscribes(
   link: unknown,
-  expected: { email: string; tenantId: string },
+  expected: {
+    email: string;
+    tenantId: string;
+    // The suppression the sender's category must produce, e.g. a marketing
+    // sender must write unsubscribe_marketing, not the all-mail row.
+    reason: "unsubscribe_all" | "unsubscribe_marketing" | "unsubscribe_travel_news";
+  },
 ): Promise<void> {
   expect(typeof link).toBe("string");
   const url = new URL(link as string);
@@ -39,5 +46,6 @@ export async function expectLinkUnsubscribes(
   expect(upsert.mock.calls[0]![0]).toMatchObject({
     tenant_id: expected.tenantId,
     email_address: expected.email,
+    reason: expected.reason,
   });
 }

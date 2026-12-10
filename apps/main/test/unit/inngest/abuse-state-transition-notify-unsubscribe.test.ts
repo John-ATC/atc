@@ -70,7 +70,7 @@ describe("abuse-state-transition-notify — unsubscribe link (#719)", () => {
     expect(mocks.sendEmailArgs).toHaveLength(1);
     const html = String(mocks.sendEmailArgs[0]!["html"]);
     const href = /href="([^"]*unsubscribe[^"]*)"/.exec(html)?.[1]?.replace(/&amp;/g, "&");
-    await expectLinkUnsubscribes(href, { email: ADMIN.email, tenantId: TENANT_ID });
+    await expectLinkUnsubscribes(href, { email: ADMIN.email, tenantId: TENANT_ID, reason: "unsubscribe_all" });
   });
 
   it("falls back to the platform origin, never a relative link, when NEXT_PUBLIC_APP_URL is unset", async () => {

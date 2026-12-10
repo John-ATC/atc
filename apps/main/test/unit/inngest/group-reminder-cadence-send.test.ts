@@ -189,6 +189,7 @@ describe("group-reminder-cadence — send path (#1102)", () => {
     await expectLinkUnsubscribes(element.props.layout.unsubscribe_url, {
       email: "kim@example.com",
       tenantId: "t-1",
+      reason: "unsubscribe_all",
     });
   });
 

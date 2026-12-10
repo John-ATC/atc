@@ -142,6 +142,7 @@ describe("quoteEstimateExpirySweep — §21.10.1 / §23.10.1", () => {
     await expectLinkUnsubscribes(element.props.layout.unsubscribe_url, {
       email: "jane@example.com",
       tenantId: "t1",
+      reason: "unsubscribe_all",
     });
   });
 

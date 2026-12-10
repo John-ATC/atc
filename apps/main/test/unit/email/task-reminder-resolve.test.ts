@@ -158,6 +158,6 @@ describe("sendTaskReminderEmail — unsubscribe link (#719)", () => {
     await sendTaskReminderEmail({ svc: makeDb(), task_id: "task-1", tenant_id: "t-1", reminder_id: "r-1" });
 
     const link = mocks.renderOverrideBodyInLayout.mock.calls[0]![0].unsubscribe_url;
-    await expectLinkUnsubscribes(link, { email: "user@example.com", tenantId: "t-1" });
+    await expectLinkUnsubscribes(link, { email: "user@example.com", tenantId: "t-1", reason: "unsubscribe_all" });
   });
 });

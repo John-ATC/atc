@@ -125,7 +125,7 @@ describe("loadEmailContext — unsubscribe link (#719)", () => {
       tenant_id: "t1",
       phase: "t_1",
     });
-    await expectLinkUnsubscribes(ctx?.unsubscribeUrl, { email: "jordan@example.com", tenantId: "t1" });
+    await expectLinkUnsubscribes(ctx?.unsubscribeUrl, { email: "jordan@example.com", tenantId: "t1", reason: "unsubscribe_all" });
   });
 });
 

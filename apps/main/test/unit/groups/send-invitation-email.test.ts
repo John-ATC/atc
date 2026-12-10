@@ -167,7 +167,7 @@ describe("sendGroupInvitationEmail — unsubscribe link (#719)", () => {
     });
 
     const layout = mocks.renderOverrideBodyInLayout.mock.calls[0]![0] as { unsubscribe_url: string };
-    await expectLinkUnsubscribes(layout.unsubscribe_url, { email: "guest@example.com", tenantId: "t-1" });
+    await expectLinkUnsubscribes(layout.unsubscribe_url, { email: "guest@example.com", tenantId: "t-1", reason: "unsubscribe_all" });
   });
 });
 

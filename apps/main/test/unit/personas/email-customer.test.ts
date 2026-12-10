@@ -128,7 +128,7 @@ describe("email_customer handler", () => {
     await handler(goodInput, makeCtx());
     const html: string = mocks.sendEmail.mock.calls[0]![0].html;
     const href = /href="([^"]*unsubscribe[^"]*)"/.exec(html)?.[1]?.replace(/&amp;/g, "&");
-    await expectLinkUnsubscribes(href, { email: "jane@example.com", tenantId: TENANT_ID });
+    await expectLinkUnsubscribes(href, { email: "jane@example.com", tenantId: TENANT_ID, reason: "unsubscribe_all" });
   });
 
   it("returns not-sent for missing subject or body, without calling sendEmail", async () => {

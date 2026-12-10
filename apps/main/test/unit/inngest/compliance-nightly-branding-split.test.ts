@@ -145,7 +145,7 @@ describe("compliance-nightly — #1740 tenants/tenant_branding column split", ()
     expect(mocks.sendEmailArgs).toHaveLength(1);
     const html = String(mocks.sendEmailArgs[0]!["html"]);
     const href = /href="([^"]*unsubscribe[^"]*)"/.exec(html)?.[1]?.replace(/&amp;/g, "&");
-    await expectLinkUnsubscribes(href, { email: "owner@tenant.com", tenantId: "t1" });
+    await expectLinkUnsubscribes(href, { email: "owner@tenant.com", tenantId: "t1", reason: "unsubscribe_marketing" });
   });
 
   it("reads the email send config from tenant_branding instead", async () => {
