@@ -1,4 +1,4 @@
-# Session state — last updated 2026-12-10 06:20 UTC
+# Session state — last updated 2026-12-10 07:20 UTC
 
 Issue sweep (`/issue-sweep`, sync-token 9) in progress, round 1, phase `executing`. Supervisor ran in a cloud
 container (session https://claude.ai/code/session_01JWcf1rFm8kzYHBswJ5WamJ). The ledger
@@ -22,33 +22,39 @@ gone, this file is the record. Do NOT re-triage or re-ask for approval; resume f
 
 ## Just completed
 
-- Merged and closed with evidence (8 PRs): #692 (`aa4da5fa`) → #441; #693 (`f82f44b4`) → #624, #659, #662,
-  #680 partly (remainder #705); #697 (`65871a0d`) → #614 partly (remainder #691); #704 (`5961eaff`) → #661;
-  #714 (`d5e5900c`) → #646; #701 (`47ee79ca`) → #610; #699 (`b2bbe242`) → #607.
+- Round 1 is finished except #694. Merged and closed with evidence (12 PRs): #692 → #441; #693 → #624, #659,
+  #662, #680 partly (#705); #697 → #614 partly (#691); #704 → #661; #714 → #646; #701 → #610; #699 → #607;
+  #702 (`9de7bf71`) → #359, #559 partly (#703, #718); #722 (`c8614b61`, fix for a red `dev`: #699's date guard
+  flagged two literals added by #702); #700 (`042a38b7`) → #623, #608 partly (#706); #715 (`8118b1b6`) → #616
+  (follow-up #720).
 - #526 closed as stale (remainder #695). #560 REOPENED and labelled `blocked` (needs #664).
-- Issues filed by the sweep: #691, #695, #703, #705, #706, #716, #717, #718, #719, #720.
-- More operator rulings: "Reject three-decimal currencies too" (#616: only two-decimal ISO-4217 currencies are
-  accepted on write); "attachments superadmin only" (#702).
+- Issues filed by the sweep: #691, #695, #703, #705, #706, #716-#720, #723-#730.
+- Operator rulings so far: see the list above, plus "Reject three-decimal currencies too" and "attachments
+  superadmin only".
 
 ## In flight (per batch; PR numbers are GitHub)
 
-Ledger: `issue-sweep-ledger.json` at the repository root (container only), round 1.
+Ledger: `issue-sweep-ledger.json` at the repository root (container only). Phase `fold-in`, ROUND 2 (started
+2026-12-10 07:15 UTC). Round-2 batches work issues this sweep itself filed (fold depth 1):
 
-| Batch | PR | Head | State | Next action |
-| --- | --- | --- | --- | --- |
-| email-359 | #702 | 6404f35e | verified; three round-2 markers clean | merge queued (waits for Verify on dev); close #359 (met); close #559 partly done (remainder #703, follow-up #718) |
-| ci-608 | #700 | 2a4db3de | verified; round-3 markers clean | merge queued behind #702; close #623 (met); close #608 partly done (remainder #706, see its 2026-12-10 comment) |
-| money-616 | #715 | f1224926 | round 2: d091 clean, verifier met, pre-pr 1 must-fix | fix round 3 running (tests for the two line-item routes); then round-3 d091 + pre-pr, merge, close #616 (met; follow-up #720) |
-| observability-640 | #694 | 90d50578 | ROUND CAP REACHED: defect review has 1 must-fix | STOPPED. Operator asked whether to allow a fourth round or park. Merge is held anyway until the operator confirms the production environment. Findings are not written here (public repo); they are in the supervisor's conversation |
-| admin-526, review-650 | | | parked | park comment on #650 at wrap-up |
+| Batch | Issues | State | Next action |
+| --- | --- | --- | --- |
+| fold-716 | #716 | executor running, branch `feature/sweep-fold-716` | criterion 1 only; criterion 2 (wire the banner or remove the function) is an operator choice; then d091 + pre-pr + verifier |
+| fold-719 | #719 | executor running, branch `feature/sweep-fold-719` | unsubscribe links; criterion 5 (click a real link in a deployed environment) is operator-only; then audits + verifier |
+| fold-730 | #730 | executor running, branch `feature/sweep-fold-730` | then audits + verifier |
+| fold-docs | #705, #727, #728 | agent drafting a patch (`drafts/fold-docs.patch` in the container scratchpad) | supervisor applies it on `docs/sweep-fold-docs`, opens the PR (pre-pr review only), verifier |
+| observability-640 | #640 / PR #694 at 90d50578 | STOPPED at the three-round cap with 1 must-fix | operator decides: fourth round or park. Merge held until the operator confirms the production environment. Findings are not written here (public repo) |
+| admin-526, review-650 | | parked | park comment on #650 at wrap-up |
+
+Not folded in (supervised, operator-only or needing a decision): #691, #695, #703, #706, #717, #718, #720,
+#723, #724, #725, #726, #729.
 
 ## Next step
 
-Finalize #702, then #700, then #715 (wait for the Verify run on `dev` after each merge). Then wrap-up: one
-docs PR carrying the MEMORY entries (PR #697 audit, PR #702 + superadmin ruling, PR #715 currency rulings;
-assign D-numbers from `origin/dev` at that moment, D-416 and D-417 are taken), the three observed-voice lines
-in `docs/cicd/614-prod-schema-ahead-audit.md` (7, 9, 10), leftovers in `docs/testing-quality-processes.md`,
-and the sweep digest. Disable (do not delete) the hourly task "Resume issue sweep if stalled".
+Finalize round-2 PRs as agents return (audits, verifier, merge one at a time, wait for Verify on `dev` after
+each). Then wrap-up: one docs PR with the MEMORY entries (PR #697 audit; PR #702 + superadmin ruling; PR #715
+currency rulings; D-numbers from `origin/dev` at that moment) and the sweep digest; consolidated
+instruction-file ask; disable (do not delete) the hourly task "Resume issue sweep if stalled".
 
 ## Container facts a resumed supervisor needs
 
@@ -65,11 +71,14 @@ and the sweep digest. Disable (do not delete) the hourly task "Resume issue swee
 
 ## Blocked on user
 
-- #694: allow a fourth fix-and-review round (beyond the three-round cap), or park it? Separately: "Hold 694
-  until I confirm prod env" still stands.
-- #702: should attachment filenames in the inbound-email list also be hidden from reviewer and support roles?
-- #640: move `apps/main/instrumentation.ts` under `src/`?
-- #691: may the production database run ahead of the production build, and by how much?
+- Two confirmed security defects need PRIVATE security advisories created by the operator (the container's
+  GitHub access cannot write advisories). Text is ready in the container scratchpad (`private/`). Not described
+  here. One of them needs an auth-code fix: operator to say whether to start it as a supervised change.
+- #694: allow a fourth fix-and-review round, or park? "Hold 694 until I confirm prod env" still stands.
+- #702 follow-up: should attachment filenames in the inbound-email list be hidden from reviewer/support too?
+- #716: wire the credential-health banner or remove the function? #729: unlinked inbound replies — most recent
+  conversation or a new one? #640: move `apps/main/instrumentation.ts` under `src/`? #691: may the production
+  database run ahead of the production build?
 - Fable weekly budget was never declared (default go taken).
 
 ## Open questions
