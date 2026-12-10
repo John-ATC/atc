@@ -102,8 +102,10 @@ workflow. Nothing checks that yet.
        receipt (which check failed) and not the differing policy or grant lines, because this
        repository's logs are public. The notice that main is not checked is no longer printed
        either; the receipt's `"main":"not-checked"` says it. The runs listed below predate that.
-   - `database_isolation` — built, and **red until #696 is fixed**: six of its seven check
-     families pass and the seventh, the live cross-tenant probe, fails. Observed in the sandbox on
+   - `database_isolation` — built. All seven check families were accepted in the sandbox on
+     2026-12-10 (run 48557266166, with the #696 changes); the paragraph after this one says what
+     #696 changed. Before #696 six families passed and the seventh, the live cross-tenant probe,
+     failed. That earlier state was observed in the sandbox on
      an ARM64 hosted runner, run 48441862249: `rls-snapshots` and `grants` report no drift for
      main and RAG; `main-rls` 38 passed; `stripe-webhook` 10 passed; `rag-retrieval-scope` 9
      passed; `ledger-objects` 3 passed; `cross-tenant` 18 passed, 1 failed. The failing test is
@@ -115,9 +117,19 @@ workflow. Nothing checks that yet.
      attempted in that run. Run 48461877520 repeated the first result with the Anthropic, OpenAI
      and Inngest values made in the job and the Inngest client pointed at an unreachable address:
      the same six families passed (`cross-tenant` 19 passed, 1 failed: the failure is still the live probe, #696; the extra pass is the unit test added for the probe's tenant-host guard). Both runs carried the sandbox-only changes described for `e2e_local`,
-     plus a redacted runtime-log tail and one log line in the health route. Not observed: a
-     green run of the whole job, and whether the per-run GitHub App key would be enough for a
-     family that called GitHub (none of the seven does).
+     plus a redacted runtime-log tail and one log line in the health route. Not observed:
+     whether the per-run GitHub App key would be enough for a family that called GitHub (none of
+     the seven does).
+
+     What #696 found and changed, from three sandbox runs on 2026-12-10. Run 48553366508 (probe
+     able to outlive the dev server's restart, nothing else changed) reached all 350 routes and
+     listed 57 failures: 28 were the probe's own empty request bodies, 10 were routes that answer
+     501 or 204 on purpose, and the rest were missing job settings and route defects. Run
+     48555901748 put one route defect back on purpose and the probe went red on it, which is the
+     evidence that the probe can fail. Run 48557266166 carried every fix and was accepted. These
+     runs carried the same sandbox-only changes as the earlier ones, plus the trigger for a
+     `sandbox/696-*` branch and a log line per probed route. The first run on this repository's
+     `dev` is recorded on #696, because the job runs only after a merge.
 
    What differs from GitLab for `e2e_local`:
 
@@ -474,14 +486,20 @@ credentials they need; see the scoping comment on #665). GitLab no longer verifi
    | `PLATFORM_PRIMARY_DOMAIN=127.0.0.1` for the owned apps | the launcher probes `127.0.0.1`, and the proxy answers 404 on any host that is not the platform domain |
    | The cross-tenant probe calls tenant B through its own host (`CROSS_TENANT_TENANT_HOST_SUFFIX`), the fixture supplies the tenant's legal name, and the probe has a 20-minute budget in the owned runtime | on the platform host every route answered 401 to a bearer caller, so the probe proved nothing; the dev server compiles each route on first request |
    | `isolation-step.mjs` accepts the `before-receipt` label | `database-isolation.sh` passes it, and every run ended there |
-   | The owned apps get `INNGEST_BASE_URL`, `INNGEST_EVENT_API_BASE_URL` and `INNGEST_API_BASE_URL` set to `http://127.0.0.1:9`, where nothing listens | the job must not be able to send events to a real Inngest environment, whatever key it was given (GitLab supplies a stored one). The SDK (4.5.1) reads its endpoints from these before anything else, so a send is expected to fail inside the job and the route to answer with an error the probe reports. Established from the SDK source and by running the SDK with outbound requests intercepted (PR #698 defect review); not observed in a job run, because the probe stops before any route that sends an event (#696). `INNGEST_DEV` is deliberately not set: dev mode would drop the serve endpoint's signature check |
+   | The owned apps get `INNGEST_BASE_URL`, `INNGEST_EVENT_API_BASE_URL` and `INNGEST_API_BASE_URL` set to `http://127.0.0.1:18288`, a sink the launcher starts (`startEventSink` in `owned-isolation-gateway.mjs`) that accepts an event and discards it | the job must not be able to send events to a real Inngest environment, whatever key it was given (GitLab supplies a stored one). The SDK (4.5.1) reads its endpoints from these before anything else. Until #696 the address was one where nothing listens, and every route that sends an event answered 500 (observed, run 48553366508), which the probe rightly reports; the sink gives the SDK the answer it needs and delivers nothing. `INNGEST_DEV` is deliberately not set: dev mode would drop the serve endpoint's signature check |
+   | The probe waits for the owned runtime to answer again and repeats the request once when a call fails to connect | `next dev` restarts itself when its memory nears the limit ("approaching the used memory threshold"), part-way through 350 routes; before #696 the probe read that as the app having stopped |
+   | The probe sends `{}` as the body of a POST, PUT or PATCH | with no body the route's JSON parse threw before any tenant check ran, so the 500 said nothing about isolation (#749 tracks the 500 itself) |
+   | Routes that answer 501 or 204 on purpose are listed, each with a reason, in `tests/security/cross-tenant-expected.json`; a listed route that answers anything else fails as a stale expectation | an unexplained 501 or an empty 2xx stays a failure everywhere else |
+   | The probe reads tenant A's seeded rows before and after and fails if any changed; the fixture seeds a group and a forum per tenant | a route can answer 404 and still have written to another tenant's row; the probe only compared answers before |
+   | The owned apps get `RESEND_WEBHOOK_SECRET`, `RESEND_INBOUND_WEBHOOK_SECRET` (random, made in the job) and `GMAIL_PUBSUB_AUDIENCE` | without them the webhook routes answer 500 "not configured" instead of refusing the unsigned call |
+   | `STRIPE_CONNECT_ONBOARDING_ENABLED=false` for the owned apps | the Stripe test account in the `isolation-tests` Environment has no Connect, so the tax-form link route answered 500; with the switch off it answers 403 without calling Stripe |
    | The cross-tenant probe refuses to run in the owned runtime without a tenant host suffix | falling back to the platform host would bring back the probe that proves nothing |
 
    GitLab was not run with any of these changes; only the unit tests cover its path. GitLab's job
    history holds no successful `database_isolation` run (seven failures, the last on 2026-10-13),
-   and no row of this last table is specific to a hosted runner. All but the Inngest row answer a
+   and no row of this last table is specific to a hosted runner. Every row answers a
    failure the GitLab path is expected to hit as well (expected from the code, not observed there);
-   the Inngest row is a safety guard, not a failure fix.
+   the Inngest row is also a safety guard.
 
 
 ## Tests
@@ -499,8 +517,12 @@ unit test: the sandbox runs above are their only proof.
 
 - #664 — stage 2: `e2e_local`, `database_isolation` and the RAG half of `test_database_drift` are
   ported; the main half of the drift check remains (#689).
-- #696 — the live cross-tenant probe fails now that it reaches a tenant; `database_isolation` is red
-  on `dev` until it is fixed.
+- #696 — the live cross-tenant probe failed once it reached a tenant; fixed, see the
+  `database_isolation` entry above.
+- #750 — the probe offers a real tenant-A record on four kinds of `[id]` route only.
+- #749 — routes answer 500 to an empty or malformed JSON body.
+- #751 — database-level tenant agreement for three child tables.
+- #752 — smaller route defects found on the way, and a miss in `check:column-readers`.
 - #689 — the main app's test database is unreachable; blocks the main half of `test_database_drift`.
 - #656 — the protected-ref gate fix ships with the `database_isolation` port.
 - #684 — the tool profiles' Debian package pins can vanish from the live repositories; the Postgres
