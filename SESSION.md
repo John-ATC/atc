@@ -14,6 +14,10 @@ gone, this file is the record. Do NOT re-triage or re-ask for approval; resume f
   another session" — then, asked for an alternative so the operator is not the bottleneck: "Try option 1" =
   run the official `scripts/post-audit-comment.sh` in the container with the seven inherited `GIT_CONFIG_*`
   variables cleared for that one command. That works (see "Container facts").
+- "Hold 694 until I confirm prod env; attachments superadmin only" (the #702 attachment download route becomes
+  superadmin-only; sent to the #702 fix agent).
+- An hourly scheduled task "Resume issue sweep if stalled" fires into the supervisor session (operator asked for
+  it after a usage-limit stall); disable it at wrap-up.
 - NO CI file may be edited in this sweep (`.github/**`, `ci/**`, `.gitlab-ci.yml`).
 
 ## Just completed
@@ -64,10 +68,8 @@ observed-voice lines in `docs/cicd/614-prod-schema-ahead-audit.md` (7, 9, 10), a
 
 - #640: move `apps/main/instrumentation.ts` under `src/`? (Server-side Sentry may not start otherwise; moving
   it changes when env validation runs at boot.)
-- #694: merge once reviews pass, or wait until production's environment is confirmed to pass the start-up
-  check? (If the hosting platform runs the start-up hook and that check fails, every request returns 500; D-182.)
-- #702: should the new inbound-attachment download route be superadmin-only (it is open to superadmin,
-  reviewer and support)?
+- #694: operator ruled "Hold 694 until I confirm prod env". Finish its reviews, do NOT merge until the operator
+  confirms production's environment passes the start-up check.
 - #691: may the production database run ahead of the production build, and by how much?
 - Fable weekly budget was never declared (default go taken; 4 fable dispatches so far).
 
