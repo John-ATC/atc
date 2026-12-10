@@ -14,6 +14,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ToolDispatchContext } from "@/lib/personas/tools/dispatch";
 import type { TenantContext } from "@/lib/db/tenant-context";
+import { TEST_HMAC_KEY, expectLinkUnsubscribes } from "../helpers/unsubscribe-roundtrip";
 
 const TENANT_ID = "11111111-2222-3333-4444-555555555555";
 
@@ -61,6 +62,7 @@ let handler: typeof import("@/lib/personas/tools/handlers/email-customer").email
 let personaFromIdentity: typeof import("@/lib/personas/tools/handlers/email-customer").personaFromIdentity;
 
 beforeEach(async () => {
+  vi.stubEnv("INVITATION_TOKEN_HMAC_KEY", TEST_HMAC_KEY);
   vi.clearAllMocks();
   mocks.sendEmail.mockResolvedValue({ status: "sent" });
   ({ emailCustomer: handler, personaFromIdentity } = await import(
@@ -120,6 +122,13 @@ describe("email_customer handler", () => {
     expect(arg.template_variables).toEqual({ conversation_id: "cccccccc-dddd-eeee-ffff-000000000000" });
     expect(JSON.parse(res.content).sent).toBe(true);
     expect(res.was_mutating).toBe(true);
+  });
+
+  it("puts a signed link in the email that the unsubscribe handler accepts and records (#719)", async () => {
+    await handler(goodInput, makeCtx());
+    const html: string = mocks.sendEmail.mock.calls[0]![0].html;
+    const href = /href="([^"]*unsubscribe[^"]*)"/.exec(html)?.[1]?.replace(/&amp;/g, "&");
+    await expectLinkUnsubscribes(href, { email: "jane@example.com", tenantId: TENANT_ID });
   });
 
   it("returns not-sent for missing subject or body, without calling sendEmail", async () => {
