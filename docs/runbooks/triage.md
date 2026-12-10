@@ -1,6 +1,6 @@
 # Session triage
 
-Triage is **manual** — it no longer runs automatically at session start. Run this sweep when the user asks for it (e.g. "run triage", "triage open issues/PRs", or `/triage`). Goal: surface anything the user would otherwise have to ask about, and silently fix anything that doesn't need judgement.
+Triage is **manual** — it no longer runs automatically at session start. Run this sweep when the user asks for it (e.g. "run triage" or "triage open issues/PRs"). Goal: surface anything the user would otherwise have to ask about, and silently fix anything that doesn't need judgement.
 
 All commands are `gh` against `John-ATC/atc` (D-411) — check `gh api user --jq .login` prints `John-ATC` first. Closes are always manual, with evidence; never write a closing keyword. The repository is public: keep secrets, customer data and unfixed-vulnerability detail out of issues and comments.
 

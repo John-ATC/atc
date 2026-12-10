@@ -12,7 +12,8 @@ Issue: #1635.
 
 | Piece | Path |
 | --- | --- |
-| Workflow (weekly + manual) | `.github/workflows/supabase-advisor-check.yml` |
+| Job | GitLab `supabase_advisor` scheduled job in `.gitlab-ci.yml`; not ported to GitHub Actions yet (#666) |
+| Workflow (history) | until 2026-10: `.github/workflows/supabase-advisor-check.yml`, now a frozen record in `ci/legacy-github-workflows/` |
 | Check script | `scripts/check-supabase-advisors.ts` |
 | Project config | `.github/supabase-advisor-config.json` |
 | Accepted-risk baseline | `scripts/supabase-advisor-baseline.txt` |
