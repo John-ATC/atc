@@ -73,7 +73,9 @@ workflow. Nothing checks that yet.
      Run 48442898815, the same content plus one seeded migration granting `anon` read access to
      a table, failed at the `grants` family (main: drift detected) with `rls-snapshots` accepted.
      The families run in order and stop at the first failure, so the later ones were not
-     attempted in that run. Both runs carried the sandbox-only changes described for `e2e_local`,
+     attempted in that run. Run 48461877520 repeated the first result with the Anthropic, OpenAI
+     and Inngest values made in the job and the Inngest client pointed at an unreachable address:
+     the same six families passed (`cross-tenant` 19 passed, 1 failed: one unit test was added). Both runs carried the sandbox-only changes described for `e2e_local`,
      plus a redacted runtime-log tail and one log line in the health route. Not observed: a
      green run of the whole job, and whether the per-run GitHub App key would be enough for a
      family that called GitHub (none of the seven does).
