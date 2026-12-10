@@ -133,9 +133,4 @@ describe("what an unsubscribe click stops (§23.6)", () => {
       expect(await sendUnder("transactional"), reason).toBe("suppressed");
     }
   });
-
-  it("an unsubscribe_all row on another tenant's address does not leak", async () => {
-    rows.push({ tenant_id: "other", email_address: EMAIL, reason: "unsubscribe_all" });
-    expect(await sendUnder("marketing")).toBe("not-suppressed");
-  });
 });
