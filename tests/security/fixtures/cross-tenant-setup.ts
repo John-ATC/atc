@@ -169,6 +169,7 @@ async function seedTenant(
       id: spec.tenantId,
       slug: spec.slug,
       display_name: spec.displayName,
+      legal_name: `${spec.displayName} LLC`,
       tenant_type: "byo_host",
       status: "active",
       ai_mode: "autonomous",
