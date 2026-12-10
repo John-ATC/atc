@@ -31,7 +31,24 @@ export async function getTenantCredentialHealth(
     .eq("tenant_id", tenant_id)
     .eq("is_active", true);
 
-  if (error || !data || data.length === 0) {
+  // Fail closed: an unreadable config table must not read as "no adapters".
+  // We cannot tell which adapters exist, so the list is empty but the status is not healthy.
+  if (error) {
+    console.error("[credential-health] tenant_host_configs read failed", {
+      tenant_id,
+      code: error.code,
+      message: error.message,
+    });
+    return {
+      status: "degraded",
+      affected_adapters: [],
+      banner_message:
+        "We could not verify your host adapter credentials right now. " +
+        "Bookings may be affected until this is resolved.",
+    };
+  }
+
+  if (!data || data.length === 0) {
     return { status: "healthy", affected_adapters: [] };
   }
 
