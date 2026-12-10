@@ -18,6 +18,111 @@ function job(name: string): string {
   return next < 0 ? tail : tail.slice(0, name.length + 2 + next);
 }
 
+const owned = readFileSync(path.join(root, "ci/gitlab/owned-isolation.mjs"), "utf8");
+const SHARED_DB_GROUP = "atc-shared-test-db";
+const nonJobKeys = new Set(["workflow", "stages", "default", "variables", "include"]);
+
+/** Every real (non-template, non-global) top-level job name in .gitlab-ci.yml. */
+function jobNames(): string[] {
+  return [...ci.matchAll(/^([A-Za-z_][\w-]*):/gm)].map(m => m[1]).filter(n => !nonJobKeys.has(n));
+}
+
+/** Indented block under a two-space key such as `script:` or `rules:`. */
+function block(text: string, key: string): string | null {
+  const start = text.search(new RegExp(`^ {2}${key}:\\n`, "m"));
+  if (start < 0) return null;
+  const out: string[] = [];
+  for (const line of text.slice(start).split("\n").slice(1)) {
+    if (/^ {2}\S/.test(line)) break;
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+function jobScript(name: string): string[] {
+  const body = block(job(name), "script") ?? "";
+  return [...body.matchAll(/^ {4}- (.*)$/gm)].map(m => m[1].trim());
+}
+
+/** Rules a job effectively runs under: its own, else those of the template it extends. */
+function effectiveRules(name: string): string | null {
+  const text = job(name);
+  const own = block(text, "rules");
+  if (own !== null) return own;
+  const parent = text.match(/^ {2}extends: (\.[\w-]+)\s*$/m);
+  if (!parent) return null;
+  const header = `\n${parent[1]}:\n`;
+  const tail = ci.slice(ci.indexOf(header) + 1);
+  const next = tail.slice(header.length - 1).search(/^\S[^:]*:\n/m);
+  return block(next < 0 ? tail : tail.slice(0, header.length - 1 + next), "rules");
+}
+
+/** True when the job can be created in a merge_request_event pipeline. */
+function runsOnMergeRequest(name: string): boolean {
+  const rules = effectiveRules(name);
+  if (rules === null) return true; // no rules: runs whenever the workflow admits the pipeline
+  return rules.split(/^ {4}- /m).slice(1).some(item => {
+    if (/when:\s*never/.test(item)) return false;
+    const condition = item.match(/^if:\s*(.*)$/m);
+    return !condition || condition[1].includes("merge_request_event");
+  });
+}
+
+const holderCommands = [
+  "ci/gitlab/prepare-test-db.sh", "ci/gitlab/database-isolation.sh", "ci/gitlab/owned-isolation.sh",
+  "ci/gitlab/isolation-checks.mjs", "owned-isolation-bindings.mjs", "rls:check", "grants:check", "test:cross-tenant",
+  "apps/main/test/integration/rls.test.ts", "stripe-webhook.test.ts", "retrieval-scope-isolation.test.ts",
+  "check-ledger-objects-db.test.ts",
+];
+
+describe("database_isolation single-holder invariant (#608)", () => {
+  it("is one job holding the shared-DB lock, noninterruptible, with exactly one script entry", () => {
+    const text = job("database_isolation");
+    expect(text).toMatch(new RegExp(`^ {2}resource_group: ${SHARED_DB_GROUP}$`, "m"));
+    expect(text).toMatch(/^ {2}interruptible: false$/m);
+    expect(jobScript("database_isolation")).toEqual(["ci/gitlab/owned-isolation.sh"]);
+    expect(text).not.toMatch(/^ {2}(trigger|parallel|extends):/m);
+  });
+
+  it("runs reset/apply and every live acceptance command under that one holder, in order", () => {
+    // owned-isolation.mjs is what database_isolation executes; it spawns the one checks script.
+    expect(owned).toContain('spawn("bash", ["ci/gitlab/database-isolation.sh"]');
+    const reset = database.indexOf("ci/gitlab/prepare-test-db.sh main");
+    expect(reset).toBeGreaterThan(-1);
+    expect(database.indexOf("ci/gitlab/prepare-test-db.sh rag")).toBeGreaterThan(reset);
+    for (const acceptance of [
+      "node ci/gitlab/isolation-checks.mjs", "pnpm rls:check", "pnpm grants:check",
+      "apps/main/test/integration/rls.test.ts", "apps/main/test/integration/stripe-webhook.test.ts",
+      "retrieval-scope-isolation.test.ts", "check-ledger-objects-db.test.ts", "pnpm test:cross-tenant",
+    ]) {
+      expect(database.indexOf(acceptance), `${acceptance} must follow the reset in the same script`).toBeGreaterThan(reset);
+    }
+  });
+
+  it("lets no other job run the holder's reset or acceptance commands", () => {
+    for (const name of jobNames()) {
+      if (name === "database_isolation") continue;
+      const body = job(name);
+      for (const command of holderCommands) {
+        // nightly_full_test is its own single holder (asserted below) and invokes the shared script.
+        if (name === "nightly_full_test" && command === "ci/gitlab/database-isolation.sh") continue;
+        expect(body, `${name} must not carry ${command} (splitting the holder reintroduces the seam)`).not.toContain(command);
+      }
+    }
+  });
+
+  it("gives every shared-DB job a noninterruptible lock and keeps it off merge_request_event", () => {
+    const holders = jobNames().filter(n => job(n).includes(`resource_group: ${SHARED_DB_GROUP}`));
+    expect(holders).toEqual(expect.arrayContaining(["database_isolation", "nightly_full_test", "test_database_drift"]));
+    for (const name of holders) {
+      expect(job(name), `${name} must be interruptible: false`).toMatch(/^ {2}interruptible: false$/m);
+      expect(runsOnMergeRequest(name), `${name} references ${SHARED_DB_GROUP} yet can run on merge_request_event`).toBe(false);
+    }
+    // Guard the detector itself: an ordinary MR job must register as MR-reachable.
+    expect(runsOnMergeRequest("typecheck")).toBe(true);
+  });
+});
+
 describe("active GitLab mutable-state provenance", () => {
   it("retains real provider-neutral decisions and independent nightly and drift outcomes", () => {
     // 150s is watchdog headroom, NOT a performance assertion and not a measurement-derived bound:
