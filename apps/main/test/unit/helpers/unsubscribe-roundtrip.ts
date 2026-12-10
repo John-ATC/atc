@@ -20,19 +20,20 @@ export async function expectLinkUnsubscribes(
   expect(url.pathname).toBe("/api/email/unsubscribe");
   expect([...url.searchParams.keys()]).toEqual(["token"]);
 
+  // Spy on the service-role client the handler reads at call time instead of
+  // re-mocking the module, so the calling test file's own mocks stay intact.
   const upsert = vi.fn().mockResolvedValue({ data: null, error: null });
-  vi.resetModules();
-  vi.doMock("@/lib/db/service-role-client", () => ({
-    createServiceRoleClient: () => ({ from: () => ({ upsert }) }),
-  }));
-  vi.doUnmock("@/lib/email/unsubscribe-token");
+  const serviceRole = await import("@/lib/db/service-role-client");
+  const spy = vi
+    .spyOn(serviceRole, "createServiceRoleClient")
+    .mockReturnValue({ from: () => ({ upsert }) } as never);
   try {
     const { GET } = await import("@/app/api/email/unsubscribe/route");
     const response = await GET(new Request(url));
     expect(response.status).toBe(302);
     expect(new URL(response.headers.get("location") ?? "").pathname).toBe("/email/unsubscribe-confirmed");
   } finally {
-    vi.doUnmock("@/lib/db/service-role-client");
+    spy.mockRestore();
   }
   expect(upsert).toHaveBeenCalledTimes(1);
   expect(upsert.mock.calls[0]![0]).toMatchObject({
