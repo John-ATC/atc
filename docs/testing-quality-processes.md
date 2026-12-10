@@ -13,7 +13,7 @@ A full inventory of every automated check, test process, and code-review subagen
 | Vitest unit tests | Testing | **Universal** | PR CI |
 | Secret scan (GitGuardian) | Security | **Universal** | PR CI (`secret_scan`, gitleaks, in `verify`) |
 | CVE scan (`pnpm audit`) | Security | **Universal** | PR CI |
-| SonarCloud | Static analysis / security | **Universal** | PR CI |
+| SonarCloud | Static analysis / security | **Universal** | No workflow runs it; whether the app is installed is not verified (§6) |
 | CodeQL | Static analysis / security | **Universal** | Archived; see §7 |
 | Duplication check (jscpd) | Code quality | **Universal** | PR CI |
 | Slop check (diff-aware) | Code quality | **Universal pattern**; rules configurable | PR CI (local) |
@@ -56,7 +56,7 @@ These apply to essentially any production web application and should be set up f
 "typecheck": "tsc --noEmit"
 ```
 
-**CI step:** Required check in `deploy.yml`. Runs before tests.
+**CI step:** the `typecheck` job of `.github/workflows/verify.yaml` (code changes only; a skipped job counts as passing, and `verify` is the required check). Runs before tests.
 
 **New project notes:** Wire this first, before anything else. Every other quality gate depends on types being valid.
 
@@ -117,7 +117,7 @@ These apply to essentially any production web application and should be set up f
 
 **Implementation:**
 ```yaml
-# deploy.yml
+# .github/workflows/verify.yaml, job cve_scan
 - run: pnpm audit --audit-level=critical      # blocks on critical
 - run: pnpm audit --audit-level=high --json   # warns on high, doesn't block
 ```
@@ -132,7 +132,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 **What it does:** Static analysis for bugs, vulnerabilities, code smells. Also flags ReDoS-prone regex patterns (S5852) and other security hotspots.
 
-**Implementation:** GitHub App + `sonarcloud.io` project. Automatic on PRs.
+**Implementation:** GitHub App + `sonarcloud.io` project. No workflow or script in this repository runs SonarCloud, and whether the app is installed (and so whether it comments on PRs) is not visible from the repository: not verified. It is not a required check on `dev`.
 
 **Key experience from this project:**
 - S5852 (ReDoS) hotspots often fire on regex patterns that don't have polynomial backtracking in practice (e.g., `^[^\s@]+@[^\s@]+\.[^\s@]+$`). The fix is to add an input-length cap before the regex, not to rewrite the regex.
@@ -206,7 +206,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 **What it does:** Claude Code subagent that reviews every PR diff for the D-091 anti-patterns (19 when D-316 was written; the current list is in CLAUDE.md, "D-091 anti-patterns (authoring checklist)") derived from production incidents in this codebase. Posts a hash-bound marker comment (`<!-- d091-audit:v1 diff:<hash> head:<head-sha> must-fix:<N> -->`) to the PR. The marker format and the gate's rules are in `docs/runbooks/pr-workflow.md` ("The gate").
 
-**Anti-patterns reviewed:** the canonical numbered list lives in `.claude/agents/d091-reviewer.md`, with full symptom/example/rationale per pattern in `docs/runbooks/anti-patterns.md`. This doc deliberately does NOT duplicate the list — a second hand-maintained copy here drifted out of date twice before being replaced with this pointer. Coverage spans unchecked Supabase mutations, zero-row CAS, fail-open enforcement, tenant isolation, credentials in URLs, void-async in serverless, multi-action permission gates, idempotency ordering, webhook signature encoding, state-machine boundaries, stub-shaped code, quota re-reads, shared-constant blast radius, Inngest `step.run` side effects, module-level serverless state, date-only handling, PII in logs, index coverage for new query shapes, and grant-widening deltas.
+**Anti-patterns reviewed:** the authoring checklist (28 titles) is in CLAUDE.md, with full symptom/example/rationale per pattern in `docs/runbooks/anti-patterns.md`. The agent's own list in `.claude/agents/d091-reviewer.md` (25 `### Pattern` entries) is numbered differently and is not the same set: it omits some of the CLAUDE.md titles and has entries that CLAUDE.md does not list, so it is not the canonical list. This doc deliberately does NOT duplicate either list — a second hand-maintained copy here drifted out of date twice before being replaced with this pointer. The agent's coverage spans unchecked Supabase mutations, zero-row CAS, fail-open enforcement, tenant isolation, credentials in URLs, void-async in serverless, multi-action permission gates, idempotency ordering, webhook signature encoding, state-machine boundaries, stub-shaped code, quota re-reads, shared-constant blast radius, Inngest `step.run` side effects, module-level serverless state, date-only handling, PII in logs, index coverage for new query shapes, and grant-widening deltas.
 
 **Universality:** mostly **universal**. The Supabase-specific patterns (unchecked mutations, CAS row-count, tenant isolation) need adaptation for other ORMs; the serverless-state and void-async patterns assume Vercel/Lambda-style compute; the rest are stack-agnostic.
 
@@ -272,7 +272,7 @@ Summary of the rules that matter here:
 
 **Implementation (historical):** `.github/dependabot.yml` (updates paused) + `ci/legacy-github-workflows/dependabot-automerge.yml` (archived)
 
-**Dependency ignore pattern:** Each ignored major bump includes a comment explaining WHY and references a `gating_by` package. The `dependency-ignore-watch.yml` monthly cron polls when the gate clears. **Never add an ignore entry without documenting it.**
+**Dependency ignore pattern:** Each ignored major bump includes a comment explaining WHY and references a `gating_by` package. The `dependency-ignore-watch.yml` monthly cron used to poll when the gate clears; it is archived and nothing runs it today (§29), so a cleared gate is not noticed automatically. **Never add an ignore entry without documenting it.**
 
 **New project notes:** Universal. The cooldown, groups, and documented-ignore pattern are all worth copying. For a new travel agency app: carry over the react/vite/eslint ignore entries if you're on the same major versions.
 
@@ -346,7 +346,7 @@ pnpm grants:check        # fails if current grants != snapshot
 **Implementation:**
 - `scripts/check-dropped-column-readers.ts` — table-aware, whole-word matching
 - `pnpm check:dropped-columns`
-- CI step in `deploy.yml`
+- CI step: `pnpm check:dropped-columns` in the `guards_build` job of `.github/workflows/verify.yaml` (code changes only)
 
 **Limitations:** Only catches columns named as string literals near their `.from()` chain. `.select("*")` followed by `row.column_name` slips through.
 
@@ -385,7 +385,7 @@ pnpm grants:check        # fails if current grants != snapshot
 **Implementation:**
 - `scripts/check-auth-error-adoption.mjs` — walks route files, checks pairing
 - `pnpm check:auth-error`
-- CI step in `deploy.yml`
+- CI step: the `guards_build` job of `.github/workflows/verify.yaml` (code changes only)
 
 **New project notes:** Adapt to whatever centralized auth error handler your project uses. The pattern generalizes: "every route that calls the auth gate must handle errors through the standard error handler." The script is simple — rewrite for your function names.
 
@@ -469,14 +469,14 @@ These apply to any application with strict tenant isolation requirements — not
 
 ### 24. Contracts Canary (Nightly)
 
-**What it does:** Re-records API fixture files nightly against real APIs and diffs them against the committed fixtures. Opens an issue if the response shapes drifted (API silently changed).
+**What it does:** Re-records API fixture files nightly against real APIs and diffs them against the committed fixtures. The job fails if the response shapes drifted (API silently changed); `report_failure` in `scheduled.yaml` then opens a `Scheduled job failing: contract_canary` issue. Today the job is switched off, so none of this runs unless it is started by hand.
 
 **Implementation (historical):** `ci/legacy-github-workflows/contracts-canary.yml`, archived. The current job is `contract_canary` in `.github/workflows/scheduled.yaml`, ported but switched off: its two credentials are not stored and it is not listed in `ATC_SCHEDULED_JOBS` (#666). `scripts/record-contracts.ts` still exists.
 - Requires: `STRIPE_TEST_SECRET_KEY`, `ANTHROPIC_API_KEY_TEST`
 - Runs `scripts/record-contracts.ts`, then diffs against committed fixtures
 - Opened a GitHub issue when drift was detected (while the legacy workflow ran)
 
-**New project notes:** Apply when you have recorded API fixtures and want automatic drift detection. The nightly cadence catches API changes before they cause production incidents. Requires real API credentials stored as GitHub secrets.
+**New project notes:** Apply when you have recorded API fixtures and want automatic drift detection. The nightly cadence catches API changes before they cause production incidents. Requires real API credentials stored as secrets of the `contracts` Environment.
 
 ---
 
@@ -547,39 +547,39 @@ guard that catches MEMORY/index mistakes.
 
 ### 28. Nightly Full Test Suite
 
-**What it does:** Runs the full DB-backed integration suite (RLS tests, cross-tenant Inngest probes, destructive cron simulations) nightly against a **dedicated test Supabase project** — not the production DB. Sent a GitHub issue if it failed (while the legacy workflow ran).
+**What it does:** Runs the full DB-backed integration suite (RLS tests, cross-tenant Inngest probes, destructive cron simulations) nightly against a **dedicated test Supabase project** — not the production DB. Sent a GitHub issue if it failed (while the legacy workflow ran). **Not run today:** see the implementation note below.
 
 **Why nightly, not per-PR:** These tests involve real DB state, destructive crons, and take too long for PR CI. They catch regressions that unit tests miss.
 
 **Implementation (historical):** `ci/legacy-github-workflows/nightly-full-test.yml`, archived. The GitLab-era equivalent is `nightly_full_test` (`ci/gitlab/nightly-tests.sh`); it is not ported to GitHub and GitLab runs no pipeline schedule, so no scheduled run of it exists today (#666).
 
-**Critical safeguard:** D-257 provisioned the dedicated test/staging Supabase project and issue #386 is complete. The nightly suite must continue to use the `SUPABASE_TEST_*` credentials for that project, never production credentials; its destructive crons make that boundary non-negotiable.
+**Critical safeguard:** D-257 provisioned the dedicated test/staging Supabase project and issue #386 is complete. Whenever this suite runs again it must use test-database credentials only (on GitLab, `SUPABASE_TEST_DB_URL` and `SUPABASE_RAG_TEST_DB_URL`), never production credentials; its destructive crons make that boundary non-negotiable. Today no main test database exists (#689), and the RAG test database is the shared, live one, which the reset guard refuses (D-417), so the suite cannot run as written (`docs/cicd/github-actions-port.md`).
 
 **New project notes:** Apply to any project where some integration tests are too slow or too destructive for PR CI. The dedicated-test-project requirement is non-negotiable once real data exists.
 
-**Convention — postgres-js bigint/numeric columns come back as strings (#1834):** tests in `apps/main/test/integration/*.test.ts` that query via the raw `postgres` client (not `@supabase/supabase-js`) will get a JS `string`, not `number`, for any `BIGINT`/`NUMERIC` column (e.g. `commissions.gross_commission_cents`) — postgres-js doesn't coerce int8 by default, since it can exceed `Number.MAX_SAFE_INTEGER`. A test that does `expect(row.some_bigint_col).toBe(75000)` silently compares `"75000"` to `75000` and fails, or worse, gets loosely coerced by a careless assertion and passes vacuously. This is exactly what let #1798 sit undetected for 3 nights (DB-gated tests run only in the nightly suite, not per-PR).
+**Convention — postgres-js bigint/numeric columns come back as strings (#1834):** tests in `apps/main/test/integration/*.test.ts` that query via the raw `postgres` client (not `@supabase/supabase-js`) will get a JS `string`, not `number`, for any `BIGINT`/`NUMERIC` column (e.g. `commissions.gross_commission_cents`) — postgres-js doesn't coerce int8 by default, since it can exceed `Number.MAX_SAFE_INTEGER`. A test that does `expect(row.some_bigint_col).toBe(75000)` silently compares `"75000"` to `75000` and fails, or worse, gets loosely coerced by a careless assertion and passes vacuously. This is exactly what let #1798 sit undetected for 3 nights (at that time DB-gated tests ran only in the nightly suite, not per-PR; today they run after a merge in `database_isolation`, and not on PRs).
 Prefer casting SQL-side over coercing in JS: `SELECT some_bigint_col::int AS some_bigint_col` (see `countChildren()` in `import-promote-atomicity.test.ts`) — the cast fails loudly if the value ever exceeds int4 range, whereas a JS-side `Number(...)` coercion silently accepts anything. Reserve `Number()` for values you also need to compare against `BigInt`-range inputs.
 
 ---
 
 ### 29. Dependency Ignore Watch (Monthly Cron)
 
-**What it does:** For every dependency held back with a `dependabot.ignore` entry, polls npm monthly to check if the `gating_by` package now admits the blocked major version in its `peerDependencies`. Opens a re-test issue when the gate clears.
+**What it does (historical; nothing runs it today):** For every dependency held back with a `dependabot.ignore` entry, the archived workflow polled npm monthly to check if the `gating_by` package now admitted the blocked major version in its `peerDependencies`, and opened a re-test issue when the gate cleared. It is not ported to GitHub Actions and no GitLab schedule runs it (`docs/runbooks/dependency-ignore-watch.md`, #666); `scripts/check-dependency-ignores.ts` can still be run by hand and prints its decisions, but it opens an issue only with a GitHub token.
 
 **Why this matters (Dependabot framing is historical, see §14):** Dependabot `ignore` entries are silent — without this, a held-back major update just silently accumulates security debt indefinitely.
 
 **Implementation:**
-- `ci/legacy-github-workflows/dependency-ignore-watch.yml` — monthly schedule (archived)
+- `ci/legacy-github-workflows/dependency-ignore-watch.yml` — monthly schedule (archived; not run)
 - `.github/dependency-ignore-watch.json` — config: package, blocked version, gating package
 - `scripts/check-dependency-ignores.ts` — logic
 
-**New project notes:** Apply to any project that blocks major dependency bumps. The investment is low (one config entry per held-back dep) and the payoff is automatic notification when it's safe to re-evaluate.
+**New project notes:** Apply to any project that blocks major dependency bumps. The investment is low (one config entry per held-back dep) and the payoff is notification when it's safe to re-evaluate, once a scheduler runs it again; here none does.
 
 ---
 
 ### 30. CLAUDE.md Coding Standards
 
-**What it does:** Documents the coding standards that both human developers and Claude Code are expected to follow. The pre-pr-reviewer subagent enforces these automatically on every PR.
+**What it does:** Documents the coding standards that both human developers and Claude Code are expected to follow. The pre-pr-reviewer subagent, run manually before a PR (§12), checks these; `audit_marker_gate` requires its marker.
 
 **Key universal standards in this project's CLAUDE.md:**
 - No comments explaining WHAT code does — only WHY (hidden constraints, non-obvious invariants)
@@ -635,5 +635,5 @@ These are quality processes that exist in intent but aren't fully implemented:
 |-----|-------|----------------|------------|
 | Cross-Tenant Probe (live host) | #1913 | Test-DB-bound `APP_BASE_URL` that passes health and tenant-B own-booking controls | Operator provisioning |
 | E2E test bodies | #384 item 3 | 28 placeholder `test.skip` specs | Product prioritization |
-| Contracts canary live | #473 | `STRIPE_TEST_SECRET_KEY` + `ANTHROPIC_API_KEY_TEST` GitHub secrets | Operator provisioning |
+| Contracts canary live | #473 | `STRIPE_TEST_SECRET_KEY` + `ANTHROPIC_API_KEY_TEST` secrets in the `contracts` Environment (and the job added to `ATC_SCHEDULED_JOBS`) | Operator provisioning |
 | S5852 SonarCloud false positives | #594 | 33 hotspots need manual "Safe" marking | SonarCloud UI review |
