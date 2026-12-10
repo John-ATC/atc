@@ -1,31 +1,30 @@
-# Session state — last updated 2026-12-09 21:35 CST
+# Session state — last updated 2026-12-09 23:10 CST
 
 ## Just completed
-- Stage 2 of the GitHub move (#664), two of three jobs:
-  - `e2e_local` live on hosted runners (#686), green on `dev`.
-  - `database_isolation` live on hosted runners (#698, D-416), merged **red by decision**: six families pass, the live cross-tenant probe fails (#696). Four stored secrets only (Stripe test-mode, `isolation-tests` environment); other provider values are per-run; owned apps cannot reach real Inngest.
-- `dev` no longer requires an up-to-date branch (D-415, #690). Reminder to turn it back on is on #665.
-- CLAUDE.md hosting sentence corrected (#688); AGENTS.md step 6 corrected in the PR that carries this file.
-- Drift job groundwork: login `ci_drift_reader` (no table privileges) on the RAG database; its address is the secret `SUPABASE_RAG_TEST_DB_URL` in the GitHub environment `test-drift` (dev only) and in the sandbox. Both drift checks print `[rag] no drift` with it.
-- Issues filed: #689 (main test database unreachable), #696 (probe findings), #707 (provider inputs reach every child). Decisions recorded on #664, #665, #685, #689.
+- Stage 2 of the GitHub move (#664): all three jobs run on GitHub-hosted runners after every push to `dev` (`.github/workflows/integration.yaml`). Integration run 48473134308 at 2e143e25:
+  - `e2e_local` passed (#686, D-414).
+  - `test_database_drift` passed for the RAG target only (#710, D-417); main not checked (#689).
+  - `database_isolation`: six families accepted, cross-tenant failing (#698, D-416) — red by operator decision until #696.
+- `dev` no longer requires an up-to-date branch (D-415, #690); reminder to turn it back on is on #665.
+- CLAUDE.md and AGENTS.md now describe both of the above (#688, #709, #711).
+- Closed with evidence: #656, #685, #708. Filed: #689, #696, #707, #712.
+- GitHub environments: `local-e2e`; `isolation-tests` (dev + release/*, four Stripe test-mode secrets); `test-drift` (dev, one secret). Login `ci_drift_reader` exists on the RAG database with no table privileges.
 
 ## In flight
-- Nothing uncommitted. Other sessions are working issues in parallel; they were told to stay off `ci/gitlab/`, `ci/github/`, `.github/workflows/`, `docs/cicd/github-actions-port.md`.
+- Nothing uncommitted. Other sessions are working issues in parallel.
 
 ## Next step
-- Port `test_database_drift` to `.github/workflows/integration.yaml`, **RAG only** (operator decision on #689): environment `test-drift`, step sets `CI_ENVIRONMENT_NAME=monitoring/test-drift` (GitHub environment names with a slash break `gh secret set`), job output and the port doc must say the main half is not checked. Add the guard that makes `ci/gitlab/prepare-test-db.sh` refuse to reset the shared RAG database by project, not by variable name (#685 acceptance 3). Pinned files: refresh the contract. Prove in the sandbox with one seeded difference.
-- Then: acceptance-verifier and close #685; update #664 (remaining: main half of drift, #689; cross-tenant family, #696).
-- Then #666 (scheduled jobs), then #665 (releases) last.
+- Stage 4, #666 (scheduled jobs). Read the issue and `docs/cicd/github-actions-port.md` first. Known requirement already noted there: any job that resets a remote database must set `ATC_SHARED_RAG_PROJECT_REF` (D-417), and stored URLs may carry no query parameters.
+- Then stage 3, #665 (releases), last. Before it lands: turn the up-to-date requirement back on (D-415).
 
 ## Blocked on user
-- CLAUDE.md hosting paragraph still says "the other integration jobs (#664) ... run nowhere automatically"; `database_isolation` now runs. Needs approval to reword (it already points at the port doc for per-job status).
-- #689: main-app test database is paused or deleted; restoring it is an operator action in Supabase.
-- #696: application and probe work; not scheduled.
+- #689: no main-app test database exists; the main half of the drift check waits on one (operator action in Supabase).
+- #696: cross-tenant probe findings are application work; not scheduled. `database_isolation` stays red until then.
 
 ## Open questions
-- #656: fixed in #698; acceptance-verifier returned `partial` on the strict wording (test drives the gate script, not the whole of `database-isolation.sh`). Check the first `dev` Integration run on f8ee1a7a (48464998818): if the job gets past the protected-ref gate there, close with that as evidence; otherwise split.
-- The `database_isolation` job is red on every `dev` push until #696 is fixed; it is not a required check.
-- picomatch suppression (#641) expires 2026-12-17: the CVE scan will fail for every session after that.
-- GitLab was never run with the isolation changes; GitLab's own variables still hold real provider keys (see #707).
-- Sandbox `John-ATC/atc-ci-sandbox` `dev` sits on a diagnostic commit; local branches `sandbox/stage2*` and worktrees `stage2*`, `claude-md-stage2`, `no-strict`, `stage2-log*`, `github-*`, `session-1208`, `comparison-guards`, `protect-gate`, `gate-inputs` are prunable.
-- #680, #681, #684 remain open follow-ups from the cutover.
+- #664 stays open for #689 and #696.
+- picomatch suppression (#641) expires 2026-12-17: the CVE scan fails for every session after that unless handled.
+- GitLab was never run with the stage 2 changes; its own variables still hold real provider keys (#707), and its nightly job will refuse remote resets until `ATC_SHARED_RAG_PROJECT_REF` is supplied.
+- #708 was closed on the audits' confirmation, without a separate acceptance-verifier run.
+- Sandbox `John-ATC/atc-ci-sandbox` holds diagnostic commits and four Stripe test secrets plus the drift secret; worktrees `stage2*`, `claude-md-*`, `no-strict`, `fix-708`, `github-*`, `session-1208`, `comparison-guards`, `protect-gate`, `gate-inputs` and local branches `sandbox/stage2*`, `probe/dind` are prunable.
+- #680, #681, #684, #712 remain open follow-ups.
