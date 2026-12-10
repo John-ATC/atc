@@ -1,3 +1,5 @@
+const { withSentryConfig } = require("@sentry/nextjs");
+
 /** @type {import('next').NextConfig} */
 
 // §572 — Content-Security-Policy: ENFORCING for the safe directives, with inline
@@ -120,4 +122,10 @@ const nextConfig = {
   },
 };
 
-module.exports = nextConfig;
+// #640 — withSentryConfig wires the build-time hooks. No tunnelRoute (events go
+// direct to the DSN origin allowed in connect-src). Source-map upload only happens
+// when SENTRY_AUTH_TOKEN/ORG/PROJECT are set in the build environment.
+module.exports = withSentryConfig(nextConfig, {
+  silent: true,
+  telemetry: false,
+});

@@ -1,5 +1,8 @@
 // §25.5 — Sentry client config with PII-scrubbing beforeSend.
 //
+// Next 16 loads instrumentation-client.ts automatically in the browser (#640);
+// the old sentry.client.config.ts was never imported by anything.
+//
 // Operator extensions to the redaction list go in lib/sentry/pii-scrubber.ts.
 
 import * as Sentry from "@sentry/nextjs";
@@ -21,3 +24,6 @@ if (dsn) {
     },
   });
 }
+
+// Lets Sentry trace App Router navigations.
+export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
