@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { safeErrorCode } from "./runtime-evidence.mjs";
@@ -37,11 +37,32 @@ export function retainOwnedReceipt(successful, cleaned, filename) {
   return accepted;
 }
 
+/**
+ * How many members of a process group are still running. A killed process whose parent never
+ * collects it stays in the process table as a zombie (state Z) and keeps the group signalable; it
+ * runs nothing and holds nothing, so it does not count. Returns null when /proc cannot be read.
+ */
+export function liveGroupMembers(group, fs = { readdirSync, readFileSync }) {
+  let entries;
+  try { entries = fs.readdirSync("/proc"); } catch { return null; }
+  let live = 0;
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue;
+    let stat;
+    try { stat = fs.readFileSync(`/proc/${entry}/stat`, "utf8"); } catch { continue; }
+    // The command name sits in parentheses and may itself hold spaces or parentheses.
+    const [state, , processGroup] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    if (Number(processGroup) === group && state !== "Z") live += 1;
+  }
+  return live;
+}
+
 export function createOwnedFinalizer(context, effects = {}) {
   const { root, resources, receiptOutput, status, state, docker } = context;
   const io = {
     closeSync, mkdirSync, rmSync, writeFileSync, delay, setTimeout, clearTimeout, console,
     kill: (pid, signal) => process.kill(pid, signal),
+    liveGroupMembers,
     exit: code => process.exit(code),
     setExitCode: code => { process.exitCode = code; },
     retireReceipt: filename => retainOwnedReceipt(false, false, filename),
@@ -88,7 +109,8 @@ export function createOwnedFinalizer(context, effects = {}) {
           await attempt(`process-${signal}`, () => {
             try {
               io.kill(-child.pid, signal);
-              if (signal === 0) throw Object.assign(new Error("Owned process group remains."), { code: "STILL_RUNNING" });
+              // Anything but a count of zero fails, including a process table that cannot be read.
+              if (signal === 0 && io.liveGroupMembers(child.pid) !== 0) throw Object.assign(new Error("Owned process group remains."), { code: "STILL_RUNNING" });
             } catch (error) { if (error.code !== "ESRCH") throw error; }
           });
         }

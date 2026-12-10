@@ -37,7 +37,7 @@ vi.mock("@/lib/auth/assert-permission", async () => {
 // POST uses — .insert().select().single()
 // DELETE uses — .delete().eq().eq().select()
 // contacts (existence in the caller's tenant): GET — .select().eq().maybeSingle(),
-// POST — .select().in()
+// POST — .select().in().limit()
 vi.mock("@/lib/db/tenant-client", () => ({
   tenantClient: () => ({
     from: (table: string) => {
@@ -46,7 +46,7 @@ vi.mock("@/lib/db/tenant-client", () => ({
         return {
           select: () => ({
             eq: (col: string, val: string) => ({ maybeSingle: () => mocks.contactById(col, val) }),
-            in: (col: string, ids: string[]) => mocks.contactsIn(col, ids),
+            in: (col: string, ids: string[]) => ({ limit: () => mocks.contactsIn(col, ids) }),
           }),
         };
       }

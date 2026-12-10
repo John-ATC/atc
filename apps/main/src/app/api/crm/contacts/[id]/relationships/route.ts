@@ -64,7 +64,8 @@ export async function POST(
     const { data: contacts, error: contactsErr } = await db
       .from("contacts")
       .select("id")
-      .in("id", endpoints);
+      .in("id", endpoints)
+      .limit(endpoints.length);
     if (contactsErr) return dbErrorResponse(contactsErr);
     if ((contacts ?? []).length !== endpoints.length) {
       return Response.json({ error: "contact_not_found" }, { status: 404 });

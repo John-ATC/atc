@@ -38,6 +38,7 @@ export async function GET(
     const db = tenantClient(ctx);
     // A booking outside the caller's tenant is not found, rather than "has no line items".
     const { data: booking, error: bookingErr } = await db
+      // d091-allow:service-role-tenant — db is tenantClient(ctx), which adds the tenant filter.
       .from("bookings")
       .select("id")
       .eq("id", bookingId)
