@@ -11,19 +11,24 @@ import path from "path";
 // Rule: an apps/main test file that contains an absolute ISO timestamp literal
 // (any year; "", '' or `` quoting; Z or +hh:mm offset) AND references a
 // window/cutoff/expiry identifier must either
-//   - call vi.setSystemTime / vi.useFakeTimers (a mention in a comment does
-//     not count), or
+//   - pin the date with vi.setSystemTime(...) or vi.useFakeTimers({ now: ... })
+//     (a mention in a comment does not count; a bare vi.useFakeTimers() does
+//     not pin anything, Date.now() keeps following the real calendar), or
 //   - annotate each literal with `// timebomb-audited: <why it is inert>` on
 //     the same line or alone on the line directly above, or
 //   - match AUDITED_BASELINE below: the literals the 2026-12 audit of the
 //     original 34 candidate files classified inert (re-run with the clock
 //     shifted to 2030-01-01, all 399 of their tests still passed).
 // Prefer relative fixtures (`new Date(Date.now() - n)`) over the escape hatches.
+// Known limit: the tokenizer is not a JS parser, so a regex literal holding a
+// quote or `//` on the same line as a timestamp can misalign it.
 
 const TEST_ROOT = path.resolve(__dirname, "../../../apps/main/test");
 const ISO_TS = /\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)/g;
 const WINDOW_IDENT = /CUTOFF|_WINDOW|EXPIR|REPLAY|_MS\b|staleness/i;
-const CLOCK_PINNED = /\bvi\.(?:setSystemTime|useFakeTimers)\s*\(/;
+// vi.useFakeTimers() alone starts the fake clock at the real current time, so
+// only an explicit date (setSystemTime, or the `now` option) pins anything.
+const CLOCK_PINNED = /\bvi\.setSystemTime\s*\(|\bvi\.useFakeTimers\s*\(\s*\{[^}]*\bnow\s*:/;
 const AUDITED_MARKER = /timebomb-audited:\s*\S/;
 // A string/template literal or a comment, whichever starts first, so that a
 // quote inside a comment or `//` inside a string is never misread.
@@ -33,9 +38,9 @@ const TOKEN =
 // Audited literals per file (path relative to apps/main/test) with their
 // occurrence counts. Shrink-only: a new literal in a listed file fails the
 // guard exactly like one in an unlisted file; make the fixture relative
-// instead of adding to this list. The ceiling below fails the guard if the
-// list grows, and the stale-entry test forces it to shrink as fixtures are
-// fixed.
+// instead of adding to this list. The stale-entry test forces it to shrink as
+// fixtures are fixed, and the ceiling is the sum of the list, so a freed slot
+// cannot be refilled.
 const AUDITED_BASELINE: Record<string, Record<string, number>> = {
   "integration/memory/extract-memory.test.ts": { "2026-05-28T00:00:00Z": 1 },
   "unit/ai/batch-reconcile.test.ts": { "2026-07-01T00:00:00Z": 9 },
@@ -72,7 +77,9 @@ const AUDITED_BASELINE: Record<string, Record<string, number>> = {
   "unit/stripe/webhook-handler-branches.test.ts": { "2026-01-01T00:00:00Z": 4 },
   "unit/user/consent-data-routes.test.ts": { "2026-01-01T00:00:00Z": 1 },
 };
-const BASELINE_CEILING = 113;
+// Must equal the sum above: lower it when an entry shrinks, so the freed slot
+// cannot be refilled, and raising it is a visible edit a reviewer will question.
+const BASELINE_TOTAL = 113;
 
 // Absolute timestamp literals in `src` that nothing excuses. Empty when the
 // file does not reference a window identifier or pins the clock for real.
@@ -159,7 +166,7 @@ describe("test time-bomb guard (#607)", () => {
   it("keeps the audited baseline shrink-only (no stale entries, no growth)", () => {
     expect(stale, "Remove these from AUDITED_BASELINE; they no longer match.").toEqual([]);
     const total = Object.values(AUDITED_BASELINE).reduce((n, c) => n + Object.values(c).reduce((a, b) => a + b, 0), 0);
-    expect(total, "AUDITED_BASELINE must never grow: fix the fixture instead.").toBeLessThanOrEqual(BASELINE_CEILING);
+    expect(total, "AUDITED_BASELINE must equal BASELINE_TOTAL and never grow: fix the fixture instead.").toBe(BASELINE_TOTAL);
   });
 
   describe("detector", () => {
@@ -185,10 +192,18 @@ describe("test time-bomb guard (#607)", () => {
     it("exempts a file only for a real fake-timer call, not a mention in a comment", () => {
       const lit = 'x = "2026-08-31T22:00:00Z";';
       expect(unauditedLiterals(`${WINDOW}vi.setSystemTime(1);\n${lit}`)).toEqual([]);
-      expect(unauditedLiterals(`${WINDOW}vi.useFakeTimers();\n${lit}`)).toEqual([]);
+      expect(unauditedLiterals(`${WINDOW}vi.useFakeTimers({ now: new Date(1) });\n${lit}`)).toEqual([]);
+      expect(unauditedLiterals(`${WINDOW}vi.useFakeTimers({ toFake: ["Date"], now: 1 });\n${lit}`)).toEqual([]);
       expect(unauditedLiterals(`${WINDOW}// TODO vi.setSystemTime(1)\n${lit}`)).toHaveLength(1);
       expect(unauditedLiterals(`${WINDOW}/* vi.useFakeTimers() */\n${lit}`)).toHaveLength(1);
       expect(unauditedLiterals(`${WINDOW}${lit} // not vi.useFakeTimers() yet`)).toHaveLength(1);
+    });
+
+    it("does not treat a bare vi.useFakeTimers() as pinning the date (Date.now() still follows the calendar)", () => {
+      const lit = 'x = "2026-08-31T22:00:00Z";';
+      expect(unauditedLiterals(`${WINDOW}vi.useFakeTimers();\n${lit}`)).toHaveLength(1);
+      expect(unauditedLiterals(`${WINDOW}vi.useFakeTimers({ toFake: ["Date"] });\n${lit}`)).toHaveLength(1);
+      expect(unauditedLiterals(`${WINDOW}vi.useFakeTimers({ shouldAdvanceTime: true });\n${lit}`)).toHaveLength(1);
     });
 
     it("scopes a timebomb-audited marker to the line it annotates", () => {
