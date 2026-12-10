@@ -75,7 +75,7 @@ workflow. Nothing checks that yet.
      The families run in order and stop at the first failure, so the later ones were not
      attempted in that run. Run 48461877520 repeated the first result with the Anthropic, OpenAI
      and Inngest values made in the job and the Inngest client pointed at an unreachable address:
-     the same six families passed (`cross-tenant` 19 passed, 1 failed: one unit test was added). Both runs carried the sandbox-only changes described for `e2e_local`,
+     the same six families passed (`cross-tenant` 19 passed, 1 failed: the failure is still the live probe, #696; the extra pass is the unit test added for the probe's tenant-host guard). Both runs carried the sandbox-only changes described for `e2e_local`,
      plus a redacted runtime-log tail and one log line in the health route. Not observed: a
      green run of the whole job, and whether the per-run GitHub App key would be enough for a
      family that called GitHub (none of the seven does).
@@ -178,13 +178,14 @@ by the operator. GitLab no longer verifies merges: each merge to `dev` is copied
    | `PLATFORM_PRIMARY_DOMAIN=127.0.0.1` for the owned apps | the launcher probes `127.0.0.1`, and the proxy answers 404 on any host that is not the platform domain |
    | The cross-tenant probe calls tenant B through its own host (`CROSS_TENANT_TENANT_HOST_SUFFIX`), the fixture supplies the tenant's legal name, and the probe has a 20-minute budget in the owned runtime | on the platform host every route answered 401 to a bearer caller, so the probe proved nothing; the dev server compiles each route on first request |
    | `isolation-step.mjs` accepts the `before-receipt` label | `database-isolation.sh` passes it, and every run ended there |
-   | The owned apps get `INNGEST_BASE_URL`, `INNGEST_EVENT_API_BASE_URL` and `INNGEST_API_BASE_URL` set to `http://127.0.0.1:9`, where nothing listens | the job must not be able to send events to a real Inngest environment, whatever key it was given (GitLab supplies a stored one). The SDK (4.5.1) reads its endpoints from these before anything else, so a send fails inside the job and the route answers with an error the probe reports. `INNGEST_DEV` is deliberately not set: dev mode would drop the serve endpoint's signature check |
+   | The owned apps get `INNGEST_BASE_URL`, `INNGEST_EVENT_API_BASE_URL` and `INNGEST_API_BASE_URL` set to `http://127.0.0.1:9`, where nothing listens | the job must not be able to send events to a real Inngest environment, whatever key it was given (GitLab supplies a stored one). The SDK (4.5.1) reads its endpoints from these before anything else, so a send is expected to fail inside the job and the route to answer with an error the probe reports. Established from the SDK source and by running the SDK with outbound requests intercepted (PR #698 defect review); not observed in a job run, because the probe stops before any route that sends an event (#696). `INNGEST_DEV` is deliberately not set: dev mode would drop the serve endpoint's signature check |
    | The cross-tenant probe refuses to run in the owned runtime without a tenant host suffix | falling back to the platform host would bring back the probe that proves nothing |
 
    GitLab was not run with any of these changes; only the unit tests cover its path. GitLab's job
    history holds no successful `database_isolation` run (seven failures, the last on 2026-10-13),
-   and no row of this last table is specific to a hosted runner: each answers a failure the GitLab
-   path is expected to hit as well (expected from the code, not observed there).
+   and no row of this last table is specific to a hosted runner. All but the Inngest row answer a
+   failure the GitLab path is expected to hit as well (expected from the code, not observed there);
+   the Inngest row is a safety guard, not a failure fix.
 
 
 ## Tests

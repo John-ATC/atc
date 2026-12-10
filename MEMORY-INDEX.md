@@ -17,6 +17,7 @@ session; keep it lean.
 
 ## Entries
 
+- D-416 — 2026-12-09 — **`database_isolation` on a hosted runner, merged red** (#698): six families pass, the live cross-tenant probe fails (#696; it had never reached a tenant before). Four stored secrets only (Stripe test-mode, `isolation-tests` environment); Anthropic/OpenAI/Inngest/GitHub App values are per-run, and the owned apps cannot reach real Inngest (the local Inngest key is a production key). Hosted-only relaxations: rootful daemon, no containment proof, non-internal network. Drift job: RAG only (#689), no-privilege login (#685).
 - D-415 — 2026-12-09 — **`dev` no longer requires an up-to-date branch** (operator-approved): `verify` stays required; update a PR only when it conflicts or `dev` changed a file it touches; never merge while the latest finished Verify run on `dev` is red. Turn the requirement back on before #665 lands. `AGENTS.md` step 6 still says the old rule.
 - D-414 — 2026-12-09 — **Browser job on hosted runners.** `e2e_local` runs on every `dev`/release push on `ubuntu-24.04-arm` with rootful dind; the Mac's containment proof is skipped on GitHub only; throwaway app key, no stored secret. `test_database_drift` waits on #685.
 - D-413 — 2026-12-09 — **Legacy GitHub workflows moved, not deleted.** The seventeen pre-2026-10 `*.yml` files live in `ci/legacy-github-workflows/`; `verify.rb` fails on any `*.yml` in `.github/workflows/`. Deletion waits for #667.
