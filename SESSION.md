@@ -1,23 +1,24 @@
-# Session state — last updated 2026-12-10 UTC (issue sweep, plan gate)
+# Session state — last updated 2026-12-10 UTC (issue sweep, round 1 executing)
 
 ## Just completed
-- `/issue-sweep` Phase 0 and Phase 1: 119 open issues fetched (matches the server total), 13 dropped as never-triage, 4 restricted stubs skipped, 102 triaged by Haiku.
-- `sonnet` tier label added to #359, #607, #608, #610, #661.
-- Plan posted to the operator: 11 batches, 14 issues.
+- `/issue-sweep` triage: 119 open issues, 13 dropped as never-triage, 4 restricted stubs skipped, 102 triaged.
+- Operator approved the plan. Verbatim: "Go plus include tinfoil changes" / "Zero decimal currencies not allowed" / "That was supposed to say run book not tinfoil". Read as: go; runbook fixes #624 #659 #662 #680 included (supervisor-written docs PR); #616 is worked as "reject zero-decimal currencies at input"; every other decision takes its stated default.
 
 ## In flight
-- Issue sweep round 1, phase `plan-gate`. Ledger: `issue-sweep-ledger.json` at the repository root (gitignored). All 11 batches `queued`, `approval: null`.
-- This SESSION.md edit is uncommitted on the `dev` checkout of a cloud container; it and the ledger are lost if the container is reclaimed.
+- Issue sweep round 1, phase `executing`. Ledger: `issue-sweep-ledger.json` at the repository root (gitignored, local to a cloud container).
+- Executing: `email-fable-1` (#614, `feature/sweep-email-614`), `observability-640` (#640), `invite-441` (#441).
+- Queued: `email-359` (#359 #559 #560, after `email-fable-1`), `admin-526`, `review-650`, `tests-607`, `ci-608` (#608 #623), `db-610`, `settings-661`, `docs-646`, `money-616`, `runbooks-624` (#624 #659 #662 #680, supervisor-written).
+- In this container `pnpm verify` cannot start (the `verify-guard` wrapper is a private dependency it cannot fetch); executors run `pnpm run verify:steps` and say so in the PR.
 
 ## Next step
-- Wait for the operator's reply to the plan. Record it verbatim in the ledger's `approval`, then dispatch `email-fable-1` first (it must precede `email-359`), plus two more batches, never more than 3 in flight.
+- On each executor return: update the ledger, run audits and the acceptance verifier on its PR, merge when green, then top up to 3 executing. Dispatch `email-359` only after `email-fable-1` returns.
 
 ## Blocked on user
-- Plan approval and the decisions table in the plan (fable budget, supervised groups, runbook edits, unsized issues).
+- Nothing for the sweep right now.
 - Carried over: `database_isolation` secrets; #685; the `e2e_local` approval question (D-414); the stale `CLAUDE.md` sentence on integration jobs; picomatch suppression (#641) expires 2026-12-17.
 
 ## Open questions
-- Phase 1.5 investigation was not dispatched: all 20 unsized issues wait on a ruling, a credential or a file on the operator's machine.
-- Three triage subagents attempted `archive_session` and one sent a stray message to the parent; none took effect.
+- Fable weekly budget was not declared; #614 was dispatched on the default.
+- The 20 unsized issues were not investigated and carry no new label.
 - #615 and #630 look like the same defect.
-- Several GitLab-era issues may be overtaken by the GitHub cutover (#570, #571, #587, #588, #598, #606, #590, #565, #591).
+- Several GitLab-era issues may be overtaken by the GitHub cutover (#565, #570, #571, #587, #588, #590, #591, #598, #606).
