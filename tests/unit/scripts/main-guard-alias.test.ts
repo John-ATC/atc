@@ -64,12 +64,14 @@ describe("isMainModule", () => {
     expect(isMainModule(pathToFileURL(file).href, join(sandbox, "absent", "gone.mjs"))).toBe(false);
   });
 
-  it("matches across a /var vs /private/var style alias when the platform has one", () => {
+  it("matches across a /var vs /private/var style alias when the platform has one", ({ skip }) => {
     const file = join(sandbox, "p.mjs");
     writeFileSync(file, "");
     const url = pathToFileURL(file).href;
     // sandbox is already realpath'd; the non-realpath'd tmpdir spelling must still match.
     const alias = file.replace(realpathSync(tmpdir()), tmpdir());
+    // Without an alias the replace is a no-op and the assertion below would exercise nothing (#623).
+    if (alias === file) skip(`tmpdir() ${tmpdir()} has no realpath alias on ${process.platform}; nothing to exercise`);
     expect(isMainModule(url, alias)).toBe(true);
   });
 });
@@ -105,6 +107,13 @@ describe("failure direction of the guard shapes (fixture)", () => {
   });
 });
 
+// DECISION (#623, criterion C): only four of the guarded CLIs are spawned through an alias. The
+// spaced / %20 / file-symlink / renamed-alias spellings are exercised against the shared helper
+// above, and "executes exactly once" for every other guard is held by the identical-call-shape
+// assertion at the bottom of this file (every guard imports the one helper and spells
+// `if (isMainModule(import.meta.url)) {` identically). Spawning all 52 CLIs per spelling would
+// re-test one function 52 times and need each CLI's credentials stubbed; a guard that deviates
+// from the shape fails the census, and a deviation in the helper fails the helper cases.
 describe("production entry points through a directory alias", () => {
   let alias: string;
   beforeAll(() => {
@@ -179,7 +188,7 @@ describe("every script entry guard uses the shared realpath helper", () => {
   // lines, and a hand-rolled guard landing inside one would be invisible to the
   // offender test below. Stripping line comments first means a `/*` inside one
   // can never open a span. (No guard sits in a swallowed span today — the flip
-  // leaves the census at the same 36 guards and the same empty offender set.)
+  // leaves the census at the same 52 guards and the same empty offender set.)
   // A `/*` inside a STRING LITERAL still opens one, and that residual is not
   // fixed here: three spans swallow 25 live lines, all of them from
   // `startsWith("/*", index)` comment scanners — check-ledger-objects.ts:108
@@ -241,10 +250,10 @@ describe("every script entry guard uses the shared realpath helper", () => {
   // check-permission-matrix.ts:22, which is live code. That is the trade.
   // It is nearer than exotic: funes-memory.ts:19 already hoists one side into
   // SCRIPT_PATH, so the second hoist is one ordinary refactor away. Only the
-  // exact `toBe(36)` below covers it, and only in the revert direction — a
+  // exact `toBe(52)` below covers it, and only in the revert direction — a
   // script leaving `guarded` drops the count. Even that leaks: one MR that adds
   // a properly-guarded script (+1) and reverts another to the hoisted shape
-  // (-1) nets 36 and passes. A NEW script that arrives already hand-rolled in
+  // (-1) nets 52 and passes. A NEW script that arrives already hand-rolled in
   // this shape is not detected by anything here.
 
   // Chunked like every other predicate in this census, so that the
@@ -351,7 +360,7 @@ describe("every script entry guard uses the shared realpath helper", () => {
     // and `>=` would go slack the moment a 37th guard lands, invisibly, at
     // exactly the moment nobody is reading this file. A new entry point has to
     // bump this number deliberately.
-    expect(guarded.length, "a new entry point landed — bump this deliberately").toBe(36);
+    expect(guarded.length, "a new entry point landed — bump this deliberately").toBe(52);
   });
 
   it("every guard imports the shared helper and spells the call identically", () => {
@@ -361,6 +370,21 @@ describe("every script entry guard uses the shared realpath helper", () => {
       // entry point that would reach the same shared helper via `../`.
       expect(src, f).toMatch(/from "\.[./]*lib\/is-main-module\.mjs"/);
       expect(src, f).toMatch(/^if \(isMainModule\(import\.meta\.url\)\) \{$/m);
+    }
+  });
+
+  const census = (): { script: string; classification: string }[] =>
+    JSON.parse(readFileSync(join(repoRoot, "tests/unit/scripts/script-entry-census.json"), "utf8")).rows;
+
+  it("census lists every script exactly once, guarded or not (#623)", () => {
+    expect(census().map((r) => r.script).sort()).toEqual([...files].sort());
+  });
+
+  it("census classification of each script matches whether the file is actually guarded (#623)", () => {
+    const claimed = new Map(census().map((r) => [r.script, r.classification] as const));
+    for (const f of files) {
+      const classification = claimed.get(f) ?? "";
+      expect(classification.includes("(guarded"), `${f} is ${guarded.includes(f) ? "guarded" : "not guarded"} but the census says "${classification}"`).toBe(guarded.includes(f));
     }
   });
 });

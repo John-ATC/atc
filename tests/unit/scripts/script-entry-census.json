@@ -1,0 +1,753 @@
+{
+ "comment": "Every scripts/**/*.{ts,mjs} file with its callers and classification (#623). Callers: pkg: = package.json script, ci: = CI file naming the path, imports: = another script importing it. See docs/testing/script-entry-census.md for the decisions. Completeness and guarded/unguarded accuracy are asserted by tests/unit/scripts/main-guard-alias.test.ts.",
+ "rows": [
+  {
+   "script": "authenticated-execute-grants.ts",
+   "classification": "CLI entry point (UNGUARDED), no automated caller",
+   "callers": [],
+   "note": "Operator-run (docs/runbooks/migrations.md); no importer."
+  },
+  {
+   "script": "check-action-runtimes.mjs",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:action-runtimes"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-admin-route-auth.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:admin-auth"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-ai-purpose-constraint.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:ai-purpose"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-ambiguous-embeds.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:ambiguous-embeds"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-app-router-boundaries.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:app-router-boundaries"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-auth-error-adoption.mjs",
+   "classification": "CLI entry point (UNGUARDED)",
+   "callers": [
+    "pkg:check:auth-error"
+   ],
+   "note": "UNGUARDED BY DECISION: body is top-level statements with process.exit, not a main(); pure CLI, nothing imports it, so run-on-import cannot occur. Wrapping it is churn with no failure mode to fix."
+  },
+  {
+   "script": "check-client-data-leak.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:client-data-leak"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-column-readers.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:column-readers"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-critical-rag-db.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "ci:ci/gitlab/database-isolation.sh",
+    "ci:ci/gitlab/nightly-tests.sh",
+    "ci:ci/gitlab/pipeline-contract.json",
+    "ci:ci/gitlab/refresh-contract.rb",
+    "ci:ci/gitlab/test-provider-parity-pnpm.sh",
+    "ci:ci/gitlab/test-provider-parity.mjs"
+   ],
+   "note": "Invoked indirectly: ci/gitlab/database-isolation.sh, nightly-tests.sh, test-provider-parity*.{mjs,sh} run it; the unit_tests job also runs its test."
+  },
+  {
+   "script": "check-d091-anti-patterns.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:d091",
+    "imports:check-job-service-role-tenant.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-debug-routes.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:debug-routes"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-dependency-ignores.ts",
+   "classification": "CLI entry point (UNGUARDED), no automated caller",
+   "callers": [],
+   "note": "Operator-run; documented in docs/runbooks/dependency-ignore-watch.md (legacy workflow used it)."
+  },
+  {
+   "script": "check-dropped-column-readers.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:dropped-columns"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-dynamic-rendering.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:dynamic-rendering"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-env-schema-completeness.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:env-schema"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-error-message-egress.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:error-egress"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-extension-manifest.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:extension-manifest"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-fetch-waterfalls.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:fetch-waterfalls"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-help-screenshots.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:help-screenshots",
+    "ci:ci/gitlab/test-docs-only-classification.mjs"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-inmemory-rate-limit.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:rate-limit-store"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-job-service-role-tenant.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:job-service-role-tenant"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-ledger-objects.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:ledger-objects",
+    "pkg:check:ledger-objects:main",
+    "pkg:check:ledger-objects:rag",
+    "imports:check-mocked-tenant-tests.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-lifecycle-scripts.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:lifecycle-scripts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-memory-decision-collision.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:memory-decision-collision",
+    "ci:.gitlab-ci.yml",
+    "ci:.github/workflows/verify.yaml",
+    "ci:ci/gitlab/pipeline-contract.json"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-migration-collision.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:migration-collision",
+    "ci:ci/gitlab/pipeline-contract.json"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-migration-ledger.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "ci:ci/gitlab/pipeline-contract.json",
+    "ci:ci/gitlab/prepare-test-db.sh"
+   ],
+   "note": "Invoked indirectly: ci/gitlab/prepare-test-db.sh (and test-comparison-base.mjs/test-provider-parity.mjs fixtures)."
+  },
+  {
+   "script": "check-mocked-tenant-tests.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:mocked-tenant-tests"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-models-live.ts",
+   "classification": "CLI entry point (UNGUARDED)",
+   "callers": [
+    "ci:ci/gitlab/deploy-production.sh"
+   ],
+   "note": "CLI called from ci/gitlab/deploy-production.sh (not guarded; top-level run, nothing imports it)."
+  },
+  {
+   "script": "check-node-runtime.mjs",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:node-runtime"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-page-service-role.mjs",
+   "classification": "CLI entry point (UNGUARDED)",
+   "callers": [
+    "pkg:check:page-service-role"
+   ],
+   "note": "UNGUARDED BY DECISION: same as check-auth-error-adoption.mjs."
+  },
+  {
+   "script": "check-permission-matrix.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:permission-matrix"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-pii-columns.mjs",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:pii-columns"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-policy-snapshot.ts",
+   "classification": "CLI entry point (UNGUARDED)",
+   "callers": [
+    "pkg:check:policy-snapshot",
+    "ci:ci/gitlab/pipeline-contract.json"
+   ],
+   "note": "UNGUARDED, guard wanted but deferred: byte-pinned in the CI pipeline contract, so guarding it needs a reviewed contract refresh (follow-up). A unit test imports it, so it runs main() on import today."
+  },
+  {
+   "script": "check-rls-policy-semantics.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:rls-policy-semantics"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-schema-drift.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:schema-drift",
+    "pkg:check:schema-drift:main",
+    "pkg:check:schema-drift:rag",
+    "ci:ci/gitlab/deploy-production.sh",
+    "ci:ci/gitlab/deploy-staging.sh"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-serial-await-in-loop.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:serial-await"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-server-only.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:server-only"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-supabase-advisors.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:supabase-advisors",
+    "ci:.gitlab-ci.yml",
+    "ci:ci/gitlab/pipeline-contract.json"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-tenant-scoped-columns.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:tenant-scoped-columns"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-unbounded-select.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:unbounded-select"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-url-validator.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:url-validator"
+   ],
+   "note": ""
+  },
+  {
+   "script": "check-webhook-replay.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:check:webhook-replay"
+   ],
+   "note": ""
+  },
+  {
+   "script": "ci-decide-tests.mjs",
+   "classification": "CLI entry point (UNGUARDED), no automated caller",
+   "callers": [],
+   "note": "Legacy: only the suspended-host workflow ci/legacy-github-workflows/deploy.yml called it. Candidate for deletion."
+  },
+  {
+   "script": "ci-reset-test-db.ts",
+   "classification": "CLI entry point (UNGUARDED)",
+   "callers": [
+    "pkg:db:reset:ci"
+   ],
+   "note": "UNGUARDED BY DECISION: same vm-execution test as db-reset.ts. Pure CLI, never imported."
+  },
+  {
+   "script": "db-reset.ts",
+   "classification": "CLI entry point (UNGUARDED)",
+   "callers": [
+    "pkg:db:reset"
+   ],
+   "note": "UNGUARDED BY DECISION: tests/unit/scripts/reset-schema-privileges.test.ts executes this file's text as a script in a vm and requires main() to run on load. Pure CLI, never imported."
+  },
+  {
+   "script": "draft-signature-features.ts",
+   "classification": "CLI entry point (guarded), no literal caller",
+   "callers": [],
+   "note": "Operator-run (one-shot corpus tooling, no automated caller); no importer."
+  },
+  {
+   "script": "enumerate-api-routes.ts",
+   "classification": "CLI entry point (guarded), no literal caller",
+   "callers": [],
+   "note": "Operator-run inventory helper; no automated caller."
+  },
+  {
+   "script": "eval/ocr-deck-plans/compare-and-report.ts",
+   "classification": "CLI entry point (UNGUARDED), no automated caller",
+   "callers": [],
+   "note": "Operator-run eval harness step; no caller."
+  },
+  {
+   "script": "eval/ocr-deck-plans/run-haiku-vision.ts",
+   "classification": "CLI entry point (UNGUARDED), no automated caller",
+   "callers": [],
+   "note": "Operator-run eval harness step; no caller."
+  },
+  {
+   "script": "eval/ocr-deck-plans/select-sample.ts",
+   "classification": "CLI entry point (UNGUARDED), no automated caller",
+   "callers": [],
+   "note": "Operator-run eval harness step; no caller."
+  },
+  {
+   "script": "funes-memory.ts",
+   "classification": "CLI entry point (guarded), no literal caller",
+   "callers": [],
+   "note": "Operator/agent-run memory CLI; referenced only by the runtime-markdown-readers baseline, never by CI."
+  },
+  {
+   "script": "grants-snapshot-diff.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:grants:check",
+    "pkg:grants:check:main",
+    "pkg:grants:check:rag"
+   ],
+   "note": ""
+  },
+  {
+   "script": "grants-snapshot.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:grants:snapshot:main",
+    "pkg:grants:snapshot:rag",
+    "imports:grants-snapshot-diff.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "help-screenshots/capture.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:help:screenshots"
+   ],
+   "note": ""
+  },
+  {
+   "script": "help-screenshots/manifest.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:check-help-screenshots.ts",
+    "imports:help-screenshots/capture.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "help-screenshots/render-guard.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:help-screenshots/capture.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lib/ci-comparison-base.ts",
+   "classification": "import-only module",
+   "callers": [
+    "ci:.gitlab-ci.yml",
+    "ci:ci/gitlab/pipeline-contract.json",
+    "ci:ci/gitlab/test-git-metadata.mjs",
+    "imports:check-memory-decision-collision.ts",
+    "imports:check-migration-collision.ts",
+    "imports:check-migration-ledger.ts",
+    "imports:check-policy-snapshot.ts"
+   ],
+   "note": "Import-only module (library for CI comparison base)."
+  },
+  {
+   "script": "lib/ci-path-safe.mjs",
+   "classification": "import-only module",
+   "callers": [
+    "imports:ci-decide-tests.mjs"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lib/column-readers.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:check-column-readers.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lib/dependency-ignore-watch.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:check-dependency-ignores.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lib/dropped-column-readers.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:check-dropped-column-readers.ts",
+    "imports:lib/column-readers.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lib/embed-fk-graph.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:check-ambiguous-embeds.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lib/is-main-module.mjs",
+   "classification": "import-only module",
+   "callers": [
+    "ci:ci/gitlab/pipeline-contract.json",
+    "ci:ci/gitlab/test-provider-parity.mjs",
+    "imports:check-action-runtimes.mjs",
+    "imports:check-admin-route-auth.ts",
+    "imports:check-ai-purpose-constraint.ts",
+    "imports:check-ambiguous-embeds.ts",
+    "imports:check-app-router-boundaries.ts",
+    "imports:check-client-data-leak.ts",
+    "imports:check-column-readers.ts",
+    "imports:check-critical-rag-db.ts",
+    "imports:check-d091-anti-patterns.ts",
+    "imports:check-debug-routes.ts",
+    "imports:check-dropped-column-readers.ts",
+    "imports:check-dynamic-rendering.ts",
+    "imports:check-env-schema-completeness.ts",
+    "imports:check-error-message-egress.ts",
+    "imports:check-extension-manifest.ts",
+    "imports:check-fetch-waterfalls.ts",
+    "imports:check-help-screenshots.ts",
+    "imports:check-inmemory-rate-limit.ts",
+    "imports:check-job-service-role-tenant.ts",
+    "imports:check-ledger-objects.ts",
+    "imports:check-lifecycle-scripts.ts",
+    "imports:check-memory-decision-collision.ts",
+    "imports:check-migration-collision.ts",
+    "imports:check-migration-ledger.ts",
+    "imports:check-mocked-tenant-tests.ts",
+    "imports:check-node-runtime.mjs",
+    "imports:check-permission-matrix.ts",
+    "imports:check-pii-columns.mjs",
+    "imports:check-rls-policy-semantics.ts",
+    "imports:check-schema-drift.ts",
+    "imports:check-serial-await-in-loop.ts",
+    "imports:check-server-only.ts",
+    "imports:check-supabase-advisors.ts",
+    "imports:check-tenant-scoped-columns.ts",
+    "imports:check-unbounded-select.ts",
+    "imports:check-url-validator.ts",
+    "imports:check-webhook-replay.ts",
+    "imports:draft-signature-features.ts",
+    "imports:enumerate-api-routes.ts",
+    "imports:funes-memory.ts",
+    "imports:grants-snapshot-diff.ts",
+    "imports:grants-snapshot.ts",
+    "imports:help-screenshots/capture.ts",
+    "imports:lint-migrations.ts",
+    "imports:load-fixtures.ts",
+    "imports:parse-nightly-failures.mjs",
+    "imports:record-contracts.ts",
+    "imports:rls-coverage-check.ts",
+    "imports:rls-snapshot-diff.ts",
+    "imports:rls-snapshot.ts",
+    "imports:scan-next-bundle-secrets.ts",
+    "imports:slop-check.ts"
+   ],
+   "note": "Import-only module: the shared entry-point helper itself."
+  },
+  {
+   "script": "lib/psql-invocation.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:db-reset.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lib/redact-secrets.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:check-ledger-objects.ts",
+    "imports:check-migration-ledger.ts",
+    "imports:check-schema-drift.ts",
+    "imports:check-supabase-advisors.ts",
+    "imports:check-tenant-scoped-columns.ts",
+    "imports:ci-reset-test-db.ts",
+    "imports:db-reset.ts",
+    "imports:eval/ocr-deck-plans/compare-and-report.ts",
+    "imports:eval/ocr-deck-plans/select-sample.ts",
+    "imports:help-screenshots/capture.ts",
+    "imports:load-fixtures.ts",
+    "imports:record-contracts.ts",
+    "imports:rls-coverage-check.ts",
+    "imports:seed-stripe-price-map.ts",
+    "imports:seed-tier2-test.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lib/stripe-form-encode.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:record-contracts.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lib/substitute-placeholders.ts",
+   "classification": "import-only module",
+   "callers": [
+    "imports:record-contracts.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "lint-migrations.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:lint:migrations"
+   ],
+   "note": ""
+  },
+  {
+   "script": "load-fixtures.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:fixtures:load",
+    "pkg:fixtures:dry-run"
+   ],
+   "note": ""
+  },
+  {
+   "script": "local-supabase-proxy.ts",
+   "classification": "CLI entry point (UNGUARDED), no automated caller",
+   "callers": [],
+   "note": "Operator-run local dev helper; no caller."
+  },
+  {
+   "script": "page-service-role-allowlist.mjs",
+   "classification": "import-only module",
+   "callers": [
+    "imports:check-page-service-role.mjs"
+   ],
+   "note": ""
+  },
+  {
+   "script": "parse-nightly-failures.mjs",
+   "classification": "CLI entry point (guarded), no literal caller",
+   "callers": [],
+   "note": "Operator-run nightly triage helper; the only repo reference is a gitleaks exception entry."
+  },
+  {
+   "script": "print-test-jwts.ts",
+   "classification": "CLI entry point (UNGUARDED)",
+   "callers": [
+    "ci:ci/gitlab/e2e-local.sh",
+    "ci:ci/gitlab/test-e2e-github-key.mjs"
+   ],
+   "note": "CLI called from ci/gitlab/e2e-local.sh (top-level run, nothing imports it)."
+  },
+  {
+   "script": "record-contracts.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:contracts:record",
+    "ci:.gitlab-ci.yml",
+    "ci:ci/gitlab/pipeline-contract.json",
+    "ci:ci/gitlab/refresh-contract.rb"
+   ],
+   "note": ""
+  },
+  {
+   "script": "rls-coverage-check.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:rls:coverage"
+   ],
+   "note": ""
+  },
+  {
+   "script": "rls-snapshot-diff.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:rls:check",
+    "pkg:rls:check:main",
+    "pkg:rls:check:rag"
+   ],
+   "note": ""
+  },
+  {
+   "script": "rls-snapshot.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:rls:snapshot:main",
+    "pkg:rls:snapshot:rag",
+    "imports:rls-snapshot-diff.ts"
+   ],
+   "note": ""
+  },
+  {
+   "script": "scan-next-bundle-secrets.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:scan:bundle-secrets"
+   ],
+   "note": ""
+  },
+  {
+   "script": "seed-stripe-price-map.ts",
+   "classification": "CLI entry point (UNGUARDED), no automated caller",
+   "callers": [],
+   "note": "Operator-run seed (referenced by migration comments and price-id-map.ts)."
+  },
+  {
+   "script": "seed-tier2-test.ts",
+   "classification": "CLI entry point (UNGUARDED)",
+   "callers": [
+    "ci:ci/gitlab/e2e-local.sh",
+    "ci:ci/gitlab/nightly-tests.sh",
+    "ci:ci/gitlab/pipeline-contract.json",
+    "ci:ci/gitlab/refresh-contract.rb",
+    "ci:ci/gitlab/test-e2e-github-key.mjs",
+    "ci:ci/gitlab/test-provider-parity-pnpm.sh",
+    "ci:ci/gitlab/test-provider-parity.mjs"
+   ],
+   "note": "CLI called from ci/gitlab e2e/nightly helpers (top-level run, nothing imports it)."
+  },
+  {
+   "script": "slop-check.ts",
+   "classification": "CLI entry point (guarded)",
+   "callers": [
+    "pkg:slop-check"
+   ],
+   "note": ""
+  }
+ ]
+}

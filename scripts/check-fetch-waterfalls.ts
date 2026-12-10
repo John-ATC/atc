@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AWAIT_ASSIGN = /^\s*(?:const|let)\s+([A-Za-z0-9_]+)\s*=\s*await\s+(.+)$/;
@@ -88,4 +89,6 @@ function main(): void {
   for (const f of findings) console.error(`  ${f.file}:${f.line}  (${f.independentAwaits} independent awaits)`);
 }
 
-main();
+if (isMainModule(import.meta.url)) {
+  main();
+}

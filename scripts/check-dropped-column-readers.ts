@@ -16,6 +16,7 @@ import {
   type Migration,
   type SourceFile,
 } from "./lib/dropped-column-readers";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 // Enumerate every app under apps/ — main AND rag each have supabase/migrations
 // + src, so this is intentionally wider than lint-migrations.ts (main-only).
@@ -109,4 +110,6 @@ function main(): void {
   );
 }
 
-main();
+if (isMainModule(import.meta.url)) {
+  main();
+}

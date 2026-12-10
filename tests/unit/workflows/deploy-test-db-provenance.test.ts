@@ -234,7 +234,13 @@ afterEach(() => {
   for (const directory of tempDirs.splice(0)) fs.rmSync(directory, { recursive: true, force: true });
 });
 
-describe("deploy shared-test-DB provenance", () => {
+// LEGACY (#608): every case below reads ci/legacy-github-workflows/deploy.yml, the suspended
+// GitHub host's workflow, which no longer drives CI. Passing here is NOT coverage of live CI.
+// The live database_isolation single-holder invariant and the no-merge_request_event property are
+// asserted against .gitlab-ci.yml in gitlab-ci-provenance.test.ts. These cases are kept (not
+// ported, not deleted) only because the pinned unit_tests job and .github/workflows/verify.yaml
+// name this file explicitly; deleting it needs a reviewed contract refresh of those pins (#608).
+describe("LEGACY deploy.yml (suspended host) shared-test-DB provenance", () => {
   it("derives a safe two-PR branch-policy schedule from the actual job graph", () => {
     const branchJobs = [...jobs.values()].filter((job) => jobOperations(job).some((operation) => operation.includes("main") || operation.includes("rag")));
     const scheduled = (["branch-a", "branch-b"] as const).flatMap((actor) =>

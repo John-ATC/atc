@@ -11,6 +11,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { generateSnapshot } from "./rls-snapshot";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 type Target = "main" | "rag";
 const ALL_TARGETS: readonly Target[] = ["main", "rag"];
@@ -144,4 +145,6 @@ async function main() {
   process.exit(anyDrift ? 1 : 0);
 }
 
-main();
+if (isMainModule(import.meta.url)) {
+  main();
+}

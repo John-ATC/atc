@@ -22,6 +22,7 @@ import {
   type Migration,
   type SourceFile,
 } from "./lib/embed-fk-graph";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const APPS_DIR = "apps";
 const SKIP_DIRS = new Set(["node_modules", ".next", "dist", "build", "coverage", ".turbo"]);
@@ -117,4 +118,6 @@ function main(): void {
   );
 }
 
-main();
+if (isMainModule(import.meta.url)) {
+  main();
+}

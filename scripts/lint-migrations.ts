@@ -13,6 +13,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const MIGRATIONS_DIR = path.join("apps", "main", "supabase", "migrations");
 const EXCEPTIONS_FILE = path.join("db", "rls-exceptions.txt");
@@ -243,4 +244,6 @@ function main(): void {
   console.log(`Lint passed: ${migrations.length} migration(s), ${tables.length} table(s).`);
 }
 
-main();
+if (isMainModule(import.meta.url)) {
+  main();
+}
