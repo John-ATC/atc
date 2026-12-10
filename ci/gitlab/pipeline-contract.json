@@ -1635,7 +1635,7 @@
       "path": "scripts/seed-tier2-test.ts"
     },
     {
-      "sha256": "7f186e693d44ede7f45892ce1a4b1fe8deec7be2c6b1b56a79b738be3090e5c0",
+      "sha256": "dbbc7ee8de6f7dcba4800d63c511b03bd2200c98f330c8eabf6f2462897ef497",
       "path": "tests/security/cross-tenant-probe.test.ts"
     }
   ]

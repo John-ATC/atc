@@ -54,11 +54,12 @@ export async function POST(
     if (!gate.ok) return Response.json({ error: gate.reason }, { status: 403 });
 
     // Tenant-scope check on the booking.
-    const { data: booking } = await svc
+    const { data: booking, error: bookingErr } = await svc
       .from("bookings")
       .select("id, tenant_id")
       .eq("id", bookingId)
       .maybeSingle();
+    if (bookingErr) return dbErrorResponse(bookingErr);
     if (!booking || (booking as { tenant_id: string }).tenant_id !== ctx.tenant_id) {
       return Response.json({ error: "booking_not_found" }, { status: 404 });
     }

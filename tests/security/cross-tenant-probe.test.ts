@@ -156,8 +156,8 @@ function probeFetchFor(suffix: string, owned: boolean): typeof fetch {
 // `next dev` exits and is respawned by its parent when its heap nears the limit (Next's
 // start-server.js), dropping the request in flight and refusing connections until it is back. The
 // owned runtime compiles several hundred routes in one process, so that happens mid-probe (#696).
-// A request that fails at the connection is sent once more after the runtime has attested itself
-// again; a second failure is reported like any other.
+// A request that got no answer at all (fetch throws for nothing else) is sent once more after the
+// runtime has attested itself again; a second failure is reported like any other.
 function recoveringFetch(send: typeof fetch, awaitRuntime: () => Promise<unknown>): typeof fetch {
   return async (input, init) => {
     const request = input as Request;

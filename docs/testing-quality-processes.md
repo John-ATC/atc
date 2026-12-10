@@ -30,7 +30,7 @@ A full inventory of every automated check, test process, and code-review subagen
 | Dropped column reader guard | DB migration safety | Supabase JS or any string-query ORM | PR CI |
 | Page service-role guard | Auth / privilege escalation | Next.js App Router + Supabase service role | PR CI via its Vitest test (`unit_tests`); the script runs in local `pnpm verify` |
 | Auth error adoption check | API consistency | Apps with centralized auth error handler | PR CI |
-| Cross-tenant probe | Tenant isolation | **Any multi-tenant SaaS** | After merge, in `database_isolation` on pushes to `dev` and release branches; not on PRs, no nightly run |
+| Cross-tenant probe | Tenant isolation | **Any multi-tenant SaaS** | After merge, in `database_isolation` on pushes to `dev` and release branches (passed in the sandbox with the #696 changes; its first run on `dev` is recorded on #696); not on PRs, no nightly run |
 | Nightly full test suite | Integration testing | Apps with DB-backed nightly tests | Not scheduled today: `nightly_full_test` is unported (#666) |
 | Contracts canary | API drift detection | Apps with recorded API fixtures | Daily on GitHub (`scheduled.yaml`), switched off until credentials are stored (#666) |
 | Stryker mutation testing | Test quality | Apps wanting to validate test effectiveness | On-demand |

@@ -343,7 +343,7 @@ Skips local verification entirely and calls `supabase.auth.getUser()` unconditio
 
 ### `STRIPE_CONNECT_ONBOARDING_ENABLED` (default: true)
 
-**Wired 2026-07-08 (issue #1668).** `apps/main/src/app/api/onboarding/connect/link/route.ts` returns `403 { error: "connect_onboarding_disabled" }` when this flag is `false`, before any Stripe API call. Existing Sub-Host Connect accounts are unaffected — this only gates the account-link creation route used to start/continue onboarding.
+**Wired 2026-07-08 (issue #1668).** `apps/main/src/app/api/onboarding/connect/link/route.ts` returns `403 { error: "connect_onboarding_disabled" }` when this flag is `false`, before any Stripe API call. Existing Sub-Host Connect accounts are unaffected — this only gates the account-link creation route used to start/continue onboarding. Since #696 `apps/main/src/app/api/onboarding/tax-form/stripe-link/route.ts`, the other route that creates a Connect account and link, answers the same 403 while the flag is `false`.
 
 ---
 

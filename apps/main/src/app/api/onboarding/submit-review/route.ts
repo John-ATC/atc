@@ -12,8 +12,9 @@ export async function POST(req: Request): Promise<Response> {
   try {
     const { ctx } = await assertPermission(req, { resource: "onboarding", action: "review:submit" });
 
-    // The transition is validated before anything is written: a tenant that is not at the stage
-    // before review must not be left marked as pending review. A repeat call is a no-op here.
+    // The stage moves first, so a tenant that cannot enter review is never marked as pending.
+    // progressTo also returns quietly for a tenant already at or past review, so the write below
+    // is limited to a tenant that is at the review stage now.
     try {
       await progressTo(ctx.tenant_id, "review_submitted");
     } catch (err) {
@@ -24,13 +25,18 @@ export async function POST(req: Request): Promise<Response> {
     }
 
     const db = tenantClient(ctx);
-    const { error } = await db
+    const { data, error } = await db
       .from("tenants")
       .update({ review_decision: "pending" })
-      .eq("id", ctx.tenant_id);
+      .eq("id", ctx.tenant_id)
+      .eq("onboarding_stage", "review_submitted")
+      .select("id");
 
     if (error) {
       return dbErrorResponse(error);
+    }
+    if (!data?.length) {
+      return Response.json({ error: "invalid_stage_transition" }, { status: 409 });
     }
 
     await inngest.send({

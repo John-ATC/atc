@@ -13,6 +13,9 @@ const h = vi.hoisted(() => ({
   from: vi.fn(),
   update: vi.fn(),
   eq: vi.fn(),
+  assignee: null as { id: string } | null,
+  assigneeError: null as { message: string } | null,
+  lookupEq: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/assert-permission", async () => {
@@ -32,6 +35,14 @@ vi.mock("@/lib/db/tenant-client", () => ({
     from: (table: string) => {
       h.from(table);
       return {
+        select: () => ({
+          eq: (col: string, val: unknown) => {
+            h.lookupEq(table, col, val);
+            return {
+              maybeSingle: async () => ({ data: h.assignee, error: h.assigneeError }),
+            };
+          },
+        }),
         update: (payload: Record<string, unknown>) => {
           h.update(payload);
           return {
@@ -62,6 +73,7 @@ vi.mock("@/lib/db/tenant-client", () => ({
 import { PATCH } from "@/app/api/tasks/[id]/route";
 
 const ID = "70000000-0000-0000-0000-000000000001";
+const ASSIGNEE = "80000000-0000-0000-0000-000000000002";
 
 function req(body: Record<string, unknown>): Request {
   return new Request(`https://tenant.example.com/api/tasks/${ID}`, {
@@ -77,6 +89,8 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.row = { id: ID, title: "Old", status: "open" };
   h.dbError = null;
+  h.assignee = { id: ASSIGNEE };
+  h.assigneeError = null;
 });
 
 describe("PATCH /api/tasks/[id]", () => {
@@ -121,5 +135,44 @@ describe("PATCH /api/tasks/[id]", () => {
 
     expect(res.status).toBe(400);
     expect(h.update).not.toHaveBeenCalled();
+  });
+
+  // WHY: the foreign key only requires that the user exists somewhere, so the route must confirm
+  // the assignee is visible through the tenant client before handing the task to them.
+  it("assigns to a user the tenant client can see, looking the user up by id before the update", async () => {
+    const res = await PATCH(req({ assigned_to_user_id: ASSIGNEE }), PARAMS);
+
+    expect(res.status).toBe(200);
+    expect(h.lookupEq).toHaveBeenCalledWith("users", "id", ASSIGNEE);
+    expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ assigned_to_user_id: ASSIGNEE }));
+  });
+
+  it("returns 404 assignee_not_found and updates nothing when the assignee lookup returns no row", async () => {
+    h.assignee = null;
+
+    const res = await PATCH(req({ assigned_to_user_id: ASSIGNEE }), PARAMS);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "assignee_not_found" });
+    expect(h.update).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 and updates nothing when the assignee lookup errors", async () => {
+    h.assigneeError = { message: "connection reset" };
+
+    const res = await PATCH(req({ assigned_to_user_id: ASSIGNEE }), PARAMS);
+
+    expect(res.status).toBe(500);
+    expect(h.update).not.toHaveBeenCalled();
+  });
+
+  it("unassigning (null) performs no user lookup and still updates", async () => {
+    h.assignee = null;
+
+    const res = await PATCH(req({ assigned_to_user_id: null }), PARAMS);
+
+    expect(res.status).toBe(200);
+    expect(h.lookupEq).not.toHaveBeenCalled();
+    expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ assigned_to_user_id: null }));
   });
 });

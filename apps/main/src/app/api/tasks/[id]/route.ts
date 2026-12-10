@@ -32,6 +32,16 @@ export async function PATCH(
       return Response.json({ error: "invalid_body", details: parsed.error.issues }, { status: 400 });
     }
 
+    if (parsed.data.assigned_to_user_id) {
+      const { data: assignee, error: assigneeErr } = await db
+        .from("users")
+        .select("id")
+        .eq("id", parsed.data.assigned_to_user_id)
+        .maybeSingle();
+      if (assigneeErr) return dbErrorResponse(assigneeErr);
+      if (!assignee) return Response.json({ error: "assignee_not_found" }, { status: 404 });
+    }
+
     const update: Record<string, unknown> = { ...parsed.data, updated_at: new Date().toISOString() };
     if (parsed.data.status === "completed") {
       update.completed_at = new Date().toISOString();

@@ -77,6 +77,23 @@ export async function POST(req: Request): Promise<Response> {
       return Response.json({ error: "invalid_body", details: parsed.error.issues }, { status: 400 });
     }
 
+    // Every record the task points at must be this tenant's: the foreign keys only require that
+    // a record exists.
+    const references = [
+      ["contacts", parsed.data.contact_id],
+      ["quotes", parsed.data.quote_id],
+      ["bookings", parsed.data.booking_id],
+      ["conversations", parsed.data.conversation_id],
+      ["users", parsed.data.assigned_to_user_id],
+    ] as const;
+    for (const [table, referenceId] of references) {
+      if (!referenceId) continue;
+      // d091-allow:service-role-tenant — db is tenantClient(ctx), which adds the tenant filter.
+      const { data: found, error: lookupErr } = await db.from(table).select("id").eq("id", referenceId).maybeSingle();
+      if (lookupErr) return dbErrorResponse(lookupErr);
+      if (!found) return Response.json({ error: "reference_not_found" }, { status: 404 });
+    }
+
     // §37.10 tier gate: assigned_to_user_id requires assignment-allowed tier.
     if (parsed.data.assigned_to_user_id && parsed.data.assigned_to_user_id !== user.id) {
       const gate = await assertAssignmentAllowed(ctx.tenant_id, svc);

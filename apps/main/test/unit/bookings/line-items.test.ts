@@ -202,6 +202,35 @@ describe("POST /api/bookings/[id]/line-items — tier gate", () => {
   });
 });
 
+describe("POST /api/bookings/[id]/line-items — booking scope check", () => {
+  // WHY: booking_id is only a foreign key, so without the lookup a caller could attach a line
+  // item to a booking id that is not visible to their tenant.
+  it("looks the booking up by the id in the path, through the tenant client, before inserting", async () => {
+    const res = await POST(makePostReq(), PARAMS);
+    expect(res.status).toBe(201);
+    expect(mocks.bookingEq).toHaveBeenCalledWith("id", BOOKING_ID);
+    expect(mocks.bookingMaybeSingle.mock.invocationCallOrder[0]!).toBeLessThan(
+      mocks.lineItemsInsert.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("returns 404 booking_not_found and inserts nothing when the booking lookup returns no row", async () => {
+    mocks.bookingMaybeSingle.mockResolvedValue({ data: null, error: null });
+    const res = await POST(makePostReq(), PARAMS);
+    expect(res.status).toBe(404);
+    expect((await res.json() as { error: string }).error).toBe("booking_not_found");
+    expect(mocks.from).not.toHaveBeenCalledWith("booking_line_items");
+    expect(mocks.lineItemsInsert).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 and inserts nothing when the booking lookup errors", async () => {
+    mocks.bookingMaybeSingle.mockResolvedValue({ data: null, error: { message: "connection failed" } });
+    const res = await POST(makePostReq(), PARAMS);
+    expect(res.status).toBe(500);
+    expect(mocks.lineItemsInsert).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /api/bookings/[id]/line-items — schema validation", () => {
   it("returns 400 when description is missing", async () => {
     const res = await POST(makePostReq({ item_type: "flight", customer_cost_cents: 100 }), PARAMS);

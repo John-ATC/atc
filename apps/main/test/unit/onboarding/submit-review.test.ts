@@ -15,6 +15,9 @@ const h = vi.hoisted(() => ({
   progressTo: vi.fn(),
   update: vi.fn(),
   updateEq: vi.fn(),
+  stageEq: vi.fn(),
+  updateResult: vi.fn(),
+  select: vi.fn(),
   from: vi.fn(),
   inngestSend: vi.fn(),
 }));
@@ -41,7 +44,22 @@ vi.mock("@/lib/db/tenant-client", () => ({
       return {
         update: (values: unknown) => {
           h.update(values);
-          return { eq: (col: string, val: unknown) => h.updateEq(col, val) };
+          return {
+            eq: (col: string, val: unknown) => {
+              h.updateEq(col, val);
+              return {
+                eq: (col2: string, val2: unknown) => {
+                  h.stageEq(col2, val2);
+                  return {
+                    select: (cols: string) => {
+                      h.select(cols);
+                      return h.updateResult();
+                    },
+                  };
+                },
+              };
+            },
+          };
         },
       };
     },
@@ -64,7 +82,7 @@ describe("POST /api/onboarding/submit-review §15.10", () => {
     vi.clearAllMocks();
     vi.spyOn(console, "error").mockImplementation(() => {});
     h.progressTo.mockResolvedValue(undefined);
-    h.updateEq.mockResolvedValue({ error: null });
+    h.updateResult.mockResolvedValue({ data: [{ id: "t1" }], error: null });
     h.inngestSend.mockResolvedValue(undefined);
   });
 
@@ -77,6 +95,9 @@ describe("POST /api/onboarding/submit-review §15.10", () => {
     expect(h.from).toHaveBeenCalledWith("tenants");
     expect(h.update).toHaveBeenCalledWith({ review_decision: "pending" });
     expect(h.updateEq).toHaveBeenCalledWith("id", "t1");
+    // The write is limited to a tenant that is at the review stage right now.
+    expect(h.stageEq).toHaveBeenCalledWith("onboarding_stage", "review_submitted");
+    expect(h.select).toHaveBeenCalledWith("id");
     expect(h.inngestSend).toHaveBeenCalledWith({
       name: "tenant.submitted_for_review",
       data: { tenant_id: "t1" },
@@ -109,11 +130,23 @@ describe("POST /api/onboarding/submit-review §15.10", () => {
   });
 
   it("review_decision write fails: 500 and no event (a submission that was not recorded is not announced)", async () => {
-    h.updateEq.mockResolvedValue({ error: { message: "connection timeout" } });
+    h.updateResult.mockResolvedValue({ data: null, error: { message: "connection timeout" } });
 
     const res = await POST(postRequest());
 
     expect(res.status).toBe(500);
+    expect(h.inngestSend).not.toHaveBeenCalled();
+  });
+
+  it("tenant already past review: progressTo returns quietly, the guarded update matches zero rows → 409 and no event", async () => {
+    // WHY: progressTo is a no-op for a tenant at or beyond review; without the stage guard the
+    // route would reset review_decision to "pending" and re-announce a submission that already happened.
+    h.updateResult.mockResolvedValue({ data: [], error: null });
+
+    const res = await POST(postRequest());
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "invalid_stage_transition" });
     expect(h.inngestSend).not.toHaveBeenCalled();
   });
 });

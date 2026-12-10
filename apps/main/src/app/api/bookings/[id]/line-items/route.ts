@@ -81,6 +81,15 @@ export async function POST(
       return Response.json({ error: "invalid_body", details: parsed.error.issues }, { status: 400 });
     }
 
+    const { data: booking, error: bookingErr } = await db
+      // d091-allow:service-role-tenant — db is tenantClient(ctx), which adds the tenant filter.
+      .from("bookings")
+      .select("id")
+      .eq("id", bookingId)
+      .maybeSingle();
+    if (bookingErr) return dbErrorResponse(bookingErr);
+    if (!booking) return Response.json({ error: "booking_not_found" }, { status: 404 });
+
     const v = validateLineItem({
       item_type: parsed.data.item_type as ItemType,
       start_date: parsed.data.start_date ?? null,

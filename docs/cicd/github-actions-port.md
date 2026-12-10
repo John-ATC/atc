@@ -522,7 +522,7 @@ unit test: the sandbox runs above are their only proof.
 
 - #664 — stage 2: `e2e_local`, `database_isolation` and the RAG half of `test_database_drift` are
   ported; the main half of the drift check remains (#689).
-- #696 — the live cross-tenant probe failed once it reached a tenant; fixed, see the
+- #696 — the live cross-tenant probe failed once it reached a tenant; passes in the sandbox (first run on `dev` recorded on the issue), see the
   `database_isolation` entry above.
 - #750 — the probe offers a real tenant-A record on four kinds of `[id]` route only.
 - #749 — routes answer 500 to an empty or malformed JSON body.
