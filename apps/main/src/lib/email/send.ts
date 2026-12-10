@@ -550,7 +550,12 @@ export async function sendEmail(input: SendEmailInput): Promise<EmailSendResult>
   const effectiveTo = stagingOverrideTo ?? to;
 
   if (!providerReplay) {
-    const suppressionReasons: string[] = ["unsubscribe_all", "hard_bounce", "complaint"];
+    // §23.6 — transactional mail is "must-send": an unsubscribe row (any scope)
+    // never stops it. Only delivery failures (hard bounce, complaint) do.
+    const suppressionReasons: string[] =
+      category === "transactional"
+        ? ["hard_bounce", "complaint"]
+        : ["unsubscribe_all", "hard_bounce", "complaint"];
     if (category === "marketing") suppressionReasons.push("unsubscribe_marketing");
     if (category === "travel_news") suppressionReasons.push("unsubscribe_travel_news");
 

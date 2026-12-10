@@ -13,6 +13,10 @@
 // ordering) fixes at the handler level, per those issues' acceptance criteria.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { TEST_HMAC_KEY } from "../helpers/unsubscribe-roundtrip";
+
+// #719 — the reminder's unsubscribe link is a signed token, so signing needs the key.
+vi.stubEnv("INVITATION_TOKEN_HMAC_KEY", TEST_HMAC_KEY);
 
 const mockSendEmail = vi.fn();
 vi.mock("@/lib/email/send", () => ({

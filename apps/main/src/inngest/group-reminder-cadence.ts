@@ -17,7 +17,7 @@ import { resolveEmailContent, renderOverrideBodyInLayout } from "@/lib/email/tem
 import { sendEmail, TENANT_BRANDING_COLUMNS } from "@/lib/email/send";
 import { formatMailingAddress } from "@/lib/email/format-mailing-address";
 import { safeAwait } from "@/lib/db/safe-mutation";
-import { signUnsubscribeToken } from "@/lib/email/unsubscribe-token";
+import { buildUnsubscribeUrl } from "@/lib/email/unsubscribe-url";
 import { generateToken } from "@/lib/groups/invitation-token";
 import { GroupReminder } from "@/emails/GroupReminder";
 import type { BrandedLayoutProps } from "@/emails/BrandedLayout";
@@ -155,9 +155,10 @@ export const groupReminderCadence = inngest.createFunction(
       // carries the tenant branding and the CAN-SPAM footer.
       const tenant = tenantMap.get(group.tenant_id);
       const branding = brandingMap.get(group.tenant_id);
-      const unsubToken = await signUnsubscribeToken({
+      const unsubscribeUrl = await buildUnsubscribeUrl({
+        baseUrl,
         email: inv.invitee_email,
-        tenant_id: group.tenant_id,
+        tenantId: group.tenant_id,
         category: "group_invitation",
       });
       const layout: Omit<BrandedLayoutProps, "children"> = {
@@ -170,7 +171,7 @@ export const groupReminderCadence = inngest.createFunction(
         },
         tenant_legal_name: tenant?.legal_name ?? "Travel Agency",
         tenant_business_address: formatMailingAddress(tenant?.mailing_address),
-        unsubscribe_url: `${baseUrl}/email/unsubscribe?token=${unsubToken}`,
+        unsubscribe_url: unsubscribeUrl,
       };
 
       let subject: string;

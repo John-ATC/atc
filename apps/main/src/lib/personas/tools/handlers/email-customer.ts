@@ -14,6 +14,7 @@
 import type { ToolDispatchContext, ToolResult } from "../dispatch";
 import { sendEmail } from "@/lib/email/send";
 import { formatMailingAddress } from "@/lib/email/format-mailing-address";
+import { buildUnsubscribeUrl } from "@/lib/email/unsubscribe-url";
 import { ConciergeMessage } from "@/emails/ConciergeMessage";
 
 // The persona's from-identity. Slug "marcus-cole" → marcus@email.ai-travelconcierge.com
@@ -101,7 +102,12 @@ export async function emailCustomer(
 
   const { fromAddress, fromName } = personaFromIdentity(dispatchCtx.persona_slug);
   const appUrl = process.env.PLATFORM_APP_URL ?? "https://app.ai-travelconcierge.com";
-  const unsubscribeUrl = `${appUrl}/email/unsubscribe?token=concierge-message`;
+  const unsubscribeUrl = await buildUnsubscribeUrl({
+    baseUrl: appUrl,
+    email: customerEmail,
+    tenantId,
+    category: "concierge_message",
+  });
 
   const jsx = ConciergeMessage({
     branding,
