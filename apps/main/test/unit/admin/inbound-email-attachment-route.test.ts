@@ -83,6 +83,7 @@ const SIGNED = {
   content_type: "application/pdf",
   size: 4096,
   download_url: "https://cdn.resend.app/prov-1/attachments/att-1?signature=sig",
+  // timebomb-audited: provider expires_at is only echoed back; never compared with the clock
   expires_at: "2026-12-10T01:00:00.000Z",
 };
 
