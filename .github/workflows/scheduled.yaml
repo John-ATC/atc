@@ -7,12 +7,14 @@
 #   - contract_canary, prod_drift and supabase_advisor run on their schedule only when the
 #     repository variable ATC_SCHEDULED_JOBS lists them (comma-separated, no spaces). Their
 #     credentials are not stored yet, and a job that fails every night teaches people to ignore it.
+#     schedule_gate reads the variable and fails on anything but those exact names.
 #   - "Run workflow" runs the one job chosen, listed or not, and that job fails if its credential
 #     is missing: it never passes on an empty value.
 #
-# This repository is public, and so are its job logs and artifacts. prod_drift and
-# supabase_advisor therefore keep what they find out of the log: they print which check failed,
-# and the detail is read by running the same command locally.
+# This repository is public, and so are its job logs and artifacts. test_database_drift,
+# prod_drift and supabase_advisor therefore keep what they find out of the log
+# (ci/github/run-withheld.sh): they print which check failed, and the detail is read by running
+# the same command locally.
 #
 # There is no pull_request trigger: every job here reads an Environment secret. A schedule only
 # ever runs on the default branch; a manual run from any other branch is refused by every job.
@@ -50,6 +52,25 @@ env:
   ATC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
 jobs:
+  # Reads ATC_SCHEDULED_JOBS once, for the three jobs that wait on it. It holds no secret.
+  schedule_gate:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      contract_canary: ${{ steps.gate.outputs.contract_canary }}
+      prod_drift: ${{ steps.gate.outputs.prod_drift }}
+      supabase_advisor: ${{ steps.gate.outputs.supabase_advisor }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/github
+      - id: gate
+        env:
+          ATC_SCHEDULED_JOBS: ${{ vars.ATC_SCHEDULED_JOBS }}
+        run: node ci/github/scheduled-jobs-gate.mjs
+
   # The check integration.yaml runs after every merge, repeated nightly so a change made directly
   # in the database is caught on a day with no merge. Catalog reads only, through a login with no
   # table privileges; the database is the shared, live RAG one (#685).
@@ -76,7 +97,9 @@ jobs:
           job: test_database_drift
       - env:
           SUPABASE_RAG_TEST_DB_URL: ${{ secrets.SUPABASE_RAG_TEST_DB_URL }}
-        run: ci/gitlab/test-drift.sh
+        run: |
+          ci/gitlab/require-vars.sh SUPABASE_RAG_TEST_DB_URL
+          ci/github/run-withheld.sh test_database_drift ci-receipts/test-drift.json ci/gitlab/test-drift.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -89,11 +112,14 @@ jobs:
   # Re-records the Stripe (test mode) and Anthropic contract fixtures against the real services
   # and fails when a response's shape no longer matches the committed one.
   contract_canary:
+    needs: schedule_gate
+    # !cancelled(): a manual run goes ahead even when the variable is malformed. On the timer a
+    # failed gate has no output, so the job stays off and the gate's own failure is reported.
     if: >-
-      github.ref_name == github.event.repository.default_branch &&
+      !cancelled() && github.ref_name == github.event.repository.default_branch &&
       ((github.event_name == 'workflow_dispatch' && inputs.job == 'contract_canary') ||
       (github.event_name == 'schedule' && github.event.schedule == '0 9 * * *' &&
-      contains(format(',{0},', vars.ATC_SCHEDULED_JOBS), ',contract_canary,')))
+      needs.schedule_gate.outputs.contract_canary == 'true'))
     runs-on: ubuntu-latest
     container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
     timeout-minutes: 20
@@ -127,11 +153,14 @@ jobs:
   # Compares production's row-level-security policies, grants and migration-ledger objects with
   # what is committed. Read-only.
   prod_drift:
+    needs: schedule_gate
+    # !cancelled(): a manual run goes ahead even when the variable is malformed. On the timer a
+    # failed gate has no output, so the job stays off and the gate's own failure is reported.
     if: >-
-      github.ref_name == github.event.repository.default_branch &&
+      !cancelled() && github.ref_name == github.event.repository.default_branch &&
       ((github.event_name == 'workflow_dispatch' && inputs.job == 'prod_drift') ||
       (github.event_name == 'schedule' && github.event.schedule == '0 8 * * *' &&
-      contains(format(',{0},', vars.ATC_SCHEDULED_JOBS), ',prod_drift,')))
+      needs.schedule_gate.outputs.prod_drift == 'true'))
     runs-on: ubuntu-latest
     container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
     timeout-minutes: 20
@@ -149,15 +178,7 @@ jobs:
           SUPABASE_RAG_PROD_DB_URL: ${{ secrets.SUPABASE_RAG_PROD_DB_URL }}
         run: |
           ci/gitlab/require-vars.sh SUPABASE_PROD_DB_URL SUPABASE_RAG_PROD_DB_URL
-          # What differs in production is not for a public log: keep the checks' output on the
-          # runner and print only which check failed.
-          status=0
-          ci/gitlab/prod-drift.sh >"$RUNNER_TEMP/prod-drift.log" 2>&1 || status=$?
-          cat ci-receipts/prod-drift-status.tsv 2>/dev/null || echo "No check ran."
-          if (( status != 0 )); then
-            echo "ERROR: prod_drift failed (exit $status). The detail is withheld from this public log; run ci/gitlab/prod-drift.sh's three checks locally to read it (docs/cicd/github-actions-port.md)." >&2
-            exit "$status"
-          fi
+          ci/github/run-withheld.sh prod_drift ci-receipts/prod-drift-status.tsv ci/gitlab/prod-drift.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -170,11 +191,14 @@ jobs:
   # Asks Supabase's Security Advisor for findings that are not in the accepted baseline
   # (scripts/supabase-advisor-baseline.txt).
   supabase_advisor:
+    needs: schedule_gate
+    # !cancelled(): a manual run goes ahead even when the variable is malformed. On the timer a
+    # failed gate has no output, so the job stays off and the gate's own failure is reported.
     if: >-
-      github.ref_name == github.event.repository.default_branch &&
+      !cancelled() && github.ref_name == github.event.repository.default_branch &&
       ((github.event_name == 'workflow_dispatch' && inputs.job == 'supabase_advisor') ||
       (github.event_name == 'schedule' && github.event.schedule == '0 9 * * 1' &&
-      contains(format(',{0},', vars.ATC_SCHEDULED_JOBS), ',supabase_advisor,')))
+      needs.schedule_gate.outputs.supabase_advisor == 'true'))
     runs-on: ubuntu-latest
     container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
     timeout-minutes: 20
@@ -191,25 +215,22 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           ci/gitlab/require-vars.sh SUPABASE_ACCESS_TOKEN
-          # A finding is the description of an unfixed weakness: never for a public log or artifact.
-          status=0
-          pnpm tsx scripts/check-supabase-advisors.ts >"$RUNNER_TEMP/advisor-output.txt" 2>&1 || status=$?
-          if (( status != 0 )); then
-            echo "ERROR: supabase_advisor failed (exit $status). The output is withheld from this public log; run 'pnpm tsx scripts/check-supabase-advisors.ts' locally to read it (docs/runbooks/supabase-advisor-check.md)." >&2
-            exit "$status"
-          fi
-          echo "OK: no advisor finding outside the accepted baseline."
+          ci/github/run-withheld.sh supabase_advisor - pnpm tsx scripts/check-supabase-advisors.ts
 
   # How a failure reaches the operator: one open issue per failing job, commented on again while
   # it keeps failing. The issue says which job and links the run, nothing else: issues here are
   # public.
   report_failure:
-    needs: [test_database_drift, contract_canary, prod_drift, supabase_advisor]
+    needs: [schedule_gate, test_database_drift, contract_canary, prod_drift, supabase_advisor]
     if: >-
       always() && github.ref_name == github.event.repository.default_branch &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One reporter at a time: two that looked for a job's open issue together would each open one.
+    concurrency:
+      group: scheduled-failure-report
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write

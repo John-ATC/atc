@@ -208,9 +208,13 @@ jobs:
       - uses: ./.github/actions/setup-job
         with:
           job: test_database_drift
+      # A difference in the live database's policies or grants is not for a public log:
+      # run-withheld.sh prints the receipt and keeps the detail on the runner.
       - env:
           SUPABASE_RAG_TEST_DB_URL: ${{ secrets.SUPABASE_RAG_TEST_DB_URL }}
-        run: ci/gitlab/test-drift.sh
+        run: |
+          ci/gitlab/require-vars.sh SUPABASE_RAG_TEST_DB_URL
+          ci/github/run-withheld.sh test_database_drift ci-receipts/test-drift.json ci/gitlab/test-drift.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:

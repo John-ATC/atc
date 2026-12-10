@@ -7,7 +7,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const label = "scheduled-job-failure";
-const jobs = ["test_database_drift", "contract_canary", "prod_drift", "supabase_advisor"];
+const jobs = ["schedule_gate", "test_database_drift", "contract_canary", "prod_drift", "supabase_advisor"];
 export const title = job => `Scheduled job failing: ${job}`;
 
 /** The jobs to report, from the workflow's `needs` context.
