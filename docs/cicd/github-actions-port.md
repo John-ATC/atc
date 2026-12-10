@@ -182,7 +182,12 @@ workflow. Nothing checks that yet.
      a file on the runner, which is discarded with it, and the log shows only the receipt (check
      names and exit codes) and whether the check passed. A difference in a live database's
      policies or an advisor finding describes an unfixed weakness, and this repository's logs
-     and artifacts are public. The detail is read by running the same command locally. The cost:
+     and artifacts are public. The detail is read by running the underlying checks locally, with the matching
+     address in the environment (the wrapper scripts `test-drift.sh` and `prod-drift.sh` refuse
+     to run outside CI): `pnpm rls:check:rag` and `pnpm grants:check:rag` for the RAG database
+     (`SUPABASE_RAG_DB_URL`); `pnpm rls:check`, `pnpm grants:check` and
+     `pnpm check:ledger-objects:main` for production (`SUPABASE_DB_URL`,
+     `SUPABASE_RAG_DB_URL`); the advisor command is in `docs/runbooks/supabase-advisor-check.md`. The cost:
      a failure that is not a finding (a refused connection, say) is equally invisible in the
      log. This differs from GitLab, where the output was in the job log and, for the advisor, in
      an artifact. `contract_canary` does print and upload its result, `contract-drift.txt`: it
@@ -226,6 +231,10 @@ workflow. Nothing checks that yet.
        expression.
      - **GitHub's own timer started no run in the sandbox in fifty minutes of waiting**, so a
        real `schedule` event, and the match of a job to its `cron` line, is not observed.
+   - **Observed here after the merge** (2026-12-10, `dev` at b5d8995a): a manual run of
+     `test_database_drift` in this workflow passed with the three gated jobs skipped (run
+     48487502068), and the post-merge copy of the same step in `integration.yaml`, now behind
+     the wrapper, passed in Integration run 48487399911.
    - **Not verified:** any run started by GitHub's timer, here or in the sandbox (the first here
      is the night after the merge: check that it appears); `contract_canary`, `prod_drift` and `supabase_advisor` beyond their refusal to run
      without credentials, since no credential exists to run them with; a job that times out
