@@ -4,7 +4,7 @@
 #
 # What runs when:
 #   - test_database_drift runs on its schedule always: its credential exists.
-#   - contract_canary, prod_drift and supabase_advisor run on their schedule only when the
+#   - contract_canary, prod_drift, supabase_advisor and release_token_expiry run on their schedule only when the
 #     repository variable ATC_SCHEDULED_JOBS lists them (comma-separated, no spaces). Their
 #     credentials are not stored yet, and a job that fails every night teaches people to ignore it.
 #     schedule_gate reads the variable and fails on anything but those exact names.
@@ -26,7 +26,7 @@ name: Scheduled
 on:
   schedule:
     # Times are UTC. A job is tied to its line by the exact text, so change both together.
-    - cron: "0 8 * * *" # test_database_drift, prod_drift
+    - cron: "0 8 * * *" # test_database_drift, prod_drift, release_token_expiry
     - cron: "0 9 * * *" # contract_canary
     - cron: "0 9 * * 1" # supabase_advisor, Mondays
   workflow_dispatch:
@@ -40,6 +40,7 @@ on:
           - contract_canary
           - prod_drift
           - supabase_advisor
+          - release_token_expiry
 
 permissions:
   contents: read
@@ -52,7 +53,7 @@ env:
   ATC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
 jobs:
-  # Reads ATC_SCHEDULED_JOBS once, for the three jobs that wait on it. It holds no secret.
+  # Reads ATC_SCHEDULED_JOBS once, for the jobs that wait on it. It holds no secret.
   schedule_gate:
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
@@ -61,6 +62,7 @@ jobs:
       contract_canary: ${{ steps.gate.outputs.contract_canary }}
       prod_drift: ${{ steps.gate.outputs.prod_drift }}
       supabase_advisor: ${{ steps.gate.outputs.supabase_advisor }}
+      release_token_expiry: ${{ steps.gate.outputs.release_token_expiry }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -217,11 +219,32 @@ jobs:
           ci/gitlab/require-vars.sh SUPABASE_ACCESS_TOKEN
           ci/github/run-withheld.sh supabase_advisor - pnpm tsx scripts/check-supabase-advisors.ts
 
+  # The release token (#665) expires. This fails from 21 days before, so report_failure opens the
+  # issue in time to renew it; it also fails for a token that is rejected or has no expiry.
+  release_token_expiry:
+    needs: schedule_gate
+    if: >-
+      !cancelled() && github.ref_name == github.event.repository.default_branch &&
+      ((github.event_name == 'workflow_dispatch' && inputs.job == 'release_token_expiry') ||
+      (github.event_name == 'schedule' && github.event.schedule == '0 8 * * *' &&
+      needs.schedule_gate.outputs.release_token_expiry == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-automation
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/github
+      - env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: node ci/github/token-expiry.mjs
+
   # How a failure reaches the operator: one open issue per failing job, commented on again while
   # it keeps failing. The issue says which job and links the run, nothing else: issues here are
   # public.
   report_failure:
-    needs: [schedule_gate, test_database_drift, contract_canary, prod_drift, supabase_advisor]
+    needs: [schedule_gate, test_database_drift, contract_canary, prod_drift, supabase_advisor, release_token_expiry]
     if: >-
       always() && github.ref_name == github.event.repository.default_branch &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))

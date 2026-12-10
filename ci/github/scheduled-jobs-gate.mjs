@@ -6,7 +6,7 @@
 import { appendFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export const gated = ["contract_canary", "prod_drift", "supabase_advisor"];
+export const gated = ["contract_canary", "prod_drift", "supabase_advisor", "release_token_expiry"];
 
 /** @param {string|undefined} value @returns {Record<string, boolean>} */
 export function listed(value) {
