@@ -29,9 +29,11 @@ describe("daysUntil", () => {
   });
 
   it("counts forward for a future sail date", () => {
-    const future = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    expect(daysUntil(future)).toBeGreaterThanOrEqual(29);
-    expect(daysUntil(future)).toBeLessThanOrEqual(30);
+    // Sailing dates are date-only strings counted from the viewer's local calendar date, so build
+    // one from the local date: an instant's UTC date is a day ahead every evening west of UTC (#708).
+    const now = new Date();
+    const future = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + 30)).toISOString().slice(0, 10);
+    expect(daysUntil(future)).toBe(30);
   });
 });
 
