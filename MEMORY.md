@@ -4,9 +4,28 @@ Newest entries on top.
 
 ---
 
+## D-423 — 2026-12-10 — No secret-shaped literal in any pushed commit: the secret scan reads every branch
+
+**Decision.** Tests and fixtures never contain a made-up value shaped like a key or token (a long mixed string assigned to something named key, secret or token). Take test keys from the shared helper (`TEST_HMAC_KEY` with `vi.stubEnv`), or use short, plainly fake values. This holds for every commit pushed to GitHub, on any branch, not only for what reaches `dev`.
+
+**Why.**
+- The `secret_scan` job of `.github/workflows/verify.yaml` checks out full history and scans every branch on GitHub, not only the commit under test. Two test files in a round-2 commit of PR #738 set a signing key to a made-up literal. From that push, every Verify run in the repository failed `secret_scan`, on `dev` and on every open PR, for about five hours on 2026-12-10.
+- A follow-up commit cannot clear it, because the flagged commit stays in the branch's history. Rebuilding the change on a fresh branch (PR #741) did not clear it either while the old branch existed. Only deleting the branch did.
+- A cloud session's GitHub access refuses branch deletion, so the repair needed the operator.
+
+**Rejected.**
+- *An allowlist entry in the scanner configuration for the test literal.* A CI-side edit (another session was working on CI files), and it would teach the scanner to ignore that shape.
+- *Force-pushing the branch to drop the commit.* Not allowed without the operator's permission, and the branch was under review.
+
+**Not verified.** That the scan reads every branch was established by behaviour: re-running the scan on an older, previously green `dev` commit turned it red while the branch existed, and green again after the branch was deleted. The scanner is not installed in the cloud container, so a literal cannot be pre-checked there; CI is the only check.
+
+**Related artifacts.** PR #738 (closed unmerged), PR #741, `.github/workflows/verify.yaml` (`secret_scan`), `apps/main/test/unit/email/unsubscribe-scope.test.ts`, `apps/main/test/unit/email/unsubscribe-url.test.ts`, `docs/sweeps/2026-12-10-issue-sweep.md`.
+
+---
+
 ## D-422 — 2026-12-10 — Unsubscribe links go through one helper; an unsubscribe never stops transactional mail
 
-**Decision.** Every unsubscribe link in `apps/main/src` is built by `buildUnsubscribeUrl` (`apps/main/src/lib/email/unsubscribe-url.ts`), which signs a token and points at the one handler, `GET /api/email/unsubscribe` (PR #738, #719). `sendEmail` no longer applies an `unsubscribe_all` suppression to a send whose category is `transactional`; hard bounces and complaints still block every category. Group broadcasts now send as `group_invitation`, not `transactional`, so an unsubscribe stops them.
+**Decision.** Every unsubscribe link in `apps/main/src` is built by `buildUnsubscribeUrl` (`apps/main/src/lib/email/unsubscribe-url.ts`), which signs a token and points at the one handler, `GET /api/email/unsubscribe` (PR #741, which replaced #738; #719). `sendEmail` no longer applies an `unsubscribe_all` suppression to a send whose category is `transactional`; hard bounces and complaints still block every category. Group broadcasts now send as `group_invitation`, not `transactional`, so an unsubscribe stops them.
 
 **Why.**
 - On `dev`, eight senders built links no route answered (wrong path, fixed-word tokens, `?u=`, `?email=`), so no click had ever recorded anything. Making them work also made the handler's mapping live for the first time: every category except marketing and travel news writes `unsubscribe_all`, which blocked all later mail to that address in that tenant, including breach, termination and abuse notices.
@@ -20,7 +39,7 @@ Newest entries on top.
 
 **Not verified.** No link was clicked in a deployed environment (#739, operator-only). Task-reminder, abuse-state and quote-expiry mail is sent as `transactional`, so the link it carries currently stops nothing (#739). The handler records on a plain GET, so a mail scanner that opens links could trigger it (#739; not reproduced). Broadcasts now count toward the group reminder cadence's three-per-24-hours check. The guard test `apps/main/test/unit/email/unsubscribe-url-guard.test.ts` is a tripwire for realistic shapes, not proof: split strings and aliased imports get past it.
 
-**Related artifacts.** PR #738, #719, #739, `apps/main/src/lib/email/unsubscribe-url.ts`, `apps/main/src/lib/email/send.ts`, `apps/main/src/app/api/email/unsubscribe/route.ts`, `apps/main/src/app/api/groups/[id]/broadcast/route.ts`, `apps/main/test/unit/email/unsubscribe-scope.test.ts`, spec §23.3 and §23.6, [[D-383]].
+**Related artifacts.** PR #741, PR #738 (review history; closed unmerged), #719, #739, `apps/main/src/lib/email/unsubscribe-url.ts`, `apps/main/src/lib/email/send.ts`, `apps/main/src/app/api/email/unsubscribe/route.ts`, `apps/main/src/app/api/groups/[id]/broadcast/route.ts`, `apps/main/test/unit/email/unsubscribe-scope.test.ts`, spec §23.3 and §23.6, [[D-383]].
 
 ---
 

@@ -157,7 +157,7 @@ Re-running the job also re-runs `verify`, the job that depends on it and the one
 3. `ruby ci/gitlab/verify.rb` must print OK.
 4. Commit the contract change together with (or immediately after) the edit, on the same branch.
 5. **A job's script lives in two files until #667.** `.github/workflows/verify.yaml` was generated from `.gitlab-ci.yml`, and nothing regenerates it. Change a job in one and you must make the same change in the other by hand, in the same PR.
-6. **If a workflow file changed,** run `actionlint` and `node scripts/check-action-runtimes.mjs` before pushing. New workflow files use the `.yaml` extension: `ci/gitlab/verify.rb` fails on any `*.yml` in `.github/workflows/`; the seventeen pre-2026-10 files it pins live in `ci/legacy-github-workflows/`.
+6. **If a workflow file or a composite action (`.github/actions/**/action.yml` or `action.yaml`) changed,** run `actionlint` and `node scripts/check-action-runtimes.mjs` before pushing. New workflow files use the `.yaml` extension: `ci/gitlab/verify.rb` fails on any `*.yml` in `.github/workflows/`; the seventeen pre-2026-10 files it pins live in `ci/legacy-github-workflows/`.
 
 Related fixture trap: `ci/gitlab/test-comparison-base.mjs` replays the default `before_script` in a throwaway repo and stubs a whitelist of scripts — a new `before_script` entry must be added to that whitelist (stub or copy) or `unit_tests` and `gitlab_migration_validation` fail with "No such file or directory".
 
