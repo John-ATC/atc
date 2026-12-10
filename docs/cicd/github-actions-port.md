@@ -134,8 +134,92 @@ workflow. Nothing checks that yet.
    `release_merge_back`, `create_release_branch`, `inngest_sync`) — not built. Manual gates become
    Environments with required reviewers; the release, branch push and merge-back check need the
    GitHub API instead of the job token.
-4. **Scheduled** (`nightly_full_test`, `contract_canary`, `prod_drift`, `supabase_advisor`,
-   `dependency_updates`) — not built. Dependency updates: Dependabot or Renovate, to decide.
+4. **Scheduled** — `.github/workflows/scheduled.yaml` (#666). GitLab has no pipeline schedule, so
+   none of its scheduled jobs has run since the October move; this is where they run now.
+
+   | GitLab job | On GitHub | When (UTC) | Environment and stored values | State |
+   | --- | --- | --- | --- | --- |
+   | — (new) | `test_database_drift`, nightly | 08:00 daily | `test-drift`: `SUPABASE_RAG_TEST_DB_URL` | **on.** The post-merge check repeated on a timer, so a change made directly in the database is caught on a day with no merge. RAG only (#689) |
+   | `contract_canary` | `contract_canary` | 09:00 daily | `contracts`: `STRIPE_TEST_SECRET_KEY`, `ANTHROPIC_API_KEY_TEST` | **ported, switched off:** neither value is stored |
+   | `prod_drift` | `prod_drift` | 08:00 daily | `prod-drift`: `SUPABASE_PROD_DB_URL`, `SUPABASE_RAG_PROD_DB_URL` | **ported, switched off:** no read login exists for the production main database |
+   | `supabase_advisor` | `supabase_advisor` | 09:00 Mondays | `supabase-advisor`: `SUPABASE_ACCESS_TOKEN` | **ported, switched off:** the token is not stored |
+   | `nightly_full_test` | — | — | — | **not ported.** It resets two remote test databases and runs the full suites against them. The main one does not exist (#689), and the RAG one is the shared, live database, which the reset guard refuses (D-417). `database_isolation` runs the isolation suites against a database it starts itself after every merge |
+   | `dependency_updates` (Renovate) | — | — | — | **dropped.** Operator decision on #666: Dependabot, not Renovate. `.github/dependabot.yml` stays paused (`open-pull-requests-limit: 0`) until the operator decides how a Dependabot pull request is audited and merged, so no dependency-update mechanism is active today |
+
+   08:00 UTC is 02:00 Central in winter and 03:00 in summer; 09:00 UTC is 03:00 and 04:00. These
+   are the times the pre-October workflows used. GitHub starts a scheduled run late when it is
+   busy, and stops scheduling a public repository's workflows after 60 days without a commit.
+
+   - **Switching a job on.** A scheduled run executes `contract_canary`, `prod_drift` or
+     `supabase_advisor` only if the repository variable `ATC_SCHEDULED_JOBS` lists it
+     (comma-separated, no spaces, for example `prod_drift,supabase_advisor`). Unset, only the
+     drift job runs. To switch one on: create its Environment limited to `dev`, store its values
+     there, run it once by hand (Actions → Scheduled → Run workflow), and add its name to the
+     variable when that run is green. A manual run ignores the variable and fails at
+     `require-vars.sh` when a value is missing; it never passes on an empty one.
+     - `contracts`: a Stripe **test-mode** secret key (the step refuses any other; the recorder
+       creates objects in the test account) and an Anthropic key with a low spend limit (the
+       recorder makes real, small model calls every night). Nothing is shared with
+       `isolation-tests`: Environment secrets are not visible outside their Environment.
+     - `prod-drift`: two read-only database addresses. The RAG one can be the `ci_drift_reader`
+       address already in `test-drift`, because production's RAG database is that same database.
+       The main one needs a new login on the production main database. A login with no table
+       privileges is enough for the policy and grant checks but **not** for
+       `check:ledger-objects:main`, which reads `supabase_migrations.schema_migrations` (so:
+       `USAGE` on that schema and `SELECT` on that table) and `information_schema.columns`, which
+       lists only tables the login holds some privilege on. What that check needs beyond the
+       ledger table has not been tried against a restricted login.
+     - `supabase-advisor`: a Supabase access token that can read the advisors of the two projects
+       in `.github/supabase-advisor-config.json` (the pre-October workflow asked for
+       `database:read` and `advisors_read`).
+   - **Public logs.** `prod_drift` and `supabase_advisor` write what they find to a file on the
+     runner, which is discarded with it, and print only which check failed: a difference in
+     production's policies or an advisor finding describes an unfixed weakness, and this
+     repository's logs and artifacts are public. The detail is read by running the same command
+     locally. This differs from GitLab, where the output was in the job log and, for the advisor,
+     in an artifact. `test_database_drift` still prints its differences, as it does after a merge.
+   - **How a failure reaches the operator** (acceptance 4). The last job, `report_failure`, runs
+     when any other job failed or was cancelled. It opens one issue per failing job, titled
+     `Scheduled job failing: <job>` and labelled `scheduled-job-failure`, or comments on that
+     issue if it is already open. GitHub then notifies the operator as it does for any issue.
+     The text is the job's name and a link to the run, nothing else. It is the only job with
+     `issues: write`. The pre-October workflows pasted the drift or the advisor output into the
+     issue; that is not done here because issues are public.
+   - **The audit gate and dependency pull requests** (acceptance 3).
+     `ci/github/verify-audit-markers.sh` exempts no author: a Dependabot pull request needs the
+     same markers as any other. There is nothing to match to an author until the operator
+     decides how those pull requests are audited.
+   - **`test-drift.sh`** now accepts a scheduled or manual run as well as a push; the branch,
+     protection and scope conditions are unchanged.
+   - **Observed** in the sandbox, with the timer set to every five minutes and the sandbox-only
+     changes described for `e2e_local`:
+     - manual run of `test_database_drift`, run 48476690931: green, `[rag] no drift` twice.
+     - manual run of `contract_canary` with no Anthropic key stored, run 48476315028: failed at
+       `require-vars.sh` naming the missing variable; `report_failure` opened sandbox issue 4.
+       Run 48476687809, the same again: it commented on issue 4 instead of opening another.
+     - the gate, through a sandbox-only manual stand-in for the 08:00 timer (same expression,
+       with "this is the 08:00 timer" replaced by a manual choice): with the variable unset, run
+       48481870872 ran the drift job and skipped `prod_drift`; with near-miss names
+       (`prod_drift_x,xprod_drift`), run 48482114761 skipped it again; with
+       `supabase_advisor,prod_drift`, run 48482347032 ran it, it failed at `require-vars.sh`
+       for its two missing addresses, and `report_failure` opened sandbox issue 5.
+     - **GitHub's own timer started no run in the sandbox in fifty minutes of waiting**, so a
+       real `schedule` event, and the match of a job to its `cron` line, is not observed.
+   - **Not verified:** any run started by GitHub's timer, here or in the sandbox (the first here
+     is the night after the merge: check that it appears); `contract_canary`, `prod_drift` and `supabase_advisor` beyond their refusal to run
+     without credentials, since no credential exists to run them with; a job that times out
+     (assumed to report as cancelled or failed, both of which are reported).
+   - **Pre-October scheduled workflows with no GitLab job.** They are in
+     `ci/legacy-github-workflows/` and do not run:
+     - `dependency-ignore-watch.yml` (monthly): opened an issue when a held-back major version
+       became installable. Not ported; GitLab listed it as a disclosed gap. It only matters once
+       Dependabot is switched back on.
+     - `dependabot-regression-detector.yml`, `dependabot-retry-ci.yml`,
+       `dependabot-update-branch.yml` (daily or six-hourly): labelled, retried and rebased
+       Dependabot pull requests. Not ported; they belong to the decision on how those pull
+       requests are handled.
+     - `codeql.yml` (weekly and on pull requests): not ported. Verify runs Semgrep
+       (`semgrep_source_analysis`) instead.
 
 ## What the gate does not cover
 
@@ -229,7 +313,10 @@ by the operator. GitLab no longer verifies merges: each merge to `dev` is copied
 
 `ci/github/test-github-port.mjs` (job `github_port_tests`) covers what has no GitLab namesake to
 inherit tests from: the change classifier, the comment-author filter in front of the audit gate, and
-the event mapping in `env.sh`. Everything else the jobs run is a `ci/gitlab/*` helper with its own
+the event mapping in `env.sh`. It also pins the two workflows that read stored secrets,
+`integration.yaml` and `scheduled.yaml` (triggers, default-branch condition, Environments, which
+secret reaches which step, the `ATC_SCHEDULED_JOBS` gate, token permissions), and tests the
+scheduled-failure reporter against a recorded `gh`. Everything else the jobs run is a `ci/gitlab/*` helper with its own
 tests. The publisher (`post-audit-comment.sh`) and the gate script (`verify-audit-markers.sh`) have no
 unit test: the sandbox runs above are their only proof.
 
@@ -248,7 +335,8 @@ unit test: the sandbox runs above are their only proof.
   `scripts/ci-reset-test-db.ts`.
 - #665 — stage 3: staging/production deploy and release automation. Until it lands, a production
   release is manual and operator-approved (D-411).
-- #666 — stage 4: scheduled jobs; Dependabot or Renovate.
+- #666 — stage 4: `scheduled.yaml` is built. Open: the credentials for the three switched-off jobs,
+  and how a Dependabot pull request is audited and merged (version updates stay paused until then).
 - #667 — after cutover: rename `ci/gitlab/` and retire `.gitlab-ci.yml`, or guard against drift.
   `ci/github/classify.mjs` reads its allowlists from `.gitlab-ci.yml`, so retiring that file moves them.
 - #668 — port `scripts/review-rounds.sh` and `scripts/review-metrics.sh`.
