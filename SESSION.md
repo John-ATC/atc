@@ -1,4 +1,4 @@
-# Session state — last updated 2026-12-10 14:20 UTC
+# Session state — last updated 2026-12-10 19:00 UTC
 
 ## Just completed
 - Issue sweep 2026-12-10 is wrapped up. The durable record is `docs/sweeps/2026-12-10-issue-sweep.md` on `dev` (PR #754, merge 44a5b9dc), with decision-log entries D-419 to D-423.
@@ -7,14 +7,14 @@
 - The hourly "Resume issue sweep if stalled" scheduled task is disabled (not deleted).
 
 ## In flight
-- PR #694 (#640, Sentry start-up and event scrubbing): open, head 0dda4370, on hold. Fourth review round ended with one must-fix from the defect review (query parameters are redacted by exact name only; marker comment on the PR). Branch `feature/sweep-observability-640`, worktree `.claude/worktrees/agent-aff7dd14732b2857b` in the cloud container.
-- The sweep ledger (`issue-sweep-ledger.json`, cloud container only) was kept, not deleted, because #694 may get another round. Everything needed to continue is in the digest and on #640.
+- PR #694 (#640, Sentry start-up and event scrubbing): open, head 59ac20ab, all checks green, mergeable. Six review rounds; at this head D-091, pre-PR and defect reviews are all clean (markers on the PR). Not merged only because of the operator's hold ("Hold 694 until I confirm prod env"). Follow-ups from the last review's warnings: #760. Status comment on #640. Branch `feature/sweep-observability-640`.
+- The sweep ledger (`issue-sweep-ledger.json`, cloud container only) was kept; the digest on `dev` and #640 hold everything needed.
 
 ## Next step
-- If the operator approves a fifth round on PR #694: dispatch a fix agent to switch query-parameter redaction to an allow-list and add the flat `user.ip_address` span attribute to the dropped keys; then `d091-reviewer`, `pre-pr-reviewer`, `defect-reviewer` and `acceptance-verifier` at the new head. Do not merge until the operator confirms the production environment.
+- When the operator confirms the production environment: squash-merge PR #694 at 59ac20ab (re-check that `verify` is green and `dev` is green first; if `dev` has changed a file the PR touches, update the branch and re-run the three reviews). Merge message: "Partially completed: #640", follow-ups #760. Then the operator checks the Sentry dashboard and forces a test error from a preview deployment; record both on #640 before closing it.
 
 ## Blocked on user
-- PR #694: fifth fix-and-review round, or close it; and the production-environment confirmation ("Hold 694 until I confirm prod env").
+- PR #694: confirm the production environment so it can merge ("Hold 694 until I confirm prod env"). Optional choice: set only `SENTRY_DSN` (server-side reporting alone) or also `NEXT_PUBLIC_SENTRY_DSN` (browser errors too).
 - Two private security matters reported in chat need the operator (a cloud session cannot create security advisories).
 - Delete the merged sweep branches on GitHub (list in the digest, "Still open for the operator"); the cloud session's access refuses branch deletion.
 - Decisions on #691, #729, #736, #739, #748, and whether a later sweep may include the supervised follow-ups #703, #706, #717, #718, #720, #723, #724, #725, #740.
