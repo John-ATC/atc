@@ -1,6 +1,7 @@
 // BP40 §40 — Line-item PATCH/DELETE.
 
 import { z } from "zod";
+import { twoDecimalCurrencySchema } from "@/lib/money-schema";
 import { assertPermission } from "@/lib/auth/assert-permission";
 import { tenantClient } from "@/lib/db/tenant-client";
 import { computeExpectedCommissionCents, validateLineItem, LINE_ITEM_STATUSES, type ItemType } from "@/lib/line-items/validate";
@@ -19,7 +20,7 @@ const PatchSchema = z.object({
   commissionable: z.boolean().optional(),
   commission_rate: z.number().min(0).max(1).nullable().optional(),
   received_commission_cents: z.number().int().nonnegative().optional(),
-  currency: z.string().optional(),
+  currency: twoDecimalCurrencySchema.optional(),
   status: z.enum(LINE_ITEM_STATUSES).optional(),
   cancellation_reason: z.string().nullable().optional(),
   item_details: z.record(z.string(), z.unknown()).optional(),

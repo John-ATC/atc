@@ -7,6 +7,7 @@ import { tenantClient } from "@/lib/db/tenant-client";
 import { assertReportsAccessible } from "@/lib/reporting/tier-gate";
 import { parseReportFilters } from "@/lib/reporting/parse-filters";
 import { respondCsvOrJson } from "@/lib/reporting/csv";
+import { twoDecimalCurrencySchema, UNSUPPORTED_CURRENCY_MESSAGE } from "@/lib/money-schema";
 import { respondToAuthError } from "@/lib/auth/respond";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 
@@ -119,6 +120,15 @@ export async function POST(req: Request): Promise<Response> {
       return Response.json({ error: "utm_campaign required" }, { status: 400 });
     }
 
+    let currency = "USD";
+    if (typeof body.currency === "string") {
+      const parsed = twoDecimalCurrencySchema.safeParse(body.currency);
+      if (!parsed.success) {
+        return Response.json({ error: "invalid_currency", message: UNSUPPORTED_CURRENCY_MESSAGE }, { status: 400 });
+      }
+      currency = parsed.data;
+    }
+
     const db = tenantClient(ctx);
     const { data, error } = await db
       .from("campaigns")
@@ -127,7 +137,7 @@ export async function POST(req: Request): Promise<Response> {
         utm_campaign: body.utm_campaign.trim().toLowerCase(),
         display_name: typeof body.display_name === "string" ? body.display_name : null,
         campaign_cost_cents: typeof body.campaign_cost_cents === "number" ? body.campaign_cost_cents : null,
-        currency: typeof body.currency === "string" ? body.currency : "USD",
+        currency,
         campaign_start: typeof body.campaign_start === "string" ? body.campaign_start : null,
         campaign_end: typeof body.campaign_end === "string" ? body.campaign_end : null,
         notes: typeof body.notes === "string" ? body.notes : null,

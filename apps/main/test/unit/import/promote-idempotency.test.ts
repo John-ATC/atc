@@ -65,10 +65,15 @@ function makeSvc(opts: {
   rpc: RpcResult | { error: string };
 }) {
   const rpcCalls: RpcCall[] = [];
+  const updates: Array<{ table: string; payload: Record<string, unknown> }> = [];
   const svc = {
     from(table: string) {
       const chain: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "update"]) chain[m] = () => chain;
+      for (const m of ["select", "eq"]) chain[m] = () => chain;
+      chain.update = (payload: Record<string, unknown>) => {
+        updates.push({ table, payload });
+        return chain;
+      };
       chain.maybeSingle = async () => {
         if (table === "tenants") return { data: { tenant_type: opts.tenantType ?? "byo_host" }, error: null };
         return { data: opts.queueRow, error: null };
@@ -83,7 +88,7 @@ function makeSvc(opts: {
       return { data: opts.rpc, error: null };
     },
   };
-  return { svc: svc as unknown as Parameters<typeof promoteImport>[0]["svc"], rpcCalls };
+  return { svc: svc as unknown as Parameters<typeof promoteImport>[0]["svc"], rpcCalls, updates };
 }
 
 function bookingRow(status = "pending_review", extra: Record<string, unknown> = {}) {
@@ -109,6 +114,11 @@ function bookingRow(status = "pending_review", extra: Record<string, unknown> = 
     promoted_booking_id: null,
     ...extra,
   };
+}
+
+function bookingRowWithCurrency(currency: unknown) {
+  const row = bookingRow();
+  return { ...row, raw_extracted_fields: { ...row.raw_extracted_fields, currency } };
 }
 
 function leadRow() {
@@ -255,5 +265,50 @@ describe("promoteImport — audit log fires once per fresh promote (#1712 retry-
     });
     await promoteImport({ queue_row_id: ROW_ID, svc, acceptingUserId: "u2" });
     expect(writeAuditLogMock).not.toHaveBeenCalled();
+  });
+});
+
+// #616 — only 2-decimal currencies may reach bookings.currency (every /100
+// display path would render JPY 1000 as 10.00). The value comes from AI
+// extraction or an agent's edited_fields, so it is checked here, the single
+// writer, and an unsupported one goes back to review instead of being stored.
+describe("promoteImport — booking currency guard (#616)", () => {
+  it.each(["JPY", "KWD", "ZZZ", ""])(
+    "currency %j → needs_review 'unsupported_currency', row back to review, no RPC call",
+    async (currency) => {
+      const { svc, rpcCalls, updates } = makeSvc({
+        queueRow: bookingRowWithCurrency(currency),
+        rpc: { status: "promoted", contact_id: "c-1", booking_id: "b-1" },
+      });
+      const result = await promoteImport({ queue_row_id: ROW_ID, svc, acceptingUserId: "u1" });
+
+      expect(result).toEqual({ ok: false, needs_review: true, reason: "unsupported_currency" });
+      expect(rpcCalls).toHaveLength(0);
+      expect(updates).toEqual([
+        { table: "import_queue", payload: { status: "pending_review", parse_failure_reason: "unsupported_currency" } },
+      ]);
+    },
+  );
+
+  it("an accepted currency is forwarded in canonical uppercase", async () => {
+    const { svc, rpcCalls } = makeSvc({
+      queueRow: bookingRowWithCurrency("cop"),
+      rpc: { status: "promoted", contact_id: "c-1", booking_id: "b-1" },
+    });
+    const result = await promoteImport({ queue_row_id: ROW_ID, svc, acceptingUserId: "u1" });
+
+    expect(result.ok).toBe(true);
+    expect(rpcCalls[0]!.params.p_currency).toBe("COP");
+  });
+
+  it("an absent currency still defaults to USD", async () => {
+    const { svc, rpcCalls } = makeSvc({
+      queueRow: bookingRowWithCurrency(null),
+      rpc: { status: "promoted", contact_id: "c-1", booking_id: "b-1" },
+    });
+    const result = await promoteImport({ queue_row_id: ROW_ID, svc, acceptingUserId: "u1" });
+
+    expect(result.ok).toBe(true);
+    expect(rpcCalls[0]!.params.p_currency).toBe("USD");
   });
 });

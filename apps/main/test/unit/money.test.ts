@@ -16,6 +16,7 @@ import {
   subtractFee,
   assertSameCurrency,
   assertSafeStripeAmount,
+  isTwoDecimalCurrency,
   toRate,
   NegativeMoneyError,
   CurrencyMismatchError,
@@ -318,4 +319,26 @@ describe("toRate (brand factory, range guard)", () => {
   it("throws RangeError for values above 1", () => {
     expect(() => toRate(1.0001)).toThrow(RangeError);
   });
+});
+
+describe("isTwoDecimalCurrency (#616, static ISO-4217 list, not Intl)", () => {
+  it.each(["USD", "EUR", "GBP", "CAD", "cad", "Eur", "COP", "HUF", "IDR", "PKR"])(
+    "accepts %s (ISO-4217 exponent 2, including codes Intl reports as 0 digits)",
+    (c) => expect(isTwoDecimalCurrency(c)).toBe(true),
+  );
+
+  it.each(["JPY", "KRW", "VND", "CLP", "ISK", "KWD", "BHD", "OMR", "JOD", "TND", "jpy"])(
+    "rejects %s (zero- or three-decimal: every /100 display path would misrender it)",
+    (c) => expect(isTwoDecimalCurrency(c)).toBe(false),
+  );
+
+  it.each(["ZZZ", "XYZ", "XAU", "XTS", "XXX", "BTC"])(
+    "rejects %s (not a 2-decimal ISO-4217 currency, though Intl treats unknown codes as 2 digits)",
+    (c) => expect(isTwoDecimalCurrency(c)).toBe(false),
+  );
+
+  it.each(["", "US", "USDD", " USD", "USD ", "ＵＳＤ", "ſEK", "US1", null, undefined, 840, {}])(
+    "rejects malformed input %j",
+    (c) => expect(isTwoDecimalCurrency(c)).toBe(false),
+  );
 });

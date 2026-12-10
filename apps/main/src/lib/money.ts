@@ -12,6 +12,7 @@
 // point (when converting from rate × fare to cents). This is big.js default.
 
 import Big from "big.js";
+import { TWO_DECIMAL_CURRENCIES } from "./money-currencies";
 
 // ── Brand types ──────────────────────────────────────────────────────────────
 
@@ -85,6 +86,11 @@ export function dollarsToCents(dollars: number | string): Cents {
  */
 export function fromCents(cents: Cents | bigint): string {
   return new Big(cents.toString()).div(100).toFixed(2);
+}
+
+/** Only 2-decimal currencies are supported (#616): every `*_cents` column and `fromCents` path assumes a /100 scale. */
+export function isTwoDecimalCurrency(code: unknown): boolean {
+  return typeof code === "string" && /^[A-Za-z]{3}$/.test(code) && TWO_DECIMAL_CURRENCIES.has(code.toUpperCase());
 }
 
 /**

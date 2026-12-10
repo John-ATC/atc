@@ -32,6 +32,7 @@ import { writeAuditLog } from "@/lib/audit/write";
 import { resolveCommissionRate } from "./resolve-commission-rate";
 import { safeAwait } from "@/lib/db/safe-mutation";
 import { resolveCanonical } from "@/lib/canonical/resolve-canonical";
+import { isTwoDecimalCurrency } from "@/lib/money";
 import type {
   BookingConfirmationFields,
   IntakeFormFields,
@@ -43,7 +44,7 @@ type Svc = ReturnType<typeof import("@/lib/db/service-role-client").createServic
 
 export type PromoteResult =
   | { ok: true; status: "promoted" | "already_accepted"; contact_id: string; booking_id?: string; commission_id?: string }
-  | { ok: false; needs_review: true; reason: "commission_rate_missing" | "unsupported_document_type" }
+  | { ok: false; needs_review: true; reason: "commission_rate_missing" | "unsupported_document_type" | "unsupported_currency" }
   | { ok: false; error: string };
 
 // #1576 — the resting states a row may be claimed FROM: the review-queue accept
@@ -186,6 +187,21 @@ async function promoteBooking(
     return { ok: false, error: `booking_import_not_permitted_for_tenant_type:${tenantType}` };
   }
 
+  // #616 — only 2-decimal currencies may be stored on a booking. Absent means
+  // USD (as before); anything else unsupported goes back to the review queue
+  // for the agent to correct, like a missing commission rate.
+  const currency = fields.currency ?? "USD";
+  if (!isTwoDecimalCurrency(currency)) {
+    await safeAwait(
+      svc
+        .from("import_queue")
+        .update({ status: "pending_review", parse_failure_reason: "unsupported_currency" })
+        .eq("id", row.id),
+      "import_queue.reset_unsupported_currency",
+    );
+    return { ok: false, needs_review: true, reason: "unsupported_currency" };
+  }
+
   // §34.7.3 rate resolution. If null → can't promote; row stays in review.
   const rate = await resolveCommissionRate({ tenant_id: row.tenant_id, fields, getAdapterRate });
   if (!rate) {
@@ -223,7 +239,7 @@ async function promoteBooking(
     departure_port: fields.departure_port,
     cabin_category: fields.cabin_category,
     total_amount_cents: fields.total_amount_cents,
-    currency: fields.currency ?? "USD",
+    currency: currency.toUpperCase(),
     provider_booking_ref: fields.provider_booking_ref,
     cruise_line_id: lineRes.matched ? lineRes.id : null,
     cruise_ship_id: shipRes.matched ? shipRes.id : null,
