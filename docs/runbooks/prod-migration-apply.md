@@ -61,10 +61,12 @@ Migrations are applied to prod by the GitLab `deploy_production` job
      the unported GitLab release pipeline (#665). Until #665 lands, fixes made on a release
      branch return to `dev` through a GitHub pull request, agreed with the operator; no
      GitHub automation checks it. The GitLab job never looks at GitHub pull requests: it
-     exits 0 only when the release commit is already an ancestor of GitLab's `dev` (a merged
-     merge-back PR copied to GitLab's `dev` by the mirror push satisfies that only if the
-     release commit is in its history, which a squash merge would not give), and otherwise
-     it fails for want of a merged GitLab merge request.
+     exits 0 by one of two paths: the release commit is already an ancestor of GitLab's `dev`, or a
+     GitLab merge request from `merge-back/x.y.z` into `dev` has merged (`state=merged`; the job
+     trusts the branch name and does not check the merge request's content, #658). A merged
+     merge-back PR copied to GitLab's `dev` by the mirror push satisfies the first path only if
+     the release commit is in its history, which a squash merge would not give. Failing both, the
+     job exits 1.
 
 Because migration-apply happens *inside* the approved prod deploy, schema changes
 ship with the code that needs them — one approval, one ledger-correct apply.
@@ -86,7 +88,8 @@ the Supabase CLI so the **ledger is recorded**:
 
 ```bash
 # DB_URL = prod connection string. Pull it from the deployed Vercel env / the
-# GitLab 'production' environment variable SUPABASE_PROD_DB_URL. Do NOT echo it.
+# GitLab 'production' environment variable SUPABASE_PROD_DB_URL (releases still run on
+# the GitLab pipeline, #665). Do NOT echo it.
 cd apps/main
 npx supabase db push --include-all --db-url "$DB_URL"
 
@@ -109,8 +112,8 @@ migrations is prohibited.
 
 ## Out-of-band drift detection
 
-The GitLab `prod_drift` scheduled job (`ci/gitlab/prod-drift.sh`; history: `prod-drift-check.yml` until 2026-10, not ported to GitHub Actions yet, #666) is read-only and was designed to run nightly; per CLAUDE.md the scheduled jobs run nowhere automatically until #666 ports them, so do not assume it ran last night. It diffs prod grants/RLS against the
-committed baselines and fails the scheduled pipeline on divergence, recording a per-check status in `ci-receipts/prod-drift-status.tsv`. It opens no issue: that was the legacy workflow's behaviour. It's
+The `prod_drift` job (`ci/gitlab/prod-drift.sh`; history: `prod-drift-check.yml` until 2026-10) is read-only and was designed to run nightly. GitLab runs no pipeline schedule, and the GitHub port in `.github/workflows/scheduled.yaml` (08:00 UTC daily) is switched off: it runs on its timer only when the repository variable `ATC_SCHEDULED_JOBS` lists it, and no read login for the production main database exists (`docs/cicd/github-actions-port.md`), so do not assume it ran last night. It diffs prod grants/RLS against the
+committed baselines and fails the run on divergence, recording a per-check status in `ci-receipts/prod-drift-status.tsv`. When switched on, a failure opens a `Scheduled job failing: prod_drift` issue through `report_failure`; the legacy workflow's own issue is gone. It's
 decoupled from releases and from `STAGING_PIPELINE_ENABLED`, so, when a schedule runs it, manual changes to
 prod surface even when no release is in flight (D-289).
 
