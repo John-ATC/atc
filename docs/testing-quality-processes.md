@@ -21,10 +21,10 @@ A full inventory of every automated check, test process, and code-review subagen
 | Contract tests (MSW replay) | API contract testing | When external APIs are called | PR CI |
 | d091-reviewer subagent | Code review | **Universal for Supabase+Next.js+AI**; partially universal | Every PR |
 | pre-pr-reviewer subagent | Code review | **Universal** | Every PR |
-| pr-audit-section-check | Process enforcement | **Universal** (with audit subagents) | PR CI |
+| pr-audit-section-check (historical; live gate is `audit_marker_gate`, §13) | Process enforcement | **Universal** (with audit subagents) | PR CI |
 | Dependency ignore watch | Dependency hygiene | Universal when you hold back major bumps | Monthly cron |
-| Dependabot + cooldown + automerge | Dependency hygiene | **Universal** | Daily |
-| Dependabot regression detector | Dependency hygiene | Universal | On Dependabot PR |
+| Dependabot + cooldown + automerge (historical, §14) | Dependency hygiene | **Universal** | Daily (paused, #666) |
+| Dependabot regression detector (historical, §15) | Dependency hygiene | Universal | On Dependabot PR (archived) |
 | RLS snapshot + diff | DB security | **Supabase multi-tenant apps** | PR CI |
 | Grants snapshot + diff | DB security | **Supabase apps** | PR CI |
 | Dropped column reader guard | DB migration safety | Supabase JS or any string-query ORM | PR CI |
@@ -204,7 +204,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 ### 11. d091-reviewer Subagent
 
-**What it does:** Claude Code subagent that reviews every PR diff for the D-091 anti-patterns (19 as of D-316) derived from production incidents in this codebase. Posts a hash-bound marker comment (`<!-- d091-audit:v1 diff:<hash> -->`) to the PR.
+**What it does:** Claude Code subagent that reviews every PR diff for the D-091 anti-patterns (19 as of D-316) derived from production incidents in this codebase. Posts a hash-bound marker comment (`<!-- d091-audit:v1 diff:<hash> head:<head-sha> must-fix:<N> -->`) to the PR. The marker format and the gate's rules are in `docs/runbooks/pr-workflow.md` ("The gate").
 
 **Anti-patterns reviewed:** the canonical numbered list lives in `.claude/agents/d091-reviewer.md`, with full symptom/example/rationale per pattern in `docs/runbooks/anti-patterns.md`. This doc deliberately does NOT duplicate the list — a second hand-maintained copy here drifted out of date twice before being replaced with this pointer. Coverage spans unchecked Supabase mutations, zero-row CAS, fail-open enforcement, tenant isolation, credentials in URLs, void-async in serverless, multi-action permission gates, idempotency ordering, webhook signature encoding, state-machine boundaries, stub-shaped code, quota re-reads, shared-constant blast radius, Inngest `step.run` side effects, module-level serverless state, date-only handling, PII in logs, index coverage for new query shapes, and grant-widening deltas.
 
@@ -218,7 +218,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 ### 12. pre-pr-reviewer Subagent
 
-**What it does:** Claude Code subagent that reviews PRs for code quality, independent of D-091 security patterns. Posts `<!-- prepr-audit:v1 -->` marker comment.
+**What it does:** Claude Code subagent that reviews PRs for code quality, independent of D-091 security patterns. Posts a `<!-- prepr-audit:v1 diff:<hash> head:<head-sha> must-fix:<N> -->` marker comment (see `docs/runbooks/pr-workflow.md`, "The gate").
 
 **What it checks:**
 - Slop sweep (orphan TODOs, what-comments, useless try/catch, single-use helpers)
@@ -238,28 +238,30 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 ---
 
-### 13. pr-audit-section-check (GitHub Actions) — ARCHIVAL
+### 13. Audit gate (`audit_marker_gate`) — current, with historical notes
 
-> Describes the retired GitHub workflow. The live gate is `audit_marker_gate` in
-> `.github/workflows/verify.yaml` (D-411), and since **D-395** a doc-only PR is exempt from `d091-reviewer`
-> only — `pre-pr-reviewer` is always required. See `docs/runbooks/pr-workflow.md`.
+**Live gate:** `audit_marker_gate` is a job of the Verify workflow on every pull request. It passes only when the PR's comments contain both marker lines bound to the current head and diff, with no open must-fix finding. The full rules are in `docs/runbooks/pr-workflow.md`:
+- "The gate": marker format (`diff:`, `head:`, `must-fix:N`), dismissals, the write-access filter, and the docs-only exemption.
+- "Review rounds": the three-round cap.
+- "What stales an audit": any new head or changed diff invalidates both markers.
 
-**What it does:** Enforces that BOTH subagent marker comments exist in the PR AND embed a sha256 of the PR's current effective diff (hash-bound, not timestamp-bound). Exempts bot PRs (Dependabot) and doc-only PRs (`*.md`, `docs/**`, `specs/**`).
+Summary of the rules that matter here:
+- A PR needs `d091-audit:v1` and `prepr-audit:v1` markers, bound to the exact head SHA and diff hash.
+- A doc-only PR (D-395) is exempt from `d091-reviewer` only. `pre-pr-reviewer` is always required.
+- Only 🚨 findings count as must-fix (#631). Each one is fixed or dismissed with a reason through `scripts/post-audit-comment.sh --dismiss`.
+- Markers and dismissals are posted from the `John-ATC` account (`scripts/post-audit-comment.sh`), and comments from non-collaborators are dropped.
 
-**Single layer of evidence (since D-270/D-316):** the hash-bound marker comment. The PR-body `## Audit` section is retired entirely — it was fakeable and added no assurance. Agents post summary comments via `scripts/post-audit-comment.sh` (which owns the hash recipe; a drift guard in the workflow asserts the script's recipe matches the workflow's).
+**Historical (GitHub-era, before D-411):** the `pr-audit-section-check` workflow and its Dependabot bot exemption are retired. The workflow lives in `ci/legacy-github-workflows/pr-audit-section-check.yml`, and it is no longer run. Its design had one point that no longer holds: markers carried only `diff:<sha256>`, so an update-branch merge commit never staled an audit. The current gate binds to `head:` as well, so a new head always stales both markers.
 
-**Implementation:** `.github/workflows/pr-audit-section-check.yml`. Set as a required status check on the `dev` branch.
+**Implementation (current):** `ci/github/verify-audit-markers.sh` and `ci/gitlab/check-audit-notes.mjs`, run by the `audit_marker_gate` job.
 
-**Key design decisions:**
-- Hash binding means update-branch merge commits never stale an audit; any diff-changing commit stales both markers (re-run both agents, in parallel)
-- Bot exemption is done inside the job (not as a job-level `if:`) so the job always reports a status — necessary for Dependabot automerge to work
-- Doc-only detection fetches the file list via GitHub REST API, not from the diff — handles renames/deletes correctly
-
-**New project notes:** Fully reusable. Copy the workflow file. Update the branch protection required-status-check name to match. The only project-specific part is the list of doc-pattern exceptions — add `content/**` or similar if your project has other non-code directories.
+**New project notes:** The hash-binding idea is reusable. Copy the checker and bind to head as well as diff. Set the gate job as a required status check on `dev`.
 
 ---
 
-### 14. Dependabot (with cooldown + groups + automerge)
+### 14. Dependabot (with cooldown + groups + automerge) — historical
+
+> Dependabot version updates are paused (`open-pull-requests-limit: 0`) until #666 decides how they are handled. The automerge and regression-detector workflows are archived in `ci/legacy-github-workflows/`. The text below describes the GitHub-era setup.
 
 **What it does:** Automated dependency update PRs. Configured with:
 - Daily schedule
@@ -276,13 +278,15 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 ---
 
-### 15. Dependabot Regression Detector
+### 15. Dependabot Regression Detector — historical
 
-**What it does:** When a Dependabot PR's CI fails, posts a comment identifying whether the failure looks like a known-broken transitive dependency (adds `regression-suspected` label) or something new.
+> Archived: `ci/legacy-github-workflows/dependabot-regression-detector.yml` (see §14).
+
+**What it does (historical):** When a Dependabot PR's CI fails, posts a comment identifying whether the failure looks like a known-broken transitive dependency (adds `regression-suspected` label) or something new.
 
 **Implementation:** `.github/workflows/dependabot-regression-detector.yml`
 
-**New project notes:** Universal utility. Copy it to any project using Dependabot. Saves time distinguishing "CI is flaky" from "this upgrade actually broke something."
+**New project notes (historical):** Universal utility. Copy it to any project using Dependabot. Saves time distinguishing "CI is flaky" from "this upgrade actually broke something."
 
 ---
 
@@ -407,7 +411,7 @@ These apply to any application with strict tenant isolation requirements — not
 - `tests/security/cross-tenant-allowlist.json` — routes that legitimately return 2xx without tenant auth (public endpoints)
 - Runs in CI as the `Cross-Tenant Probe` step
 
-**Current state:** The uninterrupted RLS holder rebuilds the main and RAG test databases and always runs route enumeration. Main/RAG live acceptance remains mandatory for human CI. Until #1913 provisions a compatible test-DB-bound host, an absent app host produces an explicit `host-unavailable` receipt that claims no live cross-tenant acceptance. Dependabot has a separate secret-less exemption. When live mode is configured, the event SHA attests the checked-out probe and rebuilt test databases, while the shared application host revision remains explicitly unverified outside the release staging health-SHA check.
+**Current state:** The uninterrupted RLS holder rebuilds the main and RAG test databases and always runs route enumeration. Main/RAG live acceptance remains mandatory for human CI. Until #1913 provisions a compatible test-DB-bound host, an absent app host produces an explicit `host-unavailable` receipt that claims no live cross-tenant acceptance. Historically, Dependabot had a separate secret-less exemption (GitHub-era; no current Dependabot workflow). When live mode is configured, the event SHA attests the checked-out probe and rebuilt test databases, while the shared application host revision remains explicitly unverified outside the release staging health-SHA check.
 
 **New project notes:** The concept applies to any multi-tenant app. Enumeration alone is useful, but it is not live isolation evidence: require a real-host sentinel, route-appropriate seeded identifiers, fail-closed response evidence, and explicit provenance boundaries before claiming acceptance.
 
@@ -562,7 +566,7 @@ Prefer casting SQL-side over coercing in JS: `SELECT some_bigint_col::int AS som
 
 **What it does:** For every dependency held back with a `dependabot.ignore` entry, polls npm monthly to check if the `gating_by` package now admits the blocked major version in its `peerDependencies`. Opens a re-test issue when the gate clears.
 
-**Why this matters:** Dependabot `ignore` entries are silent — without this, a held-back major update just silently accumulates security debt indefinitely.
+**Why this matters (Dependabot framing is historical, see §14):** Dependabot `ignore` entries are silent — without this, a held-back major update just silently accumulates security debt indefinitely.
 
 **Implementation:**
 - `.github/workflows/dependency-ignore-watch.yml` — monthly schedule
@@ -594,7 +598,7 @@ Prefer casting SQL-side over coercing in JS: `SELECT some_bigint_col::int AS som
 When setting up a similar travel agency SaaS on the same stack (Next.js + Supabase + Vercel + Inngest + Stripe + Anthropic):
 
 **Copy verbatim (no changes needed):**
-- [ ] `pr-audit-section-check.yml` workflow
+- [ ] `pr-audit-section-check.yml` workflow (historical: archived; the current gate is `audit_marker_gate`)
 - [ ] `dependabot-automerge.yml` + `dependabot-regression-detector.yml`
 - [ ] `dependency-ignore-watch.yml` + `.github/dependency-ignore-watch.json`
 - [ ] `d091-reviewer` agent definition
