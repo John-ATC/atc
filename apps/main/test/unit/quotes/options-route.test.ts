@@ -38,6 +38,7 @@ const QUOTE_ID = "99999999-8888-7777-6666-555555555555";
 function makeDb(opts: {
   quotePricedAt: string | null;
   onQuoteUpdate: (payload: Record<string, unknown>) => void;
+  onOptionInsert?: (payload: Record<string, unknown>) => void;
   updateResult?: { data: null; error: { message: string } | null };
 }) {
   return {
@@ -45,11 +46,14 @@ function makeDb(opts: {
       if (table === "quote_options") {
         return {
           select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }),
-          insert: (payload: Record<string, unknown>) => ({
-            select: () => ({
-              single: () => Promise.resolve({ data: { id: "opt-1", ...payload }, error: null }),
-            }),
-          }),
+          insert: (payload: Record<string, unknown>) => {
+            opts.onOptionInsert?.(payload);
+            return {
+              select: () => ({
+                single: () => Promise.resolve({ data: { id: "opt-1", ...payload }, error: null }),
+              }),
+            };
+          },
         };
       }
       if (table === "quotes") {
@@ -171,5 +175,42 @@ describe("POST /api/quotes/:id/options — price_kind evaluation (#1804)", () =>
     expect(body.id).toBe("opt-1");
     expect(consoleErrorSpy).not.toHaveBeenCalled();
     consoleErrorSpy.mockRestore();
+  });
+});
+
+// #616 — only 2-decimal currencies are accepted (a /100 display path would
+// render JPY 1000 as 10.00); a rejected currency must stop before any write.
+describe("POST /api/quotes/:id/options — currency guard (#616)", () => {
+  it.each(["JPY", "KWD", "ZZZ"])("returns 400 and writes nothing for currency %s", async (currency) => {
+    const writes: string[] = [];
+    mocks.tenantClient.mockReturnValue(
+      makeDb({
+        quotePricedAt: null,
+        onQuoteUpdate: () => writes.push("quotes.update"),
+        onOptionInsert: () => writes.push("quote_options.insert"),
+      }),
+    );
+
+    const res = await POST(req({ total_amount_cents: 250000, currency }), {
+      params: Promise.resolve({ id: QUOTE_ID }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(JSON.stringify((await res.json()).details)).toContain("currency");
+    expect(writes).toEqual([]);
+  });
+
+  it("stores an accepted currency in its canonical uppercase form", async () => {
+    let option: Record<string, unknown> = {};
+    mocks.tenantClient.mockReturnValue(
+      makeDb({ quotePricedAt: null, onQuoteUpdate: () => {}, onOptionInsert: (p) => { option = p; } }),
+    );
+
+    const res = await POST(req({ total_amount_cents: 250000, currency: "huf" }), {
+      params: Promise.resolve({ id: QUOTE_ID }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(option.currency).toBe("HUF");
   });
 });

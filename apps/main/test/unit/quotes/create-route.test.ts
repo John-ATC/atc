@@ -41,7 +41,10 @@ import { POST } from "@/app/api/quotes/route";
 
 const TENANT_ID = "11111111-2222-3333-4444-555555555555";
 
-function makeDb(onQuoteInsert: (payload: Record<string, unknown>) => void) {
+function makeDb(
+  onQuoteInsert: (payload: Record<string, unknown>) => void,
+  onOptionInsert: (payload: Record<string, unknown>) => void = () => {},
+) {
   return {
     from(table: string) {
       if (table === "quotes") {
@@ -59,7 +62,10 @@ function makeDb(onQuoteInsert: (payload: Record<string, unknown>) => void) {
       }
       // quote_options insert — irrelevant to this file's assertions.
       return {
-        insert: () => Promise.resolve({ data: null, error: null }),
+        insert: (payload: Record<string, unknown>) => {
+          onOptionInsert(payload);
+          return Promise.resolve({ data: null, error: null });
+        },
       };
     },
   };
@@ -111,5 +117,49 @@ describe("POST /api/quotes — price_kind evaluation at creation (#1742)", () =>
     expect(res.status).toBe(201);
     expect(inserted.price_kind).toBeUndefined();
     expect(inserted.priced_at).toBeUndefined();
+  });
+});
+
+// #616 — only 2-decimal currencies are accepted: every /100 display path would
+// render JPY 1000 as 10.00. A rejected currency must stop before any write.
+describe("POST /api/quotes — currency guard (#616)", () => {
+  it.each(["JPY", "KWD", "ZZZ"])("returns 400 and inserts nothing for currency %s", async (currency) => {
+    const writes: string[] = [];
+    mocks.tenantClient.mockReturnValue(
+      makeDb(() => writes.push("quotes"), () => writes.push("quote_options")),
+    );
+
+    const res = await POST(
+      req({ contact_id: "22222222-3333-4444-5555-666666666666", total_amount_cents: 100000, currency }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(JSON.stringify((await res.json()).details)).toContain("currency");
+    expect(writes).toEqual([]);
+  });
+
+  it("stores an accepted currency in its canonical uppercase form", async () => {
+    let option: Record<string, unknown> = {};
+    mocks.tenantClient.mockReturnValue(makeDb(() => {}, (p) => { option = p; }));
+
+    const res = await POST(
+      req({ contact_id: "22222222-3333-4444-5555-666666666666", total_amount_cents: 100000, currency: "cop" }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(option.currency).toBe("COP");
+  });
+
+  it("still succeeds when currency is omitted", async () => {
+    let option: Record<string, unknown> | null = null;
+    mocks.tenantClient.mockReturnValue(makeDb(() => {}, (p) => { option = p; }));
+
+    const res = await POST(
+      req({ contact_id: "22222222-3333-4444-5555-666666666666", total_amount_cents: 100000 }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(option).not.toBeNull();
+    expect(option).not.toHaveProperty("currency");
   });
 });
