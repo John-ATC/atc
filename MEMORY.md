@@ -4,6 +4,33 @@ Newest entries on top.
 
 ---
 
+## D-425 — 2026-12-10 — The cross-tenant probe judges what it sees, and `database_isolation` stops being red (#696)
+
+**Decision.** The live cross-tenant probe now finishes and can tell a real finding from noise, and the routes it reported were corrected rather than excused.
+- The probe sends `{}` as the body of a write, waits out the dev server's own memory restart, and compares tenant A's seeded rows before and after tenant B's calls.
+- A route that answers 501 or 204 on purpose is listed with a reason in `tests/security/cross-tenant-expected.json`. A listed route that answers anything else fails as a stale expectation. Nothing else is excused: an unlisted 501, an empty 2xx, a 5xx and a tenant-A identifier in a body all still fail.
+- The isolation job points the Inngest client at a local sink that accepts and discards events, makes its own webhook secrets, and runs with `STRIPE_CONNECT_ONBOARDING_ENABLED=false`.
+- The launcher's final "is anything still running" check counts running processes only. A killed process that nobody collected (a zombie) no longer fails the job.
+- A route that addresses a record by id, in its path or its body, resolves it in the caller's tenant and answers 404 when it is not there.
+
+**Why.**
+- D-416 merged the job red, and the operator ruled on 2026-12-10 that the first release through the new pipeline waits until it is green, with no override.
+- Most of the 57 failures of the first complete probe run were not isolation findings: 28 were the probe's own empty bodies, 10 were deliberate 501/204 answers, others were missing job settings. Left in, they hid the ones that mattered.
+- An address where nothing listens made every event-sending route answer 500, which the probe rightly reports. A sink keeps the safety property (nothing can reach a real Inngest environment) without the failure.
+- The job's container starts with a process that never collects orphans, so every killed app process stayed in the process table and the cleanup check failed a run whose seven families had all passed (sandbox run 48557266166; mechanism reproduced in run 48567339578; whole job green in run 48568901691).
+- The before/after comparison exists because a route can answer 404, or 200 with nothing in it, and still have written to another tenant's row.
+
+**Rejected.**
+- *List the failing routes as known failures in the probe.* That is weakening the probe to get green.
+- *Guard every unguarded `req.json()` (about 109 routes) here.* Not an isolation matter; #749.
+- *Seed a tenant-A record for every `[id]` route family, and send valid write bodies, now.* Larger fixture work that may surface its own findings; #750. Until then a green probe says little about write paths: the reviewers, not the probe, found three more writes that took a foreign id.
+- *A database constraint tying a child row's tenant to its parent's, in this PR.* A production migration with its own data check; #751.
+- *`--init` on the job container instead of the zombie-aware check.* It fixes GitHub only and leaves a race between the kill and the collection.
+
+**Related artifacts.** #696, PR #756, `tests/security/cross-tenant-probe.test.ts`, `tests/security/cross-tenant-expected.json`, `tests/security/fixtures/cross-tenant-setup.ts`, `ci/gitlab/owned-isolation-gateway.mjs`, `ci/gitlab/owned-isolation-lifecycle.mjs`, `docs/cicd/github-actions-port.md`, follow-ups #749–#752 and #758, [[D-416]].
+
+---
+
 ## D-424 — 2026-12-10 — Releases on GitHub: token-pushed branches from green commits, John-ATC approves production, no staging, tags are the record
 
 **Decision.** The operator's choices of 2026-12-10 for stage 3 (#665), part 1 of which merged as PR #753 (`.github/workflows/release.yaml`):
