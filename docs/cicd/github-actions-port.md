@@ -102,8 +102,8 @@ workflow. Nothing checks that yet.
        receipt (which check failed) and not the differing policy or grant lines, because this
        repository's logs are public. The notice that main is not checked is no longer printed
        either; the receipt's `"main":"not-checked"` says it. The runs listed below predate that.
-   - `database_isolation` — built. All seven check families were accepted in the sandbox on
-     2026-12-10 (run 48557266166, with the #696 changes); the paragraph after this one says what
+   - `database_isolation` — built. The whole job passed in the sandbox on 2026-12-10 (run
+     48568901691, with the #696 changes); the paragraph after this one says what
      #696 changed. Before #696 six families passed and the seventh, the live cross-tenant probe,
      failed. That earlier state was observed in the sandbox on
      an ARM64 hosted runner, run 48441862249: `rls-snapshots` and `grants` report no drift for
@@ -121,12 +121,16 @@ workflow. Nothing checks that yet.
      whether the per-run GitHub App key would be enough for a family that called GitHub (none of
      the seven does).
 
-     What #696 found and changed, from three sandbox runs on 2026-12-10. Run 48553366508 (probe
+     What #696 found and changed, from four sandbox runs on 2026-12-10. Run 48553366508 (probe
      able to outlive the dev server's restart, nothing else changed) reached all 350 routes and
      listed 57 failures: 28 were the probe's own empty request bodies, 10 were routes that answer
      501 or 204 on purpose, and the rest were missing job settings and route defects. Run
      48555901748 put one route defect back on purpose and the probe went red on it, which is the
-     evidence that the probe can fail. Run 48557266166 carried every fix and was accepted. These
+     evidence that the probe can fail. In run 48557266166, with every route fix, all seven families were accepted
+     (`cross-tenant` 24 passed) and the job still failed, at the launcher's last check that
+     nothing it started is still running: the killed app processes stay in the process table,
+     because the container's first process never collects them (reproduced on its own in run
+     48567339578). Run 48568901691 added a check that counts running processes only, and the job passed. These
      runs carried the same sandbox-only changes as the earlier ones, plus the trigger for a
      `sandbox/696-*` branch and a log line per probed route. The first run on this repository's
      `dev` is recorded on #696, because the job runs only after a merge.
@@ -492,6 +496,7 @@ credentials they need; see the scoping comment on #665). GitLab no longer verifi
    | Routes that answer 501 or 204 on purpose are listed, each with a reason, in `tests/security/cross-tenant-expected.json`; a listed route that answers anything else fails as a stale expectation | an unexplained 501 or an empty 2xx stays a failure everywhere else |
    | The probe reads tenant A's seeded rows before and after and fails if any changed; the fixture seeds a group and a forum per tenant | a route can answer 404 and still have written to another tenant's row; the probe only compared answers before |
    | The owned apps get `RESEND_WEBHOOK_SECRET`, `RESEND_INBOUND_WEBHOOK_SECRET` (random, made in the job) and `GMAIL_PUBSUB_AUDIENCE` | without them the webhook routes answer 500 "not configured" instead of refusing the unsigned call |
+   | After killing what it started, the launcher fails only if a process group still has a running member, read from `/proc`; it still fails when `/proc` cannot be read | the job container's first process (`tail -f /dev/null`) never collects orphans, so a killed process stays signalable as a zombie; no earlier run had got as far as this check |
    | `STRIPE_CONNECT_ONBOARDING_ENABLED=false` for the owned apps | the Stripe test account in the `isolation-tests` Environment has no Connect, so the tax-form link route answered 500; with the switch off it answers 403 without calling Stripe |
    | The cross-tenant probe refuses to run in the owned runtime without a tenant host suffix | falling back to the platform host would bring back the probe that proves nothing |
 
