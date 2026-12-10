@@ -1,7 +1,8 @@
 // #559 — GET /api/admin/inbound-emails/[id]/attachments/[attachmentId].
 //
-// Pins the authorization and identifier-scoping contract: platform-admin area
-// gate first; the provider email id comes from OUR inbound_emails row (never
+// Pins the authorization and identifier-scoping contract: superadmin-only gate
+// first (the real assert-platform-admin module runs; only its session and
+// platform_admins lookup are faked); the provider email id comes from OUR inbound_emails row (never
 // the caller); the attachment id must be one recorded on that row; the read
 // runs inside an audited platform-admin operation; and no blob is stored.
 
@@ -14,23 +15,41 @@ const mocks = vi.hoisted(() => ({
   filters: [] as [string, string][],
   selected: [] as string[],
   auditOptions: [] as unknown[],
+  role: null as string | null,
 }));
 
-vi.mock("@/lib/auth/assert-platform-admin", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/auth/assert-platform-admin")>(
-    "@/lib/auth/assert-platform-admin",
-  );
-  return {
-    ...actual,
-    assertPlatformAdminArea: vi.fn(async (req: Request, area: string) => {
-      if (area !== "email_samples") throw new Error(`unexpected area ${area}`);
-      const role = req.headers.get("x-test-role");
-      if (!role) throw new actual.PlatformAdminError(401, "missing_bearer", "Missing auth.");
-      if (role === "none") throw new actual.PlatformAdminError(403, "insufficient_role", "No.");
-      return { admin_user_id: "admin-1", role, via: "session" };
-    }),
-  };
-});
+// x-test-role drives the real gate: absent = no session (401), "none" = a
+// signed-in user who is not in platform_admins, anything else = that role.
+vi.mock("@/lib/auth/ssr-client", () => ({
+  createRequestScopedClient: (req: Request) => {
+    mocks.role = req.headers.get("x-test-role");
+    return {
+      auth: {
+        getUser: async () =>
+          mocks.role
+            ? { data: { user: { id: "admin-1" } }, error: null }
+            : { data: { user: null }, error: { message: "no session" } },
+      },
+    };
+  },
+}));
+vi.mock("@/lib/db/service-role-client", () => ({
+  createServiceRoleClient: () => ({
+    from: (table: string) => {
+      if (table !== "platform_admins") throw new Error(`unexpected table ${table}`);
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: mocks.role === "none" ? null : { auth_user_id: "admin-1", role: mocks.role },
+              error: null,
+            }),
+          }),
+        }),
+      };
+    },
+  }),
+}));
 
 vi.mock("@/lib/db/platform-admin-client", () => ({
   withPlatformAdminAudit: vi.fn(async (opts: unknown, fn: (db: unknown) => Promise<unknown>) => {
@@ -67,7 +86,7 @@ const SIGNED = {
   expires_at: "2026-12-10T01:00:00.000Z",
 };
 
-function call(id: string, attachmentId: string, role: string | null = "support"): Promise<Response> {
+function call(id: string, attachmentId: string, role: string | null = "superadmin"): Promise<Response> {
   const headers: Record<string, string> = role ? { "x-test-role": role } : {};
   return GET(new Request(`http://test/api/admin/inbound-emails/${id}/attachments/${attachmentId}`, { headers }), {
     params: Promise.resolve({ id, attachmentId }),
@@ -92,13 +111,24 @@ describe("GET /api/admin/inbound-emails/[id]/attachments/[attachmentId]", () => 
     expect(mocks.fetchAttachment).not.toHaveBeenCalled();
   });
 
-  it("403s for an admin role outside the email area", async () => {
+  it("403s a signed-in user who is not a platform admin", async () => {
     const res = await call(INBOUND_ID, "att-1", "none");
     expect(res.status).toBe(403);
     expect(mocks.fetchAttachment).not.toHaveBeenCalled();
   });
 
-  it("returns the signed URL using the provider id from OUR row, inside an audited admin operation", async () => {
+  // Operator ruling on PR #702: attachment bytes are superadmin only, although
+  // reviewer and support may see the inbound-email list (email_samples area).
+  it.each(["reviewer", "support", "finance"])("403s the %s role before reading the row or calling Resend", async (role) => {
+    const res = await call(INBOUND_ID, "att-1", role);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: "insufficient_role" });
+    expect(mocks.filters).toEqual([]);
+    expect(mocks.auditOptions).toEqual([]);
+    expect(mocks.fetchAttachment).not.toHaveBeenCalled();
+  });
+
+  it("returns a superadmin the signed URL using the provider id from OUR row, inside an audited admin operation", async () => {
     const res = await call(INBOUND_ID, "att-1");
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");

@@ -8,8 +8,11 @@
 // read from the inbound_emails row, and the attachment id must appear in that
 // row's recorded attachment list, so this route cannot be used to pull an
 // arbitrary message's attachments from the Resend account.
+//
+// Superadmin only (operator ruling on PR #702): attachment bytes are more
+// sensitive than the list's metadata, which the wider email_samples area sees.
 
-import { assertPlatformAdminArea, PlatformAdminError } from "@/lib/auth/assert-platform-admin";
+import { assertPlatformRole, PlatformAdminError } from "@/lib/auth/assert-platform-admin";
 import { withPlatformAdminAudit } from "@/lib/db/platform-admin-client";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 import { fetchReceivedEmailAttachment } from "@/lib/email/inbound";
@@ -21,7 +24,7 @@ export async function GET(
 ): Promise<Response> {
   let adminUserId: string;
   try {
-    adminUserId = (await assertPlatformAdminArea(req, "email_samples")).admin_user_id;
+    adminUserId = (await assertPlatformRole(req, ["superadmin"])).admin_user_id;
   } catch (e) {
     if (e instanceof PlatformAdminError) return e.toResponse();
     throw e;

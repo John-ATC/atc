@@ -24,7 +24,7 @@ interface InboundEmail {
   attachments: { id?: string; filename?: string }[] | null;
 }
 
-export default function InboundEmailsClient(): React.JSX.Element {
+export default function InboundEmailsClient({ canOpenAttachments }: { canOpenAttachments: boolean }): React.JSX.Element {
   const [rows, setRows] = useState<InboundEmail[]>([]);
   const [unresolvedOnly, setUnresolvedOnly] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -129,16 +129,20 @@ export default function InboundEmailsClient(): React.JSX.Element {
                   </td>
                   <td className="py-2 pr-3">{r.forwarded_email_log_id ? "yes" : "no"}</td>
                   <td className="py-2 pr-3">
-                    {(r.attachments ?? []).filter((a) => typeof a.id === "string").map((a) => (
-                      <button
-                        key={a.id}
-                        type="button"
-                        className="block underline text-left"
-                        onClick={() => void openAttachment(r.id, a.id as string)}
-                      >
-                        {a.filename ?? "attachment"}
-                      </button>
-                    ))}
+                    {(r.attachments ?? []).filter((a) => typeof a.id === "string").map((a) =>
+                      canOpenAttachments ? (
+                        <button
+                          key={a.id}
+                          type="button"
+                          className="block underline text-left"
+                          onClick={() => void openAttachment(r.id, a.id as string)}
+                        >
+                          {a.filename ?? "attachment"}
+                        </button>
+                      ) : (
+                        <span key={a.id} className="block">{a.filename ?? "attachment"}</span>
+                      ),
+                    )}
                   </td>
                 </tr>
               ))}
