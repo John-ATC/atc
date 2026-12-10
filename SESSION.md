@@ -1,32 +1,31 @@
-# Session state — last updated 2026-12-09 CST (stage 2, browser job landed)
+# Session state — last updated 2026-12-09 21:35 CST
 
 ## Just completed
-- **ATC is on GitHub** (D-411, D-412; tracking #663). `origin` = GitHub, `gitlab` = mirror that receives a copy of every `dev` merge.
-- Post-cutover fixes, all merged and closed with evidence: #676 (PR #677), #673 (PR #678), #674 (PR #682, D-413), #679 (PR #683).
-- **Stage 2, first job (D-414):** `e2e_local` runs on GitHub-hosted runners (PR #686, `.github/workflows/integration.yaml`). First run on `dev`: Integration run 48409148961, green, 58 passed and 27 skipped by the suite. It is not a required check.
-- Dependabot chosen over Renovate (recorded on #666); updates stay paused until #666 settles how its PRs are audited.
+- Stage 2 of the GitHub move (#664), two of three jobs:
+  - `e2e_local` live on hosted runners (#686), green on `dev`.
+  - `database_isolation` live on hosted runners (#698, D-416), merged **red by decision**: six families pass, the live cross-tenant probe fails (#696). Four stored secrets only (Stripe test-mode, `isolation-tests` environment); other provider values are per-run; owned apps cannot reach real Inngest.
+- `dev` no longer requires an up-to-date branch (D-415, #690). Reminder to turn it back on is on #665.
+- CLAUDE.md hosting sentence corrected (#688); AGENTS.md step 6 corrected in the PR that carries this file.
+- Drift job groundwork: login `ci_drift_reader` (no table privileges) on the RAG database; its address is the secret `SUPABASE_RAG_TEST_DB_URL` in the GitHub environment `test-drift` (dev only) and in the sandbox. Both drift checks print `[rag] no drift` with it.
+- Issues filed: #689 (main test database unreachable), #696 (probe findings), #707 (provider inputs reach every child). Decisions recorded on #664, #665, #685, #689.
 
 ## In flight
-- Nothing in flight — clean checkpoint.
+- Nothing uncommitted. Other sessions are working issues in parallel; they were told to stay off `ci/gitlab/`, `ci/github/`, `.github/workflows/`, `docs/cicd/github-actions-port.md`.
 
 ## Next step
-- Stage 2 remainder (#664): `database_isolation`, then `test_database_drift`. Both are blocked on the operator (below).
-- Then #666 (scheduled jobs), then #665 (deploy and release) last. Prove each in `John-ATC/atc-ci-sandbox` first.
-- After every merge to `dev`: `git fetch origin dev && git push -o ci.skip gitlab origin/dev:dev`.
+- Port `test_database_drift` to `.github/workflows/integration.yaml`, **RAG only** (operator decision on #689): environment `test-drift`, step sets `CI_ENVIRONMENT_NAME=monitoring/test-drift` (GitHub environment names with a slash break `gh secret set`), job output and the port doc must say the main half is not checked. Add the guard that makes `ci/gitlab/prepare-test-db.sh` refuse to reset the shared RAG database by project, not by variable name (#685 acceptance 3). Pinned files: refresh the contract. Prove in the sandbox with one seeded difference.
+- Then: acceptance-verifier and close #685; update #664 (remaining: main half of drift, #689; cross-tenant family, #696).
+- Then #666 (scheduled jobs), then #665 (releases) last.
 
 ## Blocked on user
-- **`database_isolation` secrets:** nine test-mode values GitLab marks hidden (Anthropic, OpenAI, Inngest event and signing keys, four Stripe test values, the GitHub App private key). Either the operator adds them to a GitHub Environment, or approves taking test-mode values from the local env file.
-- **#685:** GitLab's `SUPABASE_RAG_TEST_DB_URL` names the live RAG project. `test_database_drift` is not ported until the operator picks an option there.
-- Whether `e2e_local` should wait for approval instead of running on every `dev` push, and whether to keep the hosted-runner relaxations (D-414). Asked 2026-12-09, unanswered.
-- `CLAUDE.md` says the integration and browser jobs "run nowhere automatically"; that is now wrong for `e2e_local`. Editing it needs the operator's approval.
-- The picomatch suppression (#641) expires 2026-12-17; the unzipper one (#670) on 2027-03-08.
+- CLAUDE.md hosting paragraph still says "the other integration jobs (#664) ... run nowhere automatically"; `database_isolation` now runs. Needs approval to reword (it already points at the port doc for per-job status).
+- #689: main-app test database is paused or deleted; restoring it is an operator action in Supabase.
+- #696: application and probe work; not scheduled.
 
 ## Open questions
-- The sandbox is private and cannot protect branches, so stage 1 can no longer be re-proven there without a token override, and stage 2 proofs carried two sandbox-only commits. Making it public would remove both limits.
-- #684: the remaining Debian package pins in `ci/gitlab/install-tools.sh` can rot the way the Postgres client pins did.
-- #645: the TEST Supabase project was unreachable from GitLab; check before porting `test_database_drift`.
-- A release run on GitLab leaves `main`, a `release/*` branch, tags and a merge-back that GitHub lacks. Rule until #665: copy those to GitHub as-is and make the merge-back a PR on GitHub.
-- #669: a pull request runs its own copy of the audit gate. Never merge a pull request from another account on your own judgement.
-- #680: five runbooks describe the legacy workflow jobs as live. #681: `check-action-runtimes` does not scan `.github/actions/`.
-- `pnpm verify` runs neither `next build`, `ci/gitlab/test-docs-only-classification.mjs` nor `ci/gitlab/test-e2e-github-key.mjs`; each caught a defect only on a hosted runner.
-- Worktrees safe to prune under `.claude/worktrees/`: `github-actions-port`, `session-1208`, `github-cutover`, `comparison-guards`, `protect-gate`, `gate-inputs`, `stage2-probe`, `stage2`, `stage2-log` (after its PR merges). Sandbox `dev` points at a seeded-failure commit.
+- #656: fixed in #698; acceptance-verifier returned `partial` on the strict wording (test drives the gate script, not the whole of `database-isolation.sh`). Check the first `dev` Integration run on f8ee1a7a (48464998818): if the job gets past the protected-ref gate there, close with that as evidence; otherwise split.
+- The `database_isolation` job is red on every `dev` push until #696 is fixed; it is not a required check.
+- picomatch suppression (#641) expires 2026-12-17: the CVE scan will fail for every session after that.
+- GitLab was never run with the isolation changes; GitLab's own variables still hold real provider keys (see #707).
+- Sandbox `John-ATC/atc-ci-sandbox` `dev` sits on a diagnostic commit; local branches `sandbox/stage2*` and worktrees `stage2*`, `claude-md-stage2`, `no-strict`, `stage2-log*`, `github-*`, `session-1208`, `comparison-guards`, `protect-gate`, `gate-inputs` are prunable.
+- #680, #681, #684 remain open follow-ups from the cutover.

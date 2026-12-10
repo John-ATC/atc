@@ -4,6 +4,31 @@ Newest entries on top.
 
 ---
 
+## D-416 — 2026-12-09 — `database_isolation` on a hosted runner: merged red, four stored secrets, no route to real Inngest
+
+**Decision.** `database_isolation` runs on a GitHub-hosted ARM64 runner after every push to `dev` and `release/x.y.z` (PR #698). It merged with the job failing: six check families pass and the live cross-tenant probe fails (#696). The operator chose merging red over holding the port. The job reads four stored secrets only, all Stripe test-mode, from the `isolation-tests` environment (limited to `dev` and `release/*`); Anthropic, OpenAI, Inngest and GitHub App values are made per run. The owned apps' Inngest endpoints point at an unreachable local address on both hosts. `test_database_drift` will be ported for RAG only (#689), through a login with no table privileges (#685, option a).
+
+**Why.**
+- Hosted VMs are single-use and cannot run rootless Docker, so three relaxations apply only when `GITHUB_ACTIONS=true`, `RUNNER_ENVIRONMENT=github-hosted` and `GITLAB_CI` is not `true`: rootful daemon, no containment proof, and (operator-approved) a Docker network without `--internal`, because a rootful daemon publishes no ports on an internal network.
+- The job had no successful run in GitLab's history. Bringing it up fixed defects that are not host-specific: the template copy blocked by `pg_net`/`pg_cron` workers, the copy's owner, the platform domain not matching the probed address, a rejected step label, TLS demanded of the throwaway database, missing storage tables (a storage service now runs), and #656.
+- The probe had been calling the platform host, where every route answers 401, so it proved nothing. Pointed at a tenant's own host it reports real findings. No cross-tenant data was observed; five 2xx answers were read and are empty.
+- The operator first approved copying all provider secrets. The defect review then showed that the local Inngest key is a production key and that the probe now reaches a route that sends an event, so the four non-Stripe secrets were deleted again and the Inngest guard added. Nothing in the seven families needs real values.
+- Six real checks guarding `dev` now is worth more than a tidy `dev` with none; the job is not a required check.
+
+**Rejected.**
+- *Hold the port until all seven families pass.* #696 is application work of unknown size.
+- *Loosen the probe* (accept an empty 2xx, ignore 5xx), or keep the platform-host call.
+- *A forwarder container to keep the network internal.* More machinery inside a byte-pinned launcher, for containers that hold only per-run credentials on a single-use VM.
+- *Dropping the `storage` schema, or editing applied migrations,* instead of running the storage service: only the service lets the storage policies be checked.
+- *`INNGEST_DEV` as the guard.* It would switch the SDK to dev mode and drop the serve endpoint's signature check.
+- *Real provider keys in the job.* Risk with no benefit, see above.
+
+**Not verified.** A fully green run anywhere; the GitLab path beyond unit tests; an Inngest send observed failing inside a job (established from the SDK source and an intercepted run of the SDK).
+
+**Related artifacts.** PR #698, #664, #656, #685, #689, #696, #707, `.github/workflows/integration.yaml`, `ci/gitlab/owned-isolation*.mjs`, `tests/security/cross-tenant-probe.test.ts`, `docs/cicd/github-actions-port.md`, sandbox runs 48441862249, 48442898815 (seeded grant, red) and 48461877520, [[D-414]], [[D-415]].
+
+---
+
 ## D-415 — 2026-12-09 — `dev` no longer requires an up-to-date branch
 
 **Decision.** Branch protection on `dev` keeps the required `verify` check but no longer requires a PR to contain the latest `dev` before merging (`required_status_checks.strict` is `false`). A PR is updated only when it conflicts or `dev` has since changed a file it touches. The operator approved this in conversation on 2026-12-09. The requirement is to be turned back on before the release port (#665) lands.
