@@ -4,53 +4,65 @@
 // beforeSend, beforeSendTransaction and beforeBreadcrumb hooks, the last hooks
 // before an error event, a transaction (with its spans) or a breadcrumb is sent.
 // No imports and no Node-only APIs: the server config also loads in the edge
-// runtime. One recursive walk over the whole event:
-//   • Redacts any field whose key is in PII_FIELD_NAMES (case-insensitive).
-//   • In every string: redacts the values of PII_QUERY_PARAMS and the access
-//     token in TOKEN_PATH_PREFIXES routes, also when the URL is percent-encoded
-//     inside another URL's parameter (?return=, ?next=), up to two levels deep.
+// runtime. One recursive walk over the whole event. Where it can, it fails
+// closed instead of matching names of known-bad fields:
+//   • Every query-parameter value and every URL fragment is dropped, in every
+//     string and in every query_string / http.query / url.query form. Only the
+//     pagination and column-list parameters in KEEP_VALUE_PARAMS keep a value,
+//     and only one shaped like an identifier or number.
 //   • Headers are allow-listed (SAFE_HEADERS), both as `headers` objects and as
-//     the per-header span attributes the SDK adds to transactions
-//     (http.request.header.<name>, including one attribute per cookie).
-//   • Drops client IP addresses, request.cookies, the request body (request.data) and body span
-//     attributes. A handler that wants a body in an event must redact it and
-//     attach it itself (Sentry.setExtra).
+//     the per-header span attributes the SDK adds to transactions.
+//   • Client IP addresses, request.cookies, the request body (request.data),
+//     body span attributes and AI prompt/response span attributes are dropped;
+//     a `user` object keeps only its id.
+// Name- and pattern-based on top of that (it cannot be fail-closed):
+//   • Values of keys whose name contains a credential or personal-data word
+//     (SENSITIVE_NAME), at any depth, also as name=value or "name": value in text.
+//   • Email addresses in any string; URL userinfo (user:pass@); the access token
+//     in TOKEN_PATH_PREFIXES routes (paths are kept), also percent-encoded.
 //
 // Exported standalone so it can be unit-tested without the Sentry SDK.
 
-const PII_FIELD_NAMES = new Set([
-  "email",
-  "phone",
-  "dob",
-  "date_of_birth",
-  "passport_number",
-  "passport_number_encrypted",
-  "legal_first_name",
-  "legal_last_name",
-  "ssn",
-  "tax_id",
-  "credit_card",
-]);
+const REDACTED = "[redacted]";
+const REDACTED_ENCODED = encodeURIComponent(REDACTED);
 
-const PII_QUERY_PARAMS = new Set([
-  "email",
-  "token",
-  "token_hash",
-  "access_token",
-  "refresh_token",
-  "id_token",
-  "code",
-  "code_verifier",
-  "key",
-  "api_key",
-  "apikey",
-  "signature",
-  "sig",
+// Substrings (case-insensitive; keys are matched with - . and spaces read as _).
+const SENSITIVE_NAME = [
+  "passw",
   "secret",
-  "password",
-  "otp",
+  "token(?!s|_?count|i[sz])",
+  "authoriz",
+  "cookie",
   "session",
-]);
+  "credential",
+  "signature",
+  "(?:api|private|secret|access|signing|encryption|client)_?key",
+  "e_?mail",
+  "phone",
+  "mobile",
+  "(?:first|last|full|middle|given|family|legal|display|contact|customer|passenger|travell?er|user)_?name",
+  "nick_?name",
+  "surname",
+  "birth",
+  "passport",
+  "(?<!server_|host_)address",
+  "tax_?id",
+  "credit_?card",
+  "card_?number",
+  "cvv",
+  "iban",
+  "(?:account|routing)_?number",
+  "(?<![a-z0-9])(?:dob|ssn|otp|pin|sig)(?![a-z0-9])",
+].join("|");
+const SENSITIVE_KEY = new RegExp(SENSITIVE_NAME, "i");
+
+// Query parameters set by app code to pagination numbers or column lists
+// (supabase-js .range/.limit/.order/.select; the app's list routes). Their
+// values keep debugging value and only survive if identifier- or number-shaped.
+const KEEP_VALUE_PARAMS = new Set(["limit", "offset", "page", "page_size", "order", "select"]);
+const SAFE_PARAM_VALUE = /^[A-Za-z0-9_.,:()*!-]{0,200}$/;
+// A parameter name kept as written; any other name is itself treated as data.
+const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_.[\]-]{0,63}$/;
 
 // Routes whose next path segment is a bearer token (src/app/**/[token]).
 const TOKEN_PATH_PREFIXES = [
@@ -96,28 +108,21 @@ const SAFE_HEADERS = new Set([
 // and the request/response body.
 const HEADER_ATTRIBUTE = /^http\.(?:request|response)\.header\.([^.]+)/;
 const BODY_ATTRIBUTE = /^http\.(?:request|response)\.body(?:\.|$)/;
-// Client IP addresses (span attributes from X-Forwarded-For or the socket, user.ip_address).
-const IP_KEYS = new Set([
-  "ip_address",
-  "http.client_ip",
-  "client.address",
-  "net.peer.ip",
-  "net.sock.peer.addr",
-  "network.peer.address",
-]);
+// IP addresses: user.ip_address, http.client_ip, client.address, net.peer.ip,
+// net.sock.peer.addr, network.peer.address, net.host.ip, source.address, …
+const IP_KEY =
+  /(?:^|[._])(?:ip|ip_address|client_ip)$|\.(?:peer|host)\.addr$|(?:^|[._])(?:client|peer|source|destination|local)\.address$/i;
 
-// Span attribute keys that hold a full URL / a bare query string or fragment.
-const URL_KEYS = new Set(["url", "url.full", "http.url"]);
-const QUERY_KEYS = new Set([
-  "query_string",
-  "http.query",
-  "url.query",
-  "http.fragment",
-  "url.fragment",
-]);
+// AI spans (openai/anthropic integrations): prompt and response content is off
+// by SDK default; if it is ever turned on, only these and numbers stay.
+const SAFE_AI_ATTRIBUTE =
+  /^gen_ai\.(?:system|operation\.name|(?:request|response)\.model|response\.(?:id|finish_reasons|stop_reason|object|streaming)|request\.(?:stream|encoding_format)|tool\.(?:name|type|call\.id)|agent\.name|function_id|pipeline\.name)$/;
 
-const REDACTED = "[redacted]";
-const REDACTED_ENCODED = encodeURIComponent(REDACTED);
+// Keys holding a bare query string (no leading ?) or fragment (no #).
+const QUERY_KEYS = new Set(["query_string", "http.query", "url.query"]);
+const FRAGMENT_KEYS = new Set(["http.fragment", "url.fragment"]);
+// Source lines the SDK reads from the deployed files (stack frame context).
+const SOURCE_CONTEXT_KEYS = new Set(["context_line", "pre_context", "post_context"]);
 
 // A character as it appears after `depth` rounds of encodeURIComponent.
 function enc(ch: string, depth: number): string {
@@ -132,28 +137,31 @@ function until(depth: number, chars: string[]): string {
   return `(?!${chars.map((c) => enc(c, depth)).join("|")})`;
 }
 
-const SCRUB_PATTERNS: Array<[RegExp, string]> = [0, 1, 2].flatMap((d) => {
-  const names = [...PII_QUERY_PARAMS].join("|");
-  const sep = ["?", "&", "#", ";"].map((c) => enc(c, d)).join("|");
-  const param = new RegExp(
-    `((?:${sep})(?:${names})${enc("=", d)})(?:${until(d, ["&", "#"])}[^&#\\s"'<>])*`,
-    "gi",
-  );
-  // The token route must start the path: at the start of the string, after
-  // whitespace, a quote or `=`, or after //host (no scheme pattern: it
-  // backtracks quadratically on long strings).
+// The token route must start the path: at the start of the string, after
+// whitespace, a quote or `=`, or after //host (no scheme pattern: it
+// backtracks quadratically on long strings).
+const TOKEN_PATH_PATTERNS: RegExp[] = [0, 1, 2].map((d) => {
   const slash = enc("/", d);
   const prefixes = TOKEN_PATH_PREFIXES.map((p) => p.split("/").join(slash)).join("|");
-  const path = new RegExp(
+  return new RegExp(
     `(^|[\\s"'(=]|%3D|%253D|${slash}${slash}(?:${until(d, ["/"])}[^/\\s?#"'&])+)` +
       `(${slash}(?:${prefixes})${slash})(?:${until(d, ["/", "?", "#", "&"])}[^/?#&\\s"'<>])+`,
     "gi",
   );
-  return [
-    [param, `$1${REDACTED_ENCODED}`],
-    [path, `$1$2${REDACTED}`],
-  ];
 });
+
+// Each pattern below starts at a literal, or at the start of a run of its
+// character class (lookbehind), so no run is rescanned: linear time on any input.
+const DELIM = `\\s"'<>\``;
+// //user:pass@host → //host
+const USERINFO = new RegExp(`//[^/?#${DELIM}]*@`, "g");
+// ?query[#fragment] and #fragment. `?.`, `?:`, `a ? b` and `.#x` are code, not URLs.
+const URL_TAIL = new RegExp(`(?<=[^${DELIM}.])#[^${DELIM}]+|\\?(?![${DELIM}.?:)(,;]|$)[^${DELIM}]*`, "g");
+const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@|%40|%2540)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z0-9-]+/g;
+// name=value and "name": value in free text (logs, messages); the name is
+// checked in code so the pattern itself never backtracks into the run.
+const TEXT_PAIR = new RegExp(`(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+=)([^&;,${DELIM}]*)`, "g");
+const JSON_PAIR = /("([A-Za-z0-9_.-]+)"\s*:\s*)("(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*)/g;
 
 let warnedOnFailure = false;
 
@@ -173,11 +181,86 @@ export function scrubPii<T>(value: T): T | null {
 }
 
 function scrubString(s: string): string {
-  return SCRUB_PATTERNS.reduce((acc, [re, to]) => acc.replace(re, to), s);
+  let out = s
+    .replace(USERINFO, "//")
+    .replace(JSON_PAIR, (m, lead: string, name: string) => (isSensitiveKey(name) ? `${lead}"${REDACTED}"` : m))
+    .replace(TEXT_PAIR, (m, name: string, value: string) =>
+      value && isSensitiveKey(name.slice(0, -1)) ? name + REDACTED : m,
+    )
+    .replace(URL_TAIL, scrubUrlTail);
+  for (const re of TOKEN_PATH_PATTERNS) out = out.replace(re, `$1$2${REDACTED}`);
+  return out.replace(EMAIL, REDACTED);
+}
+
+function scrubUrlTail(tail: string): string {
+  if (tail.startsWith("#")) return `#${REDACTED_ENCODED}`;
+  const hash = tail.indexOf("#");
+  if (hash === -1) return `?${scrubQuery(tail.slice(1))}`;
+  return `?${scrubQuery(tail.slice(1, hash))}${hash < tail.length - 1 ? `#${REDACTED_ENCODED}` : "#"}`;
+}
+
+function scrubQuery(query: string): string {
+  return query
+    .split(/([&;])/)
+    .map((piece, i) => (i % 2 ? piece : scrubParamPiece(piece)))
+    .join("");
+}
+
+function scrubParamPiece(piece: string): string {
+  if (piece === "") return piece;
+  const eq = piece.indexOf("=");
+  const name = eq === -1 ? piece : piece.slice(0, eq);
+  if (!isParamName(name)) return REDACTED_ENCODED;
+  if (eq === -1 || eq === piece.length - 1) return piece;
+  const value = piece.slice(eq + 1);
+  return `${name}=${keepsValue(name, value) ? value : REDACTED_ENCODED}`;
+}
+
+// Undoes up to three rounds of percent-encoding; null if malformed.
+function decode(s: string): string | null {
+  let out = s;
+  for (let i = 0; i < 3 && out.includes("%"); i++) {
+    try {
+      out = decodeURIComponent(out);
+    } catch {
+      return null;
+    }
+  }
+  return out.replace(/\+/g, " ");
+}
+
+function isParamName(name: string): boolean {
+  const decoded = decode(name);
+  return decoded !== null && PARAM_NAME.test(decoded);
+}
+
+function keepsValue(name: string, value: unknown): boolean {
+  if (typeof value !== "string" || !KEEP_VALUE_PARAMS.has(decode(name)?.toLowerCase() ?? "")) return false;
+  const decoded = decode(value);
+  return decoded !== null && SAFE_PARAM_VALUE.test(decoded);
+}
+
+// A query string is a string (optionally with its leading ?), a {key: value}
+// object, or [key, value] pairs.
+function scrubQueryValue(v: unknown): unknown {
+  if (typeof v === "string") return v.startsWith("?") ? `?${scrubQuery(v.slice(1))}` : scrubQuery(v);
+  const param = (k: string, val: unknown): [string, unknown] =>
+    isParamName(k) ? [k, keepsValue(k, val) ? val : REDACTED] : [REDACTED, REDACTED];
+  if (Array.isArray(v)) {
+    return v.map((pair) =>
+      Array.isArray(pair) && typeof pair[0] === "string" ? param(pair[0], pair[1]) : REDACTED,
+    );
+  }
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, val]) => param(k, val)));
+  return v;
 }
 
 function isSafeHeader(name: string): boolean {
   return SAFE_HEADERS.has(name.toLowerCase().replace(/_/g, "-"));
+}
+
+function isSensitiveKey(key: string): boolean {
+  return SENSITIVE_KEY.test(key.replace(/[-. ]/g, "_"));
 }
 
 function walk(value: unknown, ancestors: WeakSet<object>, parentKey: string | undefined): unknown {
@@ -217,10 +300,6 @@ function walkEntries(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(value)) {
-    if (PII_FIELD_NAMES.has(key.toLowerCase())) {
-      out[key] = REDACTED;
-      continue;
-    }
     if (key === "sdkProcessingMetadata" && v && typeof v === "object") {
       // SDK-internal and deleted before the envelope is built, except the
       // dynamicSamplingContext (the envelope's trace header). It holds live
@@ -232,15 +311,18 @@ function walkEntries(
       continue;
     }
     const headerAttribute = HEADER_ATTRIBUTE.exec(key);
-    if (headerAttribute && !isSafeHeader(headerAttribute[1]!)) continue;
-    if (BODY_ATTRIBUTE.test(key) || IP_KEYS.has(key) || key === "cookies") continue;
-    if (key === "data" && (parentKey === "request" || value.method)) continue;
-    if (URL_KEYS.has(key) && typeof v === "string") {
-      out[key] = scrubString(stripQueryParams(v));
+    if (headerAttribute) {
+      if (isSafeHeader(headerAttribute[1]!)) out[key] = walk(v, ancestors, key);
       continue;
     }
-    if (QUERY_KEYS.has(key)) {
-      out[key] = stripQueryString(v);
+    if (BODY_ATTRIBUTE.test(key) || IP_KEY.test(key) || key === "cookies") continue;
+    if (key.startsWith("gen_ai.") && typeof v !== "number" && typeof v !== "boolean" && !SAFE_AI_ATTRIBUTE.test(key)) {
+      continue;
+    }
+    if (key === "data" && (parentKey === "request" || value.method)) continue;
+    // The app never calls setUser; if it ever does, only the opaque id is sent.
+    if (parentKey === "user" && key !== "id") {
+      if (v != null) out[key] = REDACTED;
       continue;
     }
     if (key === "headers" && v && typeof v === "object" && !Array.isArray(v)) {
@@ -251,60 +333,19 @@ function walkEntries(
       out[key] = headers;
       continue;
     }
-    out[key] = walk(v, ancestors, key);
+    const outKey = scrubString(key);
+    if (isSensitiveKey(key)) {
+      // A boolean or null says whether a value exists, not what it is.
+      out[outKey] = typeof v === "boolean" || v == null ? v : REDACTED;
+    } else if (QUERY_KEYS.has(key)) {
+      out[outKey] = scrubQueryValue(v);
+    } else if (FRAGMENT_KEYS.has(key)) {
+      out[outKey] = v === "" || v === "#" ? v : `${typeof v === "string" && v.startsWith("#") ? "#" : ""}${REDACTED_ENCODED}`;
+    } else if (parentKey === "frames" && SOURCE_CONTEXT_KEYS.has(key)) {
+      out[outKey] = v;
+    } else {
+      out[outKey] = walk(v, ancestors, key);
+    }
   }
   return out;
-}
-
-function scrubParam(key: string, value: unknown): unknown {
-  if (PII_QUERY_PARAMS.has(key.toLowerCase())) return REDACTED;
-  return typeof value === "string" ? scrubString(value) : scrubPii(value);
-}
-
-// Values are scrubbed decoded, so a URL nested in a redirect parameter is
-// matched whatever its encoding. Returns null if nothing changed.
-function scrubSearchParams(params: URLSearchParams): string | null {
-  let changed = false;
-  const entries = [...params].map(([k, v]) => {
-    const scrubbed = scrubParam(k, v) as string;
-    if (scrubbed !== v) changed = true;
-    return [k, scrubbed];
-  });
-  return changed ? new URLSearchParams(entries).toString() : null;
-}
-
-// A query string or fragment is a string (optionally with its leading ? or #),
-// a {key: value} object, or [key, value] pairs.
-function stripQueryString(v: unknown): unknown {
-  if (typeof v === "string") {
-    const lead = v.startsWith("?") || v.startsWith("#") ? v[0]! : "";
-    return lead + (scrubSearchParams(new URLSearchParams(v.slice(lead.length))) ?? v.slice(lead.length));
-  }
-  if (Array.isArray(v)) {
-    return v.map((pair) =>
-      Array.isArray(pair) && typeof pair[0] === "string"
-        ? [pair[0], scrubParam(pair[0], pair[1]), ...pair.slice(2)]
-        : scrubPii(pair),
-    );
-  }
-  if (v && typeof v === "object") {
-    return Object.fromEntries(Object.entries(v).map(([k, val]) => [k, scrubParam(k, val)]));
-  }
-  return v;
-}
-
-export function stripQueryParams(url: string): string {
-  try {
-    const u = new URL(url, "https://placeholder.invalid");
-    const search = scrubSearchParams(u.searchParams);
-    if (search === null) return url;
-    u.search = search;
-    // Reconstruct in the original form if it was relative.
-    if (url.startsWith("/")) {
-      return u.pathname + u.search + u.hash;
-    }
-    return u.toString();
-  } catch {
-    return url;
-  }
 }
