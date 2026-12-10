@@ -7,10 +7,10 @@ Newest entries on top.
 ## D-424 — 2026-12-10 — Releases on GitHub: token-pushed branches from green commits, John-ATC approves production, no staging, tags are the record
 
 **Decision.** The operator's choices of 2026-12-10 for stage 3 (#665), part 1 of which merged as PR #753 (`.github/workflows/release.yaml`):
-- A fine-grained personal access token (`RELEASE_TOKEN`, Environment `release-automation`) pushes release branches, so the push starts Verify and Integration; a daily check opens an issue when it expires within 21 days. Nothing can renew it automatically: the operator creates a new one.
+- A fine-grained personal access token (`RELEASE_TOKEN`, Environment `release-automation`) pushes release branches, so the push starts Verify and Integration. A daily check (`release_token_expiry` in `scheduled.yaml`) opens an issue when it expires within 21 days; like the other gated scheduled jobs it is off until the operator stores the token and adds the job to `ATC_SCHEDULED_JOBS`. Nothing can renew the token automatically: the operator creates a new one.
 - A release branch can only be created from a `dev` commit whose Verify push run succeeded. The up-to-date requirement on `dev` therefore stays off (supersedes D-415's "turn back on before #665").
 - `John-ATC` is the required reviewer of Environment `production` (branches `dev` and `release/*` only, `can_admins_bypass: false`). Agents act as `John-ATC`, so "agents never approve a deployment" is a written rule GitHub cannot enforce.
-- Staging is dropped. No release until `database_isolation` is green (#696), no override: `tag_release` refuses without its success on the release branch for the exact commit, and part 2's production deploy will too.
+- Staging is dropped. Production is gated on the Verify jobs, `database_isolation` and `e2e_local` for the exact commit. No release until `database_isolation` is green (#696), no override: `tag_release` already refuses without its success on the release branch for the exact commit; part 2's production deploy will enforce all three.
 - `main` is not moved; tags `vX.Y.Z` are the record. The RAG beta deploy stays, manual, behind a green Verify. GitLab's release jobs are retired after the port.
 - When Dependabot is switched on, an agent audits its pull requests and may merge clean ones (#666): the one exception to never merging another account's pull request.
 
