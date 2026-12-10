@@ -9,6 +9,8 @@
 //     suppression clears) and the run counts it as skipped.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TEST_HMAC_KEY, expectLinkUnsubscribes } from "../helpers/unsubscribe-roundtrip";
 
 vi.mock("@/inngest/client", () => ({
   inngest: {
@@ -35,10 +37,6 @@ vi.mock("react-dom/server", () => ({
 }));
 
 vi.mock("@/emails/GroupReminder", () => ({ GroupReminder: vi.fn(() => null) }));
-
-vi.mock("@/lib/email/unsubscribe-token", () => ({
-  signUnsubscribeToken: vi.fn(() => "unsub-tok"),
-}));
 
 vi.mock("@/lib/groups/invitation-token", () => ({
   generateToken: vi.fn((id: string) => `${id}.sig`),
@@ -132,6 +130,7 @@ const run = groupReminderCadence as unknown as () => Promise<{ sent: number; ski
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("INVITATION_TOKEN_HMAC_KEY", TEST_HMAC_KEY);
   process.env.NEXT_PUBLIC_APP_URL = "https://app.example.com";
 });
 
@@ -177,6 +176,20 @@ describe("group-reminder-cadence — send path (#1102)", () => {
     expect(sendEmailMock).toHaveBeenCalledWith(
       expect.objectContaining({ idempotencyKey: `group_reminder:${invitationsPool[0]!.id}` }),
     );
+  });
+
+  it("puts a signed link in the reminder that the unsubscribe handler accepts and records (#719)", async () => {
+    sendEmailMock.mockResolvedValue({ status: "sent", resend_message_id: "m-1" });
+
+    await run();
+
+    const element = vi.mocked(renderToStaticMarkup).mock.calls[0]![0] as unknown as {
+      props: { layout: { unsubscribe_url: string } };
+    };
+    await expectLinkUnsubscribes(element.props.layout.unsubscribe_url, {
+      email: "kim@example.com",
+      tenantId: "t-1",
+    });
   });
 
   it("skips a suppressed recipient without stamping last_email_sent_at", async () => {
