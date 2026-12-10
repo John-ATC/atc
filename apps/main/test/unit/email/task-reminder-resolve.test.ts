@@ -11,6 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { TEST_HMAC_KEY, expectLinkUnsubscribes } from "../helpers/unsubscribe-roundtrip";
 
 const mocks = vi.hoisted(() => ({
   resolveEmailContent: vi.fn(),
@@ -93,6 +94,7 @@ function makeDb(): SupabaseClient {
 import { sendTaskReminderEmail } from "@/lib/tasks/send-reminder-email";
 
 beforeEach(() => {
+  vi.stubEnv("INVITATION_TOKEN_HMAC_KEY", TEST_HMAC_KEY);
   vi.clearAllMocks();
   mocks.sendEmail.mockResolvedValue({ status: "sent" });
   mocks.renderOverrideBodyInLayout.mockResolvedValue("<p>override html</p>");
@@ -146,5 +148,16 @@ describe("sendTaskReminderEmail — resolveEmailContent wiring (#970)", () => {
 
     expect(result).toEqual({ status: "failed", reason: "template_resolution_failed" });
     expect(mocks.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("sendTaskReminderEmail — unsubscribe link (#719)", () => {
+  it("builds a signed link that the unsubscribe handler accepts and records", async () => {
+    mocks.resolveEmailContent.mockResolvedValue({ subject: "Custom subject", overrideBodyText: "Custom body text." });
+
+    await sendTaskReminderEmail({ svc: makeDb(), task_id: "task-1", tenant_id: "t-1", reminder_id: "r-1" });
+
+    const link = mocks.renderOverrideBodyInLayout.mock.calls[0]![0].unsubscribe_url;
+    await expectLinkUnsubscribes(link, { email: "user@example.com", tenantId: "t-1" });
   });
 });
