@@ -24,6 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { redactSecrets } from "./lib/redact-secrets";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 type Target = "main" | "rag";
 const ALL_TARGETS: readonly Target[] = ["main", "rag"];
@@ -190,7 +191,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error("check-schema-drift: unexpected error:", redactSecrets(err));
-  process.exit(1);
-});
+if (isMainModule(import.meta.url)) {
+  main().catch((err) => {
+    console.error("check-schema-drift: unexpected error:", redactSecrets(err));
+    process.exit(1);
+  });
+}

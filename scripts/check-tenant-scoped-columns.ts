@@ -35,6 +35,7 @@ import {
   PLATFORM_READABLE_TABLES,
 } from "../apps/main/src/lib/db/tenant-scoped-tables";
 import { redactSecrets } from "./lib/redact-secrets";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 // Any future exception must document why a tenant_id-bearing table may bypass
 // automatic scoping. No current table has that exception.
@@ -141,7 +142,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error("check-tenant-scoped-columns crashed:", redactSecrets(err));
-  process.exit(2);
-});
+if (isMainModule(import.meta.url)) {
+  main().catch((err) => {
+    console.error("check-tenant-scoped-columns crashed:", redactSecrets(err));
+    process.exit(2);
+  });
+}

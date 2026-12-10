@@ -26,6 +26,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postgres from "postgres";
 import { redactSecrets } from "./lib/redact-secrets";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const dbUrl = process.env.SUPABASE_DB_URL;
 if (!dbUrl) {
@@ -301,7 +302,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error("rls-coverage-check crashed:", redactSecrets(err));
-  process.exit(2);
-});
+if (isMainModule(import.meta.url)) {
+  main().catch((err) => {
+    console.error("rls-coverage-check crashed:", redactSecrets(err));
+    process.exit(2);
+  });
+}

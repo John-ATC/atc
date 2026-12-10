@@ -18,6 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const API_DIR = path.join(ROOT, "apps/main/src/app/api");
@@ -156,4 +157,6 @@ function main(): void {
   );
 }
 
-main();
+if (isMainModule(import.meta.url)) {
+  main();
+}

@@ -32,6 +32,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { SHOTS, VIEWPORT, DEVICE_SCALE_FACTOR, type Shot, type ShotAnnotation } from "./manifest";
 import { redactSecrets } from "../lib/redact-secrets";
+import { isMainModule } from "../lib/is-main-module.mjs";
 
 const OUT_ROOT = path.join(process.cwd(), "apps", "main", "public", "help");
 const CLIP_PADDING = 16;
@@ -283,7 +284,9 @@ async function main(): Promise<void> {
   console.log(`\n${selected.length} screenshot(s) written under apps/main/public/help/.`);
 }
 
-main().catch((err) => {
-  console.error(redactSecrets(err));
-  process.exit(1);
-});
+if (isMainModule(import.meta.url)) {
+  main().catch((err) => {
+    console.error(redactSecrets(err));
+    process.exit(1);
+  });
+}

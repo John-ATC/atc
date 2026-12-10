@@ -20,6 +20,7 @@ import {
   type Migration,
   type SourceFile,
 } from "./lib/column-readers";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const APPS_DIR = "apps";
 const EXCEPTIONS_FILE = path.join("db", "column-reader-exceptions.txt");
@@ -109,4 +110,6 @@ function main(): void {
   );
 }
 
-main();
+if (isMainModule(import.meta.url)) {
+  main();
+}

@@ -31,6 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { comparisonBase, requireGitLabComparison } from "./lib/ci-comparison-base";
+import { isMainModule } from "./lib/is-main-module.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE_REF = comparisonBase("POLICY_SNAPSHOT_BASE_REF", REPO_ROOT);
@@ -132,4 +133,6 @@ function main(): void {
   process.exit(1);
 }
 
-main();
+if (isMainModule(import.meta.url)) {
+  main();
+}
