@@ -139,6 +139,37 @@ function probeFetchFor(suffix: string, owned: boolean): typeof fetch {
   return fetch;
 }
 
+// `next dev` exits and is respawned by its parent when its heap nears the limit (Next's
+// start-server.js), dropping the request in flight and refusing connections until it is back. The
+// owned runtime compiles several hundred routes in one process, so that happens mid-probe (#696).
+// A request that fails at the connection is sent once more after the runtime has attested itself
+// again; a second failure is reported like any other.
+function recoveringFetch(send: typeof fetch, awaitRuntime: () => Promise<unknown>): typeof fetch {
+  return async (input, init) => {
+    const request = input as Request;
+    const retry = request.clone();
+    try {
+      return await send(request, init);
+    } catch {
+      await awaitRuntime();
+      return await send(retry, init);
+    }
+  };
+}
+
+async function awaitOwnedRuntime(appBaseUrl: string, seconds = 180): Promise<HostedCommit> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < seconds; attempt++) {
+    try {
+      return await requireLiveAppHealth(appBaseUrl, fetch, true);
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+  throw lastError;
+}
+
 async function requireLiveAppHealth(
   appBaseUrl: string,
   fetchHealth: typeof fetch = fetch,
@@ -591,6 +622,30 @@ describe("Route enumerator", () => {
     expect(probeFetchFor("localhost", true)).not.toBe(fetch);
   });
 
+  it("retries a dropped request once, and only after the runtime has answered again", async () => {
+    const events: string[] = [];
+    let drops = 1;
+    const send: typeof fetch = async (input) => {
+      const request = input as Request;
+      events.push(`${request.method} ${await request.text()}`);
+      if (drops-- > 0) throw new Error("read ECONNRESET");
+      return Response.json({ ok: true });
+    };
+    const recovering = recoveringFetch(send, async () => { events.push("runtime back"); });
+    const request = () => new Request("http://127.0.0.1:3000/api/x", { method: "POST", body: "{\"a\":1}" });
+
+    expect((await recovering(request())).status).toBe(200);
+    expect(events).toEqual(["POST {\"a\":1}", "runtime back", "POST {\"a\":1}"]);
+
+    drops = 2;
+    await expect(recovering(request())).rejects.toThrow(/ECONNRESET/);
+    await expect(recoveringFetch(send, async () => { throw new Error("runtime did not return"); })(request()))
+      .resolves.toBeInstanceOf(Response);
+    drops = 1;
+    await expect(recoveringFetch(send, async () => { throw new Error("runtime did not return"); })(request()))
+      .rejects.toThrow(/did not return/);
+  });
+
   it("sends the tenant's own Host to the runtime's address, which fetch() cannot do", async () => {
     const seen: { host?: string; authorization?: string; method?: string; url?: string; body: string }[] = [];
     const server = createServer((incoming, outgoing) => {
@@ -820,11 +875,13 @@ describe("Cross-tenant probe", () => {
     const { setupCrossTenantFixtures } =
       await import("./fixtures/cross-tenant-setup");
     const fixtures = await setupCrossTenantFixtures(SUPABASE_URL, SERVICE_KEY);
+    const owned = process.env.ATC_OWNED_ISOLATION === "true";
+    const send = probeFetchFor(TENANT_HOST_SUFFIX, owned);
     const failures = await probeTenantIsolationRoutes(
       APP_BASE_URL,
       routes,
       fixtures,
-      probeFetchFor(TENANT_HOST_SUFFIX, process.env.ATC_OWNED_ISOLATION === "true"),
+      owned ? recoveringFetch(send, () => awaitOwnedRuntime(APP_BASE_URL)) : send,
     );
 
     if (failures.length > 0) {
