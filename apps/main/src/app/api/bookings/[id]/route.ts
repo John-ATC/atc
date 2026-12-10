@@ -10,6 +10,7 @@ import { respondToAuthError } from "@/lib/auth/respond";
 import { safeAwait } from "@/lib/db/safe-mutation";
 import { dbErrorResponse } from "@/lib/api/db-error-response";
 import { fromCents } from "@/lib/money";
+import { twoDecimalCurrencySchema } from "@/lib/money-schema";
 import { isStatusPatchable, isFieldPatchable } from "@/lib/bookings/patchable-fields";
 import { resolveCanonical } from "@/lib/canonical/resolve-canonical";
 
@@ -164,6 +165,14 @@ export async function PATCH(
   }
   if (Object.keys(patch).length === 1) {
     return Response.json({ error: "no_updatable_fields" }, { status: 400 });
+  }
+
+  if ("currency" in patch) {
+    const currency = twoDecimalCurrencySchema.safeParse(patch.currency);
+    if (!currency.success) {
+      return Response.json({ error: "invalid_currency", message: currency.error.issues[0]?.message }, { status: 400 });
+    }
+    patch.currency = currency.data;
   }
 
   if ("cruise_line" in patch) {

@@ -6,7 +6,7 @@
 // (when option-level fields are provided) a quote_options row at index 1.
 
 import { z } from "zod";
-import { twoDecimalCurrencySchema } from "@/lib/money";
+import { twoDecimalCurrencySchema } from "@/lib/money-schema";
 import { assertPermission } from "@/lib/auth/assert-permission";
 import { tenantClient } from "@/lib/db/tenant-client";
 import { populateConversionTouch } from "@/lib/attribution/populate-conversion-touch";

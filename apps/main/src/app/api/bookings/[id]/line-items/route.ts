@@ -1,7 +1,7 @@
 // BP40 §40.5 — Per-booking line items: list + create.
 
 import { z } from "zod";
-import { twoDecimalCurrencySchema } from "@/lib/money";
+import { twoDecimalCurrencySchema } from "@/lib/money-schema";
 import { assertPermission } from "@/lib/auth/assert-permission";
 import { tenantClient } from "@/lib/db/tenant-client";
 import { createServiceRoleClient } from "@/lib/db/service-role-client";

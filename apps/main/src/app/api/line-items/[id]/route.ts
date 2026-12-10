@@ -1,7 +1,7 @@
 // BP40 §40 — Line-item PATCH/DELETE.
 
 import { z } from "zod";
-import { twoDecimalCurrencySchema } from "@/lib/money";
+import { twoDecimalCurrencySchema } from "@/lib/money-schema";
 import { assertPermission } from "@/lib/auth/assert-permission";
 import { tenantClient } from "@/lib/db/tenant-client";
 import { computeExpectedCommissionCents, validateLineItem, LINE_ITEM_STATUSES, type ItemType } from "@/lib/line-items/validate";

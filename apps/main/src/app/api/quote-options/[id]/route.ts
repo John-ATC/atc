@@ -1,7 +1,7 @@
 // BP38 §38 — Single-option PATCH/DELETE.
 
 import { z } from "zod";
-import { twoDecimalCurrencySchema } from "@/lib/money";
+import { twoDecimalCurrencySchema } from "@/lib/money-schema";
 import { assertPermission } from "@/lib/auth/assert-permission";
 import { tenantClient } from "@/lib/db/tenant-client";
 import { validateLineItems, type LineItem } from "@/lib/quotes/line-items";

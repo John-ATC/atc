@@ -4,7 +4,7 @@
 // POST — add a new option (enforces tier max + auto-assigns next index)
 
 import { z } from "zod";
-import { twoDecimalCurrencySchema } from "@/lib/money";
+import { twoDecimalCurrencySchema } from "@/lib/money-schema";
 import { assertPermission } from "@/lib/auth/assert-permission";
 import { tenantClient } from "@/lib/db/tenant-client";
 import { createServiceRoleClient } from "@/lib/db/service-role-client";
