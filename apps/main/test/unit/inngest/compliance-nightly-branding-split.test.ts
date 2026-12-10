@@ -13,6 +13,7 @@
 // config from the branding row.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { TEST_HMAC_KEY, expectLinkUnsubscribes } from "../helpers/unsubscribe-roundtrip";
 
 const mocks = vi.hoisted(() => ({
   selectArgs: [] as Array<{ table: string; arg: string }>,
@@ -115,6 +116,7 @@ const runCron = () =>
 
 describe("compliance-nightly — #1740 tenants/tenant_branding column split", () => {
   beforeEach(() => {
+    vi.stubEnv("INVITATION_TOKEN_HMAC_KEY", TEST_HMAC_KEY);
     mocks.selectArgs.length = 0;
     mocks.sendEmailArgs.length = 0;
     for (const k of Object.keys(mocks.readErrors)) delete mocks.readErrors[k];
@@ -135,6 +137,15 @@ describe("compliance-nightly — #1740 tenants/tenant_branding column split", ()
     ]) {
       expect(tenantsSelect!.arg).not.toContain(col);
     }
+  });
+
+  it("puts a signed link in the reminder that the unsubscribe handler accepts and records (#719)", async () => {
+    await runCron();
+
+    expect(mocks.sendEmailArgs).toHaveLength(1);
+    const html = String(mocks.sendEmailArgs[0]!["html"]);
+    const href = /href="([^"]*unsubscribe[^"]*)"/.exec(html)?.[1]?.replace(/&amp;/g, "&");
+    await expectLinkUnsubscribes(href, { email: "owner@tenant.com", tenantId: "t1" });
   });
 
   it("reads the email send config from tenant_branding instead", async () => {
