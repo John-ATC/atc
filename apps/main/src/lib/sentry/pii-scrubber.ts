@@ -1,11 +1,14 @@
 // §25.5 / §26.13 — Sentry PII scrubbing.
 //
-// Used by sentry.client.config.ts and sentry.server.config.ts in the
-// beforeSend hook. Recursively walks the event JSON and:
+// Used by instrumentation-client.ts and sentry.server.config.ts in the
+// beforeSend, beforeSendTransaction and beforeBreadcrumb hooks. No imports and
+// no Node-only APIs: the server config is also loaded in the edge runtime.
+// Recursively walks the event JSON and:
 //   • Redacts any field whose key is in PII_FIELD_NAMES (case-insensitive).
-//   • Strips URL query params named in PII_QUERY_PARAMS from event.request.url
-//     and breadcrumb URLs.
-//   • Drops the `cookies` header from event.request.headers.
+//   • Strips URL query params named in PII_QUERY_PARAMS from event.request.url,
+//     event.request.query_string, breadcrumb URLs and span URL/query attributes.
+//   • Drops credential headers (cookie, authorization, ...) from
+//     event.request.headers, and event.request.cookies.
 //   • Drops event.request.data (request body) unconditionally — operators
 //     opt-in per handler by calling Sentry.setExtra after manual redaction.
 //
@@ -25,7 +28,27 @@ const PII_FIELD_NAMES = new Set([
   "credit_card",
 ]);
 
-const PII_QUERY_PARAMS = new Set(["email", "token", "code", "key", "signature"]);
+const PII_QUERY_PARAMS = new Set([
+  "email",
+  "token",
+  "code",
+  "key",
+  "signature",
+]);
+
+// Lowercase header names whose values are credentials.
+const SENSITIVE_HEADERS = new Set([
+  "cookie",
+  "cookies",
+  "set-cookie",
+  "authorization",
+  "proxy-authorization",
+  "x-api-key",
+]);
+
+// Span attribute keys that hold a full URL / a bare query string.
+const URL_KEYS = new Set(["url", "url.full", "http.url"]);
+const QUERY_KEYS = new Set(["query_string", "http.query", "url.query"]);
 
 const REDACTED = "[redacted]";
 
@@ -48,14 +71,26 @@ function walk(value: unknown): unknown {
       out[key] = REDACTED;
       continue;
     }
-    if (key === "url" && typeof v === "string") {
+    if (URL_KEYS.has(key) && typeof v === "string") {
       out[key] = stripQueryParams(v);
+      continue;
+    }
+    if (QUERY_KEYS.has(key)) {
+      out[key] = stripQueryString(v);
+      continue;
+    }
+    if (key === "cookies") {
+      continue;
+    }
+    if (key === "description" && typeof v === "string") {
+      // http.client span descriptions embed the URL: "GET https://x/y?token=..."
+      out[key] = v.replace(INLINE_PII_QUERY, `$1${REDACTED_ENCODED}`);
       continue;
     }
     if (key === "headers" && v && typeof v === "object" && !Array.isArray(v)) {
       const headers: Record<string, unknown> = {};
       for (const [hk, hv] of Object.entries(v as Record<string, unknown>)) {
-        if (hk.toLowerCase() === "cookie" || hk.toLowerCase() === "cookies") continue;
+        if (SENSITIVE_HEADERS.has(hk.toLowerCase())) continue;
         headers[hk] = hv;
       }
       out[key] = headers;
@@ -68,6 +103,41 @@ function walk(value: unknown): unknown {
     out[key] = walk(v);
   }
   return out;
+}
+
+const REDACTED_ENCODED = encodeURIComponent(REDACTED);
+const INLINE_PII_QUERY = new RegExp(
+  `([?&](?:${[...PII_QUERY_PARAMS].join("|")})=)[^&\\s#]*`,
+  "gi",
+);
+
+// request.query_string is a string, a {key: value} object, or [key, value] pairs.
+function stripQueryString(v: unknown): unknown {
+  if (typeof v === "string") {
+    const params = new URLSearchParams(v);
+    for (const key of [...params.keys()]) {
+      if (PII_QUERY_PARAMS.has(key.toLowerCase())) params.set(key, REDACTED);
+    }
+    return params.toString();
+  }
+  if (Array.isArray(v)) {
+    return v.map((pair) =>
+      Array.isArray(pair) &&
+      typeof pair[0] === "string" &&
+      PII_QUERY_PARAMS.has(pair[0].toLowerCase())
+        ? [pair[0], REDACTED]
+        : pair,
+    );
+  }
+  if (v && typeof v === "object") {
+    return Object.fromEntries(
+      Object.entries(v).map(([k, val]) => [
+        k,
+        PII_QUERY_PARAMS.has(k.toLowerCase()) ? REDACTED : val,
+      ]),
+    );
+  }
+  return v;
 }
 
 export function stripQueryParams(url: string): string {

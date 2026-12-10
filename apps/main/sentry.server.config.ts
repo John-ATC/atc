@@ -12,6 +12,11 @@ if (dsn) {
     beforeSend(event) {
       return scrubPii(event);
     },
+    // tracesSampleRate > 0, so transaction/span events carry request URLs and
+    // headers; beforeSend does not run for them.
+    beforeSendTransaction(event) {
+      return scrubPii(event);
+    },
     beforeBreadcrumb(breadcrumb) {
       return scrubPii(breadcrumb);
     },
