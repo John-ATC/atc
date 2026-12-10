@@ -209,6 +209,10 @@ try {
   // The proxy answers 404 on any host that is not the platform domain or a tenant's, so the
   // health sentinel and the cross-tenant probe are reachable only if the two agree.
   assert.equal(env.PLATFORM_PRIMARY_DOMAIN, new URL(env.APP_BASE_URL).hostname);
+  // The cross-tenant probe reaches tenant B as `<slug>.<suffix>`: the proxy must resolve that host
+  // to a slug, and must not mistake it for the platform host (which resolves no tenant for a bearer caller).
+  assert.equal(new RegExp(env.PLATFORM_DOMAIN_REGEX).exec(`cross-tenant-probe-b.${env.CROSS_TENANT_TENANT_HOST_SUFFIX}`)?.[1], "cross-tenant-probe-b");
+  assert.notEqual(`cross-tenant-probe-b.${env.CROSS_TENANT_TENANT_HOST_SUFFIX}`, env.PLATFORM_PRIMARY_DOMAIN);
   for (const name of bindingKeys) rejects(() => assertBindings({ ...env, [name]: "https://foreign.invalid" }, bindings), /binding/);
   for (const name of ["SUPABASE_TEST_DB_URL", "SUPABASE_RAG_TEST_DB_URL"]) {
     const foreign = { ...env, [name]: "postgresql://postgres:private@production.invalid:5432/postgres" };

@@ -1411,7 +1411,7 @@
       "path": "ci/gitlab/owned-isolation-bindings.mjs"
     },
     {
-      "sha256": "abd08ec3f9e261aa8b56d27401a8b5a7d4c33e4a148c9be43b5769780a14ae82",
+      "sha256": "27bbb1b93c2120d7f7e36432a6698dbe0d2bb168d2bece13751705d9c6320a3f",
       "path": "ci/gitlab/owned-isolation-config.mjs"
     },
     {
@@ -1527,7 +1527,7 @@
       "path": "ci/gitlab/test-owned-isolation-startup.mjs"
     },
     {
-      "sha256": "625c0fda1d0e4b7290d67a82079296db299fccb7be39cc5f6dd70a8d8c549194",
+      "sha256": "425473660a4a32e2653f2ffe82e7cd015f432e2462a7d88ff848e6c4f5e03631",
       "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {
@@ -1631,7 +1631,7 @@
       "path": "scripts/seed-tier2-test.ts"
     },
     {
-      "sha256": "77dd59f160adfbb28868733e4be519fbaa9d0084fe04b345ba00fc73f316b1b5",
+      "sha256": "bce26c4c59094281278ac916c2fa460d87aa9e4abbbaef65ce9833ed22e3b38a",
       "path": "tests/security/cross-tenant-probe.test.ts"
     }
   ]

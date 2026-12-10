@@ -15,6 +15,7 @@
 
 import { globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "path";
 import { describe, it, expect, beforeAll } from "vitest";
@@ -23,6 +24,7 @@ import {
   type RouteEntry,
 } from "../../scripts/enumerate-api-routes";
 import {
+  TENANT_B_SLUG,
   tenantFixtureEvidence,
   type CrossTenantFixtures,
   type TenantFixture,
@@ -92,6 +94,43 @@ function makeRequest(
       "Content-Type": "application/json",
     },
   });
+}
+
+// A bearer caller reaches a tenant through that tenant's own host. On the platform host the proxy
+// resolves no tenant for it, so every route answers 401 and the probe would prove nothing (the
+// own-booking control exists to catch exactly that). Where tenant hosts have no DNS, the runtime
+// names the platform domain and the probe keeps the address but sends tenant B's Host. fetch()
+// ignores a Host header, hence node:http.
+const TENANT_HOST_SUFFIX = process.env.CROSS_TENANT_TENANT_HOST_SUFFIX ?? "";
+
+function tenantHostFetch(tenantHost: string): typeof fetch {
+  return async (input) => {
+    const request = input as Request;
+    const url = new URL(request.url);
+    if (url.protocol !== "http:") throw new Error("Tenant-host probing supports a plain-HTTP runtime only");
+    const body = request.body ? Buffer.from(await request.arrayBuffer()) : undefined;
+    return await new Promise<Response>((resolve, reject) => {
+      const outgoing = httpRequest(url, {
+        method: request.method,
+        headers: { ...Object.fromEntries(request.headers), host: url.port ? `${tenantHost}:${url.port}` : tenantHost },
+      }, (incoming) => {
+        const chunks: Buffer[] = [];
+        incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
+        incoming.on("error", reject);
+        incoming.on("end", () => {
+          const status = incoming.statusCode ?? 502;
+          const headers = new Headers();
+          for (const [name, value] of Object.entries(incoming.headers)) {
+            if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+          }
+          resolve(new Response([204, 205, 304].includes(status) || status < 200 ? null : Buffer.concat(chunks), { status, headers }));
+        });
+      });
+      outgoing.setTimeout(60_000, () => outgoing.destroy(new Error("tenant-host request timed out")));
+      outgoing.on("error", reject);
+      outgoing.end(body);
+    });
+  };
 }
 
 async function requireLiveAppHealth(
@@ -540,6 +579,38 @@ describe("Route enumerator", () => {
     expect(requests[0].headers.get("authorization")).toBe("Bearer tenant-b-token");
   });
 
+  it("sends the tenant's own Host to the runtime's address, which fetch() cannot do", async () => {
+    const seen: { host?: string; authorization?: string; method?: string; url?: string; body: string }[] = [];
+    const server = createServer((incoming, outgoing) => {
+      const chunks: Buffer[] = [];
+      incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
+      incoming.on("end", () => {
+        seen.push({ host: incoming.headers.host, authorization: incoming.headers.authorization, method: incoming.method, url: incoming.url, body: Buffer.concat(chunks).toString() });
+        if (incoming.method === "DELETE") { outgoing.writeHead(204).end(); return; }
+        outgoing.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ booking: { id: "tenant-b-booking" } }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as { port: number };
+      const base = `http://127.0.0.1:${port}`;
+      const send = tenantHostFetch("cross-tenant-probe-b.localhost");
+      await requireTenantOwnBookingRead(base, "tenant-b-booking", "tenant-b-token", send);
+      const posted = await send(new Request(`${base}/api/x?y=1`, { method: "POST", body: "{\"a\":1}", headers: { Authorization: "Bearer t" } }));
+      expect(posted.status).toBe(200);
+      expect((await send(new Request(`${base}/api/x`, { method: "DELETE" }))).status).toBe(204);
+      expect(seen.map((entry) => entry.host)).toEqual(Array(3).fill(`cross-tenant-probe-b.localhost:${port}`));
+      expect(seen[0]).toMatchObject({ authorization: "Bearer tenant-b-token", method: "GET", url: "/api/bookings/tenant-b-booking" });
+      expect(seen[1]).toMatchObject({ method: "POST", url: "/api/x?y=1", body: "{\"a\":1}" });
+      // The control this replaces: the platform's fetch() silently keeps the address as Host.
+      await fetch(new Request(`${base}/api/x`, { headers: { Host: "cross-tenant-probe-b.localhost" } }));
+      expect(seen[3].host).toBe(`127.0.0.1:${port}`);
+      await expect(send(new Request("https://127.0.0.1/api/x"))).rejects.toThrow(/plain-HTTP/);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it("fails loudly when tenant B's own-booking control is not exact readable evidence", async () => {
     const responses = [
       new Response("not found", { status: 404 }),
@@ -741,6 +812,7 @@ describe("Cross-tenant probe", () => {
       APP_BASE_URL,
       routes,
       fixtures,
+      TENANT_HOST_SUFFIX ? tenantHostFetch(`${TENANT_B_SLUG}.${TENANT_HOST_SUFFIX}`) : fetch,
     );
 
     if (failures.length > 0) {

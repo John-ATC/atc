@@ -134,6 +134,8 @@ export function makeEnvironment(source) {
     ...childBase(source), NODE_ENV: "development", NODE_OPTIONS: "--max-old-space-size=1024",
     NEXT_TELEMETRY_DISABLED: "1", PLATFORM_PRIMARY_DOMAIN: "127.0.0.1",
     PLATFORM_DOMAIN_REGEX: "^([a-z0-9-]+)\\.localhost$", PLATFORM_ENV: "development",
+    // The apps answer on one address; a tenant is reached by its Host under this domain.
+    CROSS_TENANT_TENANT_HOST_SUFFIX: "localhost",
     APP_BASE_URL: "http://127.0.0.1:3000", NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
     MAIN_APP_URL: "http://127.0.0.1:3000", RAG_SERVICE_URL: "http://127.0.0.1:3001",
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_RAG_URL: "http://127.0.0.1:54322",
