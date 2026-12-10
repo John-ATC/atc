@@ -10,10 +10,10 @@ const preparation = readFileSync(path.join(root, "ci/gitlab/prepare-test-db.sh")
 const nightlyHelper = readFileSync(path.join(root, "ci/gitlab/nightly-tests.sh"), "utf8");
 const production = readFileSync(path.join(root, "ci/gitlab/deploy-production.sh"), "utf8");
 
-function job(name: string): string {
-  const start = ci.indexOf(`\n${name}:\n`);
+function job(name: string, src: string = ci): string {
+  const start = src.indexOf(`\n${name}:\n`);
   if (start < 0) throw new Error(`missing GitLab job ${name}`);
-  const tail = ci.slice(start + 1);
+  const tail = src.slice(start + 1);
   const next = tail.slice(name.length + 2).search(/^\S[^:]*:\n/m);
   return next < 0 ? tail : tail.slice(0, name.length + 2 + next);
 }
@@ -23,8 +23,8 @@ const SHARED_DB_GROUP = "atc-shared-test-db";
 const nonJobKeys = new Set(["workflow", "stages", "default", "variables", "include"]);
 
 /** Every real (non-template, non-global) top-level job name in .gitlab-ci.yml. */
-function jobNames(): string[] {
-  return [...ci.matchAll(/^([A-Za-z_][\w-]*):/gm)].map(m => m[1]).filter(n => !nonJobKeys.has(n));
+function jobNames(src: string = ci): string[] {
+  return [...src.matchAll(/^([A-Za-z_][\w-]*):/gm)].map(m => m[1]).filter(n => !nonJobKeys.has(n));
 }
 
 /** Indented block under a two-space key such as `script:` or `rules:`. */
@@ -44,19 +44,26 @@ function jobScript(name: string): string[] {
   return [...body.matchAll(/^ {4}- (.*)$/gm)].map(m => m[1].trim());
 }
 
+/** A YAML scalar's value: quotes removed, or a trailing ` # comment` dropped when unquoted. */
+function scalar(raw: string): string {
+  const value = raw.trim();
+  const quoted = value.match(/^(["'])(.*?)\1(?:\s+#.*)?$/);
+  return quoted ? quoted[2] : value.replace(/\s+#.*$/, "").trim();
+}
+
 /** The job's own text followed by that of every template it extends, nearest first (cycle-safe). */
-function lineage(name: string, seen: string[] = []): string[] {
+function lineage(name: string, src: string = ci, seen: string[] = []): string[] {
   if (seen.includes(name)) return [];
-  const text = job(name);
-  const single = text.match(/^ {2}extends: (\.?[\w-]+)\s*$/m);
+  const text = job(name, src);
+  const single = text.match(/^ {2}extends:[ \t]+(\S.*)$/m);
   const listed = block(text, "extends");
-  const parents = single ? [single[1]] : listed ? [...listed.matchAll(/^ {4}- (\.?[\w-]+)\s*$/gm)].map(m => m[1]) : [];
-  return [text, ...parents.flatMap(parent => lineage(parent, [...seen, name]))];
+  const parents = single ? [scalar(single[1])] : listed ? [...listed.matchAll(/^ {4}-[ \t]+(\S.*)$/gm)].map(m => scalar(m[1])) : [];
+  return [text, ...parents.flatMap(parent => lineage(parent, src, [...seen, name]))];
 }
 
 /** Rules a job effectively runs under: its own, else those of the nearest template that sets any. */
-function effectiveRules(name: string): string | null {
-  for (const text of lineage(name)) {
+function effectiveRules(name: string, src: string = ci): string | null {
+  for (const text of lineage(name, src)) {
     const rules = block(text, "rules");
     if (rules !== null) return rules;
   }
@@ -64,8 +71,8 @@ function effectiveRules(name: string): string | null {
 }
 
 /** True when the job (or a template it extends) holds the shared-DB lock. */
-function holdsSharedDbLock(name: string): boolean {
-  return lineage(name).some(text => new RegExp(`^ {2}resource_group: ${SHARED_DB_GROUP}$`, "m").test(text));
+function holdsSharedDbLock(name: string, src: string = ci): boolean {
+  return lineage(name, src).some(text => [...text.matchAll(/^ {2}resource_group:(.*)$/gm)].some(m => scalar(m[1]) === SHARED_DB_GROUP));
 }
 
 /** A condition keeps merge-request pipelines out only by pinning CI_PIPELINE_SOURCE to another source with no `||`. */
@@ -74,8 +81,8 @@ function pinsNonMergeRequestSource(condition: string): boolean {
 }
 
 /** True when the job can be created in a merge_request_event pipeline. */
-function runsOnMergeRequest(name: string): boolean {
-  const rules = effectiveRules(name);
+function runsOnMergeRequest(name: string, src: string = ci): boolean {
+  const rules = effectiveRules(name, src);
   if (rules === null) return true; // no rules: runs whenever the workflow admits the pipeline
   return rules.split(/^ {4}- /m).slice(1).some(item => {
     if (/when:\s*never/.test(item)) return false;
@@ -128,7 +135,7 @@ describe("database_isolation single-holder invariant (#608)", () => {
   });
 
   it("gives every shared-DB job a noninterruptible lock and keeps it off merge_request_event", () => {
-    const holders = jobNames().filter(holdsSharedDbLock);
+    const holders = jobNames().filter(n => holdsSharedDbLock(n));
     expect(holders).toEqual(expect.arrayContaining(["database_isolation", "nightly_full_test", "test_database_drift"]));
     for (const name of holders) {
       expect(lineage(name).join("\n"), `${name} must be interruptible: false`).toMatch(/^ {2}interruptible: false$/m);
@@ -136,6 +143,33 @@ describe("database_isolation single-holder invariant (#608)", () => {
     }
     // Guard the detector itself: an ordinary MR job must register as MR-reachable.
     expect(runsOnMergeRequest("typecheck")).toBe(true);
+  });
+
+  describe("detector spellings (inline pipelines)", () => {
+    const mrRule = "  rules:\n    - if: '$CI_PIPELINE_SOURCE == \"merge_request_event\"'\n";
+    const lockedTemplate = `\n.locked:\n  resource_group: ${SHARED_DB_GROUP}\n  interruptible: false\n`;
+    const flagged = (src: string, name = "rogue"): boolean => jobNames(src).filter(n => holdsSharedDbLock(n, src)).includes(name) && runsOnMergeRequest(name, src);
+    const spellings: Record<string, string> = {
+      "plain lock": `\nrogue:\n  resource_group: ${SHARED_DB_GROUP}\n${mrRule}`,
+      "trailing comment": `\nrogue:\n  resource_group: ${SHARED_DB_GROUP} # lock\n${mrRule}`,
+      "double-quoted lock": `\nrogue:\n  resource_group: "${SHARED_DB_GROUP}"\n${mrRule}`,
+      "single-quoted lock with comment": `\nrogue:\n  resource_group: '${SHARED_DB_GROUP}' # lock\n${mrRule}`,
+      "quoted single extends": `${lockedTemplate}\nrogue:\n  extends: ".locked"\n${mrRule}`,
+      "single-quoted extends with comment": `${lockedTemplate}\nrogue:\n  extends: '.locked' # lock\n${mrRule}`,
+      "quoted list extends": `${lockedTemplate}\nrogue:\n  extends:\n    - ".other"\n    - '.locked'\n${mrRule}\n.other:\n  script: [true]\n`,
+    };
+    for (const [label, src] of Object.entries(spellings)) {
+      it(`flags a merge-request job with a ${label}`, () => expect(flagged(src)).toBe(true));
+    }
+
+    it("does not flag a different group or a lock mentioned only in a comment", () => {
+      expect(holdsSharedDbLock("rogue", `\nrogue:\n  resource_group: "other-group"\n${mrRule}`)).toBe(false);
+      expect(holdsSharedDbLock("rogue", `\nrogue:\n  resource_group: other # ${SHARED_DB_GROUP}\n${mrRule}`)).toBe(false);
+    });
+
+    it("terminates on an extends cycle", () => {
+      expect(lineage("a", "\na:\n  extends: \"b\"\nb:\n  extends: 'a'\n")).toHaveLength(2);
+    });
   });
 });
 
