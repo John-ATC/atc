@@ -820,5 +820,7 @@ describe("Cross-tenant probe", () => {
         `Cross-tenant probe failures:\n${failures.map((f) => `  - ${f}`).join("\n")}`,
       );
     }
-  });
+  // The owned runtime serves `next dev`, which compiles each of the several hundred routes on its
+  // first request; a deployed build answers within the default.
+  }, process.env.ATC_OWNED_ISOLATION === "true" ? 20 * 60_000 : undefined);
 });
