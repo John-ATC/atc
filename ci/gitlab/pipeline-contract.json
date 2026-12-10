@@ -1447,7 +1447,7 @@
       "path": "ci/gitlab/prepare-postgrest.sh"
     },
     {
-      "sha256": "1193c23e175e1434cf8742660ceb445e816f97a41e3415e1670ac3b1ed44d568",
+      "sha256": "c5fe7a6c67676ddeff79d6c696b8049baa827d2ea51e72548bac2bd30fde1225",
       "path": "ci/gitlab/prepare-test-db.sh"
     },
     {
@@ -1461,6 +1461,10 @@
     {
       "sha256": "68c5113f85b25d768fd1eca9003002327d62daa97e04f5c14f7338c99e2f6e10",
       "path": "ci/gitlab/require-vars.sh"
+    },
+    {
+      "sha256": "43049e95ef7e416b05c7d61178108ab444ab4a3763a8f4d6ae1af3f170375e68",
+      "path": "ci/gitlab/reset-target-guard.mjs"
     },
     {
       "sha256": "4b2b5485cf581c40d8e8d2dbe7d9cb3d960fd0d17b1fad1bb66c1f7b1030ea70",
@@ -1499,7 +1503,7 @@
       "path": "ci/gitlab/test-docs-only-classification.mjs"
     },
     {
-      "sha256": "ef46863fe3a0ea88f21cc55940519fd90bd227f0eb2b88e6b554894b7773ae27",
+      "sha256": "451bbff2cad1d876cb344d1d01d446468050688f01c35cf46116e97633e6bc99",
       "path": "ci/gitlab/test-drift.sh"
     },
     {
@@ -1543,7 +1547,7 @@
       "path": "ci/gitlab/test-provider-parity-pnpm.sh"
     },
     {
-      "sha256": "b749171fc8a0b27a6b8b45cc9c6bc1e9b152a4e57af8dad7b80310212bc5c16b",
+      "sha256": "45f2d3a003234cb7b783e10799ed5000a2cb7e45bc8c5319eff90a74f51b9843",
       "path": "ci/gitlab/test-provider-parity.mjs"
     },
     {
@@ -1563,7 +1567,7 @@
       "path": "ci/gitlab/test-semgrep-fail-closed.sh"
     },
     {
-      "sha256": "7fa0afa7310389cf856ed67388100ead7a44c51c9a8ba835a692c141965003bd",
+      "sha256": "c4a60cbe02ebde496cf3f884099949727c28db0e0c2b326b6756435ade941373",
       "path": "ci/gitlab/test-test-drift.mjs"
     },
     {

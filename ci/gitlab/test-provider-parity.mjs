@@ -13,7 +13,7 @@ const repo = path.join(temp, "repo");
 const bin = path.join(temp, "bin");
 for (const dir of ["ci/gitlab", "scripts", "apps/main", "apps/rag"]) mkdirSync(path.join(repo, dir), { recursive: true });
 mkdirSync(bin);
-for (const file of ["assert-git-metadata.sh", "assert-protected-integration-ref.sh", "database-isolation.sh", "nightly-tests.sh", "owned-isolation-provenance.mjs", "prepare-test-db.sh", "prod-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
+for (const file of ["assert-git-metadata.sh", "assert-protected-integration-ref.sh", "database-isolation.sh", "nightly-tests.sh", "owned-isolation-provenance.mjs", "prepare-test-db.sh", "reset-target-guard.mjs", "prod-drift.sh", "require-vars.sh", "verify-revision.sh"]) cpSync(path.join(root, "ci/gitlab", file), path.join(repo, "ci/gitlab", file));
 cpSync(path.join(root, "scripts/check-critical-rag-db.ts"), path.join(repo, "scripts/check-critical-rag-db.ts"));
 mkdirSync(path.join(repo, "scripts/lib"), { recursive: true });
 cpSync(path.join(root, "scripts/lib/is-main-module.mjs"), path.join(repo, "scripts/lib/is-main-module.mjs"));
@@ -29,6 +29,8 @@ const env = {
   SUPABASE_SERVICE_ROLE_KEY: "fixture-service", APP_BASE_URL: "https://app.invalid",
   STRIPE_TEST_SECRET_KEY: "fixture-stripe", STRIPE_WEBHOOK_SECRET: "fixture-webhook",
   SUPABASE_PROD_DB_URL: "postgresql://prod.invalid/main", SUPABASE_RAG_PROD_DB_URL: "postgresql://prod.invalid/rag",
+  // Names the shared RAG project (#685); the fixture's RAG URL above is a different, remote one.
+  ATC_SHARED_RAG_PROJECT_REF: "abcdefghijklmnopqrst",
 };
 function run(command, args, overrides = {}, expected = 0) {
   const result = spawnSync(command, args, { cwd: repo, env: { ...env, ...overrides }, encoding: "utf8" });
@@ -140,6 +142,20 @@ try {
     assert.deepEqual(trace().map(row => row.args.join(" ")), ["rls:check", "grants:check", "check:ledger-objects:main"]);
     const statuses = readFileSync(path.join(repo, "ci-receipts/prod-drift-status.tsv"), "utf8");
     if (fail) assert.ok(statuses.includes(`${fail}\t29`));
+  }
+  // #685: the shared RAG database is never prepared, whichever target it is offered as, and a
+  // remote RAG URL is not prepared when nothing names the shared project. No command may run.
+  const shared = `postgresql://postgres.${env.ATC_SHARED_RAG_PROJECT_REF}:fixture@pooler.invalid:5432/rag`;
+  for (const [target, overrides] of [
+    ["rag", { SUPABASE_RAG_DB_URL: shared }], ["main", { SUPABASE_DB_URL: shared }],
+    ["rag", { SUPABASE_RAG_DB_URL: env.SUPABASE_RAG_TEST_DB_URL, ATC_SHARED_RAG_PROJECT_REF: undefined }],
+  ]) {
+    writeFileSync(env.TRACE_FILE, "");
+    const refused = spawnSync("bash", ["ci/gitlab/prepare-test-db.sh", target], { cwd: repo, env: { ...env, ...main, ...overrides }, encoding: "utf8" });
+    assert.equal(refused.status, 1, refused.stderr);
+    assert.match(refused.stderr, /refusing to reset the (main|rag) database/);
+    assert.doesNotMatch(refused.stdout + refused.stderr, /postgresql:\/\//);
+    assert.equal(trace().length, 0, "a refused target must reach no ledger, reset or migration command");
   }
   console.log("OK: real provider-neutral preflight and orchestration; retained decisions, no-reset failure controls, nightly seed ordering, independent target outcomes and all production drift checks verified. No database commands executed.");
 } finally { rmSync(temp, { recursive: true, force: true }); }

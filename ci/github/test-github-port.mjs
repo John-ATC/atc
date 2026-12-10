@@ -222,7 +222,18 @@ try {
     assert.match(isolation, /^    runs-on: ubuntu-24\.04-arm$/m);
     const stored = ["NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"];
     assert.deepEqual([...isolation.matchAll(/^          ([A-Z_]+): \$\{\{ secrets\.([A-Z_]+) \}\}$/gm)].map(match => { assert.equal(match[1], match[2]); return match[1]; }).sort(), stored);
-    assert.equal(workflow.match(/secrets\./g).length, stored.length);
+    // test_database_drift stores one address, for a login that can read catalogs and nothing else
+    // (#685). It runs for the default branch only, RAG-only by an explicit request (#689), and the
+    // script, not the workflow, decides what that request means.
+    const drift = job("test_database_drift");
+    assert.match(drift, /^    environment: test-drift$/m);
+    assert.match(drift, /^    if: github\.ref_name == github\.event\.repository\.default_branch$/m);
+    assert.match(drift, /^      CI_ENVIRONMENT_NAME: monitoring\/test-drift$/m);
+    assert.match(drift, /^      ATC_TEST_DRIFT_TARGETS: rag$/m);
+    assert.deepEqual([...drift.matchAll(/secrets\.([A-Z_]+)/g)].map(match => match[1]), ["SUPABASE_RAG_TEST_DB_URL"]);
+    assert.match(drift, /^          SUPABASE_RAG_TEST_DB_URL: \$\{\{ secrets\.SUPABASE_RAG_TEST_DB_URL \}\}\n        run: ci\/gitlab\/test-drift\.sh$/m);
+    assert.doesNotMatch(drift, /SUPABASE_TEST_DB_URL|PROD_DB_URL|prepare-test-db|db:reset/, "the drift job reads one database and resets none");
+    assert.equal(workflow.match(/secrets\./g).length, stored.length + 1);
     for (const [name, prefix] of [["ANTHROPIC_API_KEY", "sk-ant-"], ["OPENAI_API_KEY", "sk-"], ["INNGEST_SIGNING_KEY", "signkey-test-"], ["INNGEST_EVENT_KEY", ""]]) {
       assert.doesNotMatch(workflow, new RegExp(`secrets\\.${name}\\b`), `${name} must be made in the job, never stored`);
       assert.ok(isolation.includes(` ${name}:${prefix} `) || isolation.includes(` ${name}:${prefix};`), `${name} is generated per run`);
