@@ -21,9 +21,10 @@ interface InboundEmail {
   dkim_result: string | null;
   forwarded_email_log_id: string | null;
   received_at: string;
+  attachments: { id?: string; filename?: string }[] | null;
 }
 
-export default function InboundEmailsClient(): React.JSX.Element {
+export default function InboundEmailsClient({ canOpenAttachments }: { canOpenAttachments: boolean }): React.JSX.Element {
   const [rows, setRows] = useState<InboundEmail[]>([]);
   const [unresolvedOnly, setUnresolvedOnly] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -52,6 +53,21 @@ export default function InboundEmailsClient(): React.JSX.Element {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // #559 — bodies are fetched on demand (Resend returns a short-lived signed
+  // URL); nothing is stored on our side.
+  const openAttachment = useCallback(async (inboundId: string, attachmentId: string) => {
+    setError(null);
+    const res = await adminFetch(
+      `/api/admin/inbound-emails/${encodeURIComponent(inboundId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    );
+    if (!res.ok) {
+      setError(`Attachment unavailable (HTTP ${res.status})`);
+      return;
+    }
+    const { download_url } = (await res.json()) as { download_url: string };
+    window.open(download_url, "_blank", "noopener,noreferrer");
+  }, []);
 
   return (
     <main className="px-6 py-8 max-w-6xl mx-auto">
@@ -86,6 +102,7 @@ export default function InboundEmailsClient(): React.JSX.Element {
                 <th className="py-2 pr-3 font-medium">Resolution</th>
                 <th className="py-2 pr-3 font-medium">SPF / DKIM</th>
                 <th className="py-2 pr-3 font-medium">Forwarded</th>
+                <th className="py-2 pr-3 font-medium">Attachments</th>
               </tr>
             </thead>
             <tbody>
@@ -111,6 +128,22 @@ export default function InboundEmailsClient(): React.JSX.Element {
                     {(r.spf_result ?? "—")} / {(r.dkim_result ?? "—")}
                   </td>
                   <td className="py-2 pr-3">{r.forwarded_email_log_id ? "yes" : "no"}</td>
+                  <td className="py-2 pr-3">
+                    {(r.attachments ?? []).filter((a) => typeof a.id === "string").map((a) =>
+                      canOpenAttachments ? (
+                        <button
+                          key={a.id}
+                          type="button"
+                          className="block underline text-left"
+                          onClick={() => void openAttachment(r.id, a.id as string)}
+                        >
+                          {a.filename ?? "attachment"}
+                        </button>
+                      ) : (
+                        <span key={a.id} className="block">{a.filename ?? "attachment"}</span>
+                      ),
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -309,6 +309,50 @@ describe("sendGroupInvitationEmail — pre-send failure observability (#1707)", 
     );
   });
 
+  // #359 — real supabase-js reads RESOLVE { data: null, error } rather than
+  // reject, so the catch never sees them; each must still leave a rejected row.
+  it.each([
+    ["tenants", () => mocks.tenantSingle.mockResolvedValue({ data: null, error: { message: "tenants timeout" } }), "tenants read failed: tenants timeout", "guest@example.com"],
+    ["tenant_branding", () => mocks.brandingMaybeSingle.mockResolvedValue({ data: null, error: { message: "branding timeout" } }), "tenant_branding read failed: branding timeout", "guest@example.com"],
+    ["invitations", () => mocks.invitationSingle.mockResolvedValue({ data: null, error: { message: "inv timeout" } }), "invitations read failed: inv timeout", "unknown:invitation:inv-1"],
+  ])("logs a rejected row and skips the send when the %s read resolves an error", async (_t, arrange, reason, toEmail) => {
+    arrange();
+
+    await expect(
+      sendGroupInvitationEmail({ svc: buildSvc() as never, invitationId: "inv-1", group: GROUP, tenantId: "t-1" }),
+    ).resolves.toBeUndefined();
+
+    // A branding read error must NOT silently fall back to platform_resend
+    // defaults and send from the wrong identity.
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+    // No claim was taken, so nothing to revert.
+    expect(mocks.updateEq).not.toHaveBeenCalled();
+    expect(mocks.emailLogInsert).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "rejected", to_email: toEmail, bounce_reason: reason, related_group_id: "g-1" }),
+    );
+  });
+
+  it("logs a rejected row when the tenant row is missing without an error", async () => {
+    mocks.tenantSingle.mockResolvedValue({ data: null, error: null });
+
+    await sendGroupInvitationEmail({ svc: buildSvc() as never, invitationId: "inv-1", group: GROUP, tenantId: "t-1" });
+
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+    expect(mocks.emailLogInsert).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "rejected", bounce_reason: "tenant row not found" }),
+    );
+  });
+
+  it("still sends when only the invitation-count read errors — counts are cosmetic", async () => {
+    mocks.allInvitations.mockResolvedValue({ data: null, error: { message: "count timeout" } });
+    mocks.sendEmail.mockResolvedValue({ status: "sent", resend_message_id: "m-1" });
+
+    await sendGroupInvitationEmail({ svc: buildSvc() as never, invitationId: "inv-1", group: GROUP, tenantId: "t-1" });
+
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
+    expect(mocks.emailLogInsert).not.toHaveBeenCalled();
+  });
+
   it("reverts the claim AND logs when the send itself throws after the claim", async () => {
     mocks.sendEmail.mockRejectedValue(new Error("send transport boom"));
 

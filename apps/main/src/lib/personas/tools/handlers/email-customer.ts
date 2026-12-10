@@ -129,6 +129,10 @@ export async function emailCustomer(
     to: customerEmail,
     subject,
     template_id: "concierge_message",
+    // #559 — records the originating conversation on email_log so a reply that
+    // References this message attaches back to THIS conversation, not merely
+    // the contact's most recent one (lib/email/inbound.ts).
+    template_variables: { conversation_id: dispatchCtx.conversation_id },
     // Rate-limited category (10/24h per recipient) — bounds an abused/looping
     // chat session from fan-out sending to the customer's own inbox.
     category: "concierge",

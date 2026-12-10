@@ -18,13 +18,15 @@
 
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUuid } from "@/lib/validation/schemas";
 
-// NOTE(#890): REST path inferred from the SDK's `emails.receiving.get()` —
-// confirm against the Resend dashboard/docs at integration time (same session
-// the MX record + webhook are provisioned). A wrong path degrades gracefully:
-// fetchReceivedEmail returns null and processing continues metadata-only.
+// #559 — confirmed 2026-12-10 against Resend's official API reference
+// ("Retrieve Received Email": GET /emails/receiving/{id}; "Retrieve Attachment"
+// for a received email: GET /emails/receiving/{email_id}/attachments/{id}).
+// Request-URL assertions in test/unit/email/inbound.test.ts pin both paths.
 const RESEND_RECEIVING_URL = "https://api.resend.com/emails/receiving";
 const MAX_REFERENCE_CANDIDATES = 100;
+const PROVIDER_ID_RE = /^[A-Za-z0-9_-]+$/;
 
 export interface ReceivedEmailContent {
   text: string | null;
@@ -35,7 +37,7 @@ export async function fetchReceivedEmail(emailId: string): Promise<ReceivedEmail
   const apiKey = process.env.RESEND_API_KEY;
   // email_id arrives from a signature-verified webhook, but pin the shape
   // anyway so a hostile value can never traverse the URL path.
-  if (!apiKey || !/^[A-Za-z0-9_-]+$/.test(emailId)) return null;
+  if (!apiKey || !PROVIDER_ID_RE.test(emailId)) return null;
   try {
     const res = await fetch(`${RESEND_RECEIVING_URL}/${emailId}`, {
       headers: { Authorization: `Bearer ${apiKey}` },
@@ -43,6 +45,44 @@ export async function fetchReceivedEmail(emailId: string): Promise<ReceivedEmail
     if (!res.ok) return null;
     const body = (await res.json()) as { text?: string | null; headers?: unknown };
     return { text: body.text ?? null, headers: body.headers ?? null };
+  } catch {
+    return null;
+  }
+}
+
+export interface ReceivedEmailAttachment {
+  filename: string | null;
+  content_type: string | null;
+  size: number | null;
+  download_url: string;
+  expires_at: string | null;
+}
+
+// #559 — on-demand attachment body access with no blob storage on our side:
+// Resend returns a short-lived signed download_url for the attachment bytes.
+// Callers own authorization and must scope attachmentId to an inbound row
+// they already authorized (see api/admin/inbound-emails/[id]/attachments).
+export async function fetchReceivedEmailAttachment(
+  emailId: string,
+  attachmentId: string,
+): Promise<ReceivedEmailAttachment | null> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey || !PROVIDER_ID_RE.test(emailId) || !PROVIDER_ID_RE.test(attachmentId)) return null;
+  try {
+    const res = await fetch(`${RESEND_RECEIVING_URL}/${emailId}/attachments/${attachmentId}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as Record<string, unknown>;
+    const url = typeof body.download_url === "string" ? body.download_url : null;
+    if (!url || !URL.canParse(url) || new URL(url).protocol !== "https:") return null;
+    return {
+      filename: typeof body.filename === "string" ? body.filename : null,
+      content_type: typeof body.content_type === "string" ? body.content_type : null,
+      size: typeof body.size === "number" ? body.size : null,
+      download_url: url,
+      expires_at: typeof body.expires_at === "string" ? body.expires_at : null,
+    };
   } catch {
     return null;
   }
@@ -85,9 +125,28 @@ export function extractReferencedMessageIds(headers: unknown): string[] {
   return [...ids];
 }
 
+// conversation_id (#559): the conversation recorded on the matched outbound
+// email_log row (template_variables.conversation_id, written by the persona
+// email_customer send), or null when that send carried no linkage.
 export type InboundResolution =
-  | { method: "references" | "sender"; tenant_id: string; contact_id: string | null }
+  | { method: "references"; tenant_id: string; contact_id: string | null; conversation_id: string | null }
+  | { method: "sender"; tenant_id: string; contact_id: string | null }
   | { method: "unresolved" };
+
+type ReferenceRow = {
+  resend_message_id: string;
+  tenant_id: string;
+  contact_id: string | null;
+  retry_of: string | null;
+  linked_conversation_id: unknown;
+};
+
+const REFERENCE_COLUMNS =
+  "resend_message_id, tenant_id, contact_id, retry_of, linked_conversation_id:template_variables->>conversation_id";
+
+function linkedConversation(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
 
 export async function resolveInboundTenant(args: {
   db: SupabaseClient;
@@ -103,33 +162,43 @@ export async function resolveInboundTenant(args: {
     const { data, error } = await db
       // d091-allow:service-role-tenant DB-unique resend_message_id references bootstrap the tenant before sender fallback
       .from("email_log")
-      .select("resend_message_id, tenant_id, contact_id")
+      .select(REFERENCE_COLUMNS)
       .in("resend_message_id", candidateIds)
       .limit(candidateIds.length);
     if (error) throw new Error("email_log reference lookup failed", { cause: error });
 
-    const rows = (data as {
-      resend_message_id: string;
-      tenant_id: string;
-      contact_id: string | null;
-    }[] | null) ?? [];
+    const rows = (data as ReferenceRow[] | null) ?? [];
     if (new Set(rows.map((row) => row.tenant_id)).size > 1) return { method: "unresolved" };
 
     const rowsByMessageId = new Map(rows.map((row) => [row.resend_message_id, row]));
     for (const candidateId of candidateIds) {
       const row = rowsByMessageId.get(candidateId);
       if (row) {
+        let conversationId = linkedConversation(row.linked_conversation_id);
+        // A soft-bounce re-send (retry_of set) is sent without template
+        // variables, so its linkage lives on the original row — one hop.
+        if (conversationId === null && row.retry_of) {
+          const { data: original, error: originalErr } = await db
+            .from("email_log")
+            .select("linked_conversation_id:template_variables->>conversation_id")
+            .eq("id", row.retry_of)
+            .eq("tenant_id", row.tenant_id)
+            .maybeSingle();
+          if (originalErr) throw new Error("email_log retry-origin lookup failed", { cause: originalErr });
+          conversationId = linkedConversation((original as { linked_conversation_id: unknown } | null)?.linked_conversation_id);
+        }
         return {
           method: "references",
           tenant_id: row.tenant_id,
           contact_id: row.contact_id ?? null,
+          conversation_id: conversationId,
         };
       }
     }
   }
 
   // limit(2) is all the ambiguity check needs — 2+ rows means non-unique.
-  const { data: contacts } = await db
+  const { data: contacts, error: contactsErr } = await db
     // Deliberately cross-tenant: the tenant is what this lookup DETERMINES.
     // Read-only, and ambiguity (2+ tenants) fails closed to unresolved so a
     // forged sender can't steer another tenant's mail.
@@ -138,6 +207,9 @@ export async function resolveInboundTenant(args: {
     .select("id, tenant_id")
     .eq("email", fromEmail)
     .limit(2);
+  // A read error is not "no match": fail loud so the webhook 500s and the
+  // provider retries, instead of persisting a resolvable reply as unresolved.
+  if (contactsErr) throw new Error("contacts sender lookup failed", { cause: contactsErr });
   const rows = (contacts as { id: string; tenant_id: string }[] | null) ?? [];
   if (rows.length === 1) {
     const only = rows[0] as { id: string; tenant_id: string };
@@ -170,22 +242,56 @@ export async function attachInboundToTimeline(args: {
   providerMessageId: string;
   subject: string | null;
   text: string | null;
+  linkedConversationId: string | null;
 }): Promise<TimelineAttachOutcome> {
-  const { db, tenant_id, contact_id, providerMessageId, subject, text } = args;
+  const { db, tenant_id, contact_id, providerMessageId, subject, text, linkedConversationId } = args;
 
-  // Match the contact's most-recent conversation (two-layer isolation: explicit
-  // tenant_id filter under the service-role client, RLS behind it).
-  const { data: convRows, error: convErr } = await db
-    .from("conversations")
-    .select("id")
-    .eq("tenant_id", tenant_id)
-    .eq("contact_id", contact_id)
-    .order("created_at", { ascending: false })
-    .limit(1);
-  if (convErr) return { status: "error" };
+  // Two-layer isolation throughout: explicit tenant_id filter under the
+  // service-role client, RLS behind it.
+  let conversationId: string | null = null;
+  if (linkedConversationId !== null) {
+    // #559 — the outbound email recorded which conversation it came from:
+    // attach there, but only if it still belongs to this tenant AND contact. A
+    // malformed, deleted or mismatched linkage never falls back to "most
+    // recent" — that guess is exactly how a reply lands in the wrong thread —
+    // so it gets a fresh conversation instead.
+    if (isUuid(linkedConversationId)) {
+      const { data: linked, error: linkedErr } = await db
+        .from("conversations")
+        .select("id")
+        .eq("tenant_id", tenant_id)
+        .eq("contact_id", contact_id)
+        .eq("id", linkedConversationId)
+        .maybeSingle();
+      if (linkedErr) return { status: "error" };
+      conversationId = (linked as { id: string } | null)?.id ?? null;
+    }
+  } else {
+    // No recorded linkage (sends outside a chat conversation): the contact's
+    // most-recent conversation.
+    const { data: convRows, error: convErr } = await db
+      .from("conversations")
+      .select("id")
+      .eq("tenant_id", tenant_id)
+      .eq("contact_id", contact_id)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (convErr) return { status: "error" };
+    conversationId = (convRows as { id: string }[] | null)?.[0]?.id ?? null;
+  }
 
-  let conversationId = (convRows as { id: string }[] | null)?.[0]?.id ?? null;
   if (!conversationId) {
+    // A redelivery whose linkage is unusable would otherwise create another
+    // empty conversation on every retry before the message insert hits 23505.
+    const { data: prior, error: priorErr } = await db
+      .from("messages")
+      .select("conversation_id")
+      .eq("tenant_id", tenant_id)
+      .eq("source_message_id", providerMessageId)
+      .maybeSingle();
+    if (priorErr) return { status: "error" };
+    if (prior) return { status: "duplicate", conversation_id: (prior as { conversation_id: string }).conversation_id };
+
     const title = subject?.trim() ? subject.trim().slice(0, 200) : "Email reply";
     const { data: created, error: createErr } = await db
       .from("conversations")

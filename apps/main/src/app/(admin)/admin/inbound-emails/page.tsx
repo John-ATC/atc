@@ -9,6 +9,7 @@ import InboundEmailsClient from "./_client";
 export const dynamic = "force-dynamic";
 
 export default async function InboundEmailsPage() {
-  await assertPlatformAdminAreaPage("email_samples");
-  return <InboundEmailsClient />;
+  const { role } = await assertPlatformAdminAreaPage("email_samples");
+  // Attachment downloads are superadmin only; the API route enforces it.
+  return <InboundEmailsClient canOpenAttachments={role === "superadmin"} />;
 }
