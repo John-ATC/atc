@@ -194,8 +194,10 @@ export async function POST(
       }),
     );
 
-    // category "transactional" bypasses the per-recipient rate limiter, so
-    // bounded-concurrency fan out carries no shared-counter race.
+    // A broadcast is coordinator free text, not must-send mail: it goes out as
+    // "group_invitation" so an unsubscribe_all row stops it (transactional would
+    // ignore it, §23.6). That category is not throttled by sendEmail's limiter,
+    // so the bounded-concurrency fan out carries no shared-counter race.
     const outcomes = await mapWithConcurrency(recipients, BROADCAST_CONCURRENCY, (to) =>
       sendTenantNotification({
         db,
@@ -203,7 +205,7 @@ export async function POST(
         to,
         subject,
         template_id: "group_broadcast",
-        category: "transactional",
+        category: "group_invitation",
         html,
       }),
     );

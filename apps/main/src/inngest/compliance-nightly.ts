@@ -26,6 +26,7 @@ import { excludeNonPayingPastGrace } from "@/lib/billing/exclude-non-paying";
 import { sendEmail, TENANT_BRANDING_COLUMNS, type EmailSendResult } from "@/lib/email/send";
 import { InactivityReminder, type InactivityNudgeLevel } from "@/emails/InactivityReminder";
 import { safeAwait } from "@/lib/db/safe-mutation";
+import { buildUnsubscribeUrl } from "@/lib/email/unsubscribe-url";
 import { formatMailingAddress } from "@/lib/email/format-mailing-address";
 import { mapWithConcurrency } from "@/lib/async/with-concurrency";
 
@@ -391,7 +392,12 @@ async function sendReminderEmail(args: {
   const { db, tenant, branding, level, daysSinceActivity } = args;
   const appUrl = process.env.MAIN_APP_URL ?? "https://ai-travelconcierge.com";
   const helpUrl = `${appUrl.replace(/\/$/, "")}/help`;
-  const unsubscribeUrl = `${appUrl.replace(/\/$/, "")}/api/email/unsubscribe?email=${encodeURIComponent(tenant.support_email!)}&category=marketing`;
+  const unsubscribeUrl = await buildUnsubscribeUrl({
+    baseUrl: appUrl,
+    email: tenant.support_email!,
+    tenantId: tenant.id,
+    category: "marketing",
+  });
 
   const tenantLegalName = tenant.legal_name ?? tenant.display_name ?? "Your business";
   const businessAddress = formatMailingAddress(tenant.mailing_address);

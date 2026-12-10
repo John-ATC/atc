@@ -34,7 +34,7 @@ import {
 import { formatMailingAddress } from "@/lib/email/format-mailing-address";
 import { resolveEmailContent, renderOverrideBodyInLayout } from "@/lib/email/template-resolve";
 import { signCompanionToken } from "@/lib/email/unsubscribe-token";
-import { signUnsubscribeToken } from "@/lib/email/unsubscribe-token";
+import { buildUnsubscribeUrl } from "@/lib/email/unsubscribe-url";
 import { PreCruiseT90, type PreCruiseT90Props } from "@/emails/PreCruiseT90";
 import { PreCruiseT30, type PreCruiseT30Props } from "@/emails/PreCruiseT30";
 import { PreCruiseT7,  type PreCruiseT7Props  } from "@/emails/PreCruiseT7";
@@ -823,8 +823,7 @@ export async function loadEmailContext(args: {
     : "https://app.ai-travelconcierge.com";
   const companionPageUrl = `${baseUrl}/companion/${companionToken}`;
 
-  const unsubToken = await signUnsubscribeToken({ email: toEmail, tenant_id, category: "pre_cruise" });
-  const unsubscribeUrl = `${baseUrl}/email/unsubscribe?token=${unsubToken}`;
+  const unsubscribeUrl = await buildUnsubscribeUrl({ baseUrl, email: toEmail, tenantId: tenant_id, category: "pre_cruise" });
 
   const layoutProps: Omit<BrandedLayoutProps, "children"> = {
     branding: {

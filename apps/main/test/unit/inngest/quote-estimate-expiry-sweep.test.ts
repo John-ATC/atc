@@ -12,6 +12,7 @@
 //     so no emails are sent and no quotes are marked expired.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { TEST_HMAC_KEY, expectLinkUnsubscribes } from "../helpers/unsubscribe-roundtrip";
 
 const mockSendEmail = vi.fn();
 vi.mock("@/lib/email/send", () => ({
@@ -21,16 +22,17 @@ vi.mock("@/lib/email/send", () => ({
     "email_send_pattern, tenant_resend_api_key_encrypted, email_from_address, " +
     "email_from_name, email_from_domain, email_from_domain_verified_at",
 }));
-vi.mock("@/lib/email/unsubscribe-token", () => ({
-  signUnsubscribeToken: () => "signed-token",
-}));
 vi.mock("@/inngest/client", () => ({
   inngest: {
     createFunction: (_: unknown, handler: unknown) => ({ __handler: handler }),
   },
 }));
+const renderedElements: unknown[] = [];
 vi.mock("react-dom/server", () => ({
-  renderToStaticMarkup: () => "<html>mocked</html>",
+  renderToStaticMarkup: (element: unknown) => {
+    renderedElements.push(element);
+    return "<html>mocked</html>";
+  },
 }));
 
 const mockFrom = vi.fn();
@@ -105,6 +107,8 @@ describe("quoteEstimateExpirySweep — §21.10.1 / §23.10.1", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    vi.stubEnv("INVITATION_TOKEN_HMAC_KEY", TEST_HMAC_KEY);
+    renderedElements.length = 0;
   });
 
   it("sends emails for expired quotes with valid contact emails", async () => {
@@ -126,6 +130,20 @@ describe("quoteEstimateExpirySweep — §21.10.1 / §23.10.1", () => {
     // §38 — subject label is built from the representative quote_options row,
     // not the (now-dropped) quotes.cruise_line/ship_name columns.
     expect(call.subject).toContain("NCL — Bliss");
+  });
+
+  it("puts a signed link in the email that the unsubscribe handler accepts and records (#719)", async () => {
+    mockSendEmail.mockResolvedValue({ status: "sent" });
+    setupHappyPathMocks();
+
+    await runSweep();
+
+    const element = renderedElements[0] as { props: { layout: { unsubscribe_url: string } } };
+    await expectLinkUnsubscribes(element.props.layout.unsubscribe_url, {
+      email: "jane@example.com",
+      tenantId: "t1",
+      reason: "unsubscribe_all",
+    });
   });
 
   // #1984 — pins the idempotencyKey TEMPLATE, not just its presence. If a
