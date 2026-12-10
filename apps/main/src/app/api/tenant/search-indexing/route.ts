@@ -10,7 +10,7 @@ interface SearchIndexingRow {
   custom_domain: string | null;
   custom_domain_status: string;
   search_indexing_enabled: boolean;
-  tier_id: string;
+  tier_id: string | null;
 }
 
 async function loadSetting(
@@ -35,6 +35,8 @@ async function loadSetting(
   }
 
   const tenant = tenantData as SearchIndexingRow;
+  // A tenant without a tier is not on an agency tier.
+  if (!tenant.tier_id) return { tenant, agencyEligible: false };
   const { data: tierData, error: tierError } = await db
     .from("tier_definitions")
     .select("code")

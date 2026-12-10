@@ -5,10 +5,10 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { assertBindings, bindingKeys, checkInputs, childBase, hostedRunner, images, makeEnvironment, providerInputs, resolveProviderInputs, unreachableInngest } from "./owned-isolation-config.mjs";
+import { assertBindings, bindingKeys, checkInputs, childBase, hostedRunner, images, makeEnvironment, providerInputs, resolveProviderInputs, inngestSinkPort, localInngest } from "./owned-isolation-config.mjs";
 import { checkedSource, ownedHealth, readPrivateReceipt, verifyOwnedHealth } from "./owned-isolation-provenance.mjs";
 import { removeOwnedDockerResources, retainOwnedReceipt } from "./owned-isolation-lifecycle.mjs";
-import { startGateway } from "./owned-isolation-gateway.mjs";
+import { startEventSink, startGateway } from "./owned-isolation-gateway.mjs";
 import "./test-owned-isolation-cleanup.mjs";
 import "./test-owned-isolation-startup.mjs";
 
@@ -213,13 +213,31 @@ try {
   // to a slug, and must not mistake it for the platform host (which resolves no tenant for a bearer caller).
   assert.equal(new RegExp(env.PLATFORM_DOMAIN_REGEX).exec(`cross-tenant-probe-b.${env.CROSS_TENANT_TENANT_HOST_SUFFIX}`)?.[1], "cross-tenant-probe-b");
   assert.notEqual(`cross-tenant-probe-b.${env.CROSS_TENANT_TENANT_HOST_SUFFIX}`, env.PLATFORM_PRIMARY_DOMAIN);
-  // A send must fail inside the job whatever key was supplied: the SDK takes its event endpoint
+  // A send must stay inside the job whatever key was supplied: the SDK takes its event endpoint
   // from INNGEST_EVENT_API_BASE_URL, then INNGEST_BASE_URL, and only then from INNGEST_DEV or the cloud.
   for (const name of ["INNGEST_BASE_URL", "INNGEST_EVENT_API_BASE_URL", "INNGEST_API_BASE_URL"]) {
-    assert.equal(env[name], unreachableInngest);
-    assert.equal(makeEnvironment({ ...inputs, [name]: "https://inn.gs" }).env[name], unreachableInngest, `${name} cannot be inherited`);
+    assert.equal(env[name], localInngest);
+    assert.equal(makeEnvironment({ ...inputs, [name]: "https://inn.gs" }).env[name], localInngest, `${name} cannot be inherited`);
   }
-  assert.deepEqual([new URL(unreachableInngest).hostname, new URL(unreachableInngest).port], ["127.0.0.1", "9"]);
+  assert.deepEqual([new URL(localInngest).hostname, new URL(localInngest).port], ["127.0.0.1", String(inngestSinkPort)]);
+  // The sink answers what the SDK's send requires (a JSON body with status 200 and ids) and nothing else.
+  const sink = await startEventSink(0);
+  try {
+    const base = `http://127.0.0.1:${sink.address().port}`;
+    const sent = await fetch(`${base}/e/any-key`, { method: "POST", body: '[{"name":"x","data":{}}]' });
+    assert.deepEqual([sent.status, (await sent.json()).status], [200, 200]);
+    assert.equal((await fetch(`${base}/e/any-key`)).status, 404);
+    assert.equal((await fetch(`${base}/v1/anything`, { method: "POST", body: "{}" })).status, 404);
+  } finally { await new Promise(resolve => sink.close(resolve)); }
+  // An unsigned webhook call is refused (401) only where the secret exists; the Connect switch is
+  // off so no route creates a connected account in the stored Stripe test account.
+  for (const name of ["RESEND_WEBHOOK_SECRET", "RESEND_INBOUND_WEBHOOK_SECRET"]) {
+    assert.match(env[name], /^whsec_.{40,}$/);
+    assert.notEqual(env[name], makeEnvironment(inputs).env[name], `${name} is made per run`);
+  }
+  assert.notEqual(env.RESEND_WEBHOOK_SECRET, env.RESEND_INBOUND_WEBHOOK_SECRET);
+  assert.equal(new URL(env.GMAIL_PUBSUB_AUDIENCE).origin, env.APP_BASE_URL);
+  assert.equal(env.STRIPE_CONNECT_ONBOARDING_ENABLED, "false");
   assert.ok(!Object.hasOwn(env, "INNGEST_DEV"), "dev mode would drop the serve endpoint's signature check");
   for (const name of bindingKeys) rejects(() => assertBindings({ ...env, [name]: "https://foreign.invalid" }, bindings), /binding/);
   for (const name of ["SUPABASE_TEST_DB_URL", "SUPABASE_RAG_TEST_DB_URL"]) {

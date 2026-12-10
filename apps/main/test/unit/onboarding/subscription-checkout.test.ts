@@ -4,6 +4,8 @@
 // - tier_definitions.code is type-prefixed (byo_agency); priceIdFor needs bare tier (agency).
 //   Wrong code→tier mapping silently charges the wrong price or throws.
 // - tier_id not found in tier_definitions → 500 (tenant state corrupted, fail-closed).
+// - tier_id null → 409 tier_not_selected: the tenant has not picked a tier yet, which is a
+//   caller-state problem, not a corrupted tenant, and must not reach Stripe.
 // - DB error fetching tenant → 500 (fail-closed, no silent no-op).
 // - success_url must use the tenant request origin (subdomain/custom domain),
 //   NOT a platform-level origin — onboarding APIs resolve tenant_id from the
@@ -16,6 +18,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockSessionCreate = vi.hoisted(() =>
   vi.fn(async () => ({ url: "https://checkout.stripe.com/test" })),
 );
+const mockFrom = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/auth/assert-permission", () => ({
   assertPermission: vi.fn(async () => ({
@@ -44,7 +47,7 @@ vi.mock("@/lib/stripe/price-ids", () => ({
 type TenantRow = {
   id: string;
   tenant_type: string;
-  tier_id: string;
+  tier_id: string | null;
   seat_count: number;
   billing_period: string;
   stripe_customer_id: string | null;
@@ -59,14 +62,17 @@ let tierError: { message: string } | null = null;
 
 vi.mock("@/lib/db/service-role-client", () => ({
   createServiceRoleClient: () => ({
-    from: (table: string) => ({
-      select: () => ({
-        eq: () =>
-          table === "tenants"
-            ? { single: () => Promise.resolve({ data: tenantData, error: tenantError }) }
-            : { maybeSingle: () => Promise.resolve({ data: tierData, error: tierError }) },
-      }),
-    }),
+    from: (table: string) => {
+      mockFrom(table);
+      return {
+        select: () => ({
+          eq: () =>
+            table === "tenants"
+              ? { single: () => Promise.resolve({ data: tenantData, error: tenantError }) }
+              : { maybeSingle: () => Promise.resolve({ data: tierData, error: tierError }) },
+        }),
+      };
+    },
   }),
 }));
 
@@ -115,6 +121,19 @@ describe("POST /api/onboarding/subscription/checkout §15.8", () => {
     expect(res.status).toBe(500);
     const body = await res.json() as { error: string };
     expect(body.error).toBe("tier_definition_missing");
+  });
+
+  it("returns 409 tier_not_selected for a tenant with no tier — no tier lookup, no Stripe call", async () => {
+    tenantData = { id: "t1", tenant_type: "sub_host", tier_id: null, seat_count: 1, billing_period: "monthly", stripe_customer_id: null };
+    // Staged so that a route which looked the tier up anyway would go on to a 200 checkout.
+    tierData = { code: "sub_starter" };
+    const { POST } = await import("@/app/api/onboarding/subscription/checkout/route");
+    const res = await POST(postRequest());
+    expect(res.status).toBe(409);
+    const body = await res.json() as { error: string };
+    expect(body.error).toBe("tier_not_selected");
+    expect(mockFrom).not.toHaveBeenCalledWith("tier_definitions");
+    expect(mockSessionCreate).not.toHaveBeenCalled();
   });
 
   it("returns 500 for unrecognized tier code — fail-closed on unexpected DB value", async () => {

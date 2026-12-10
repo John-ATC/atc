@@ -15,7 +15,7 @@ const GROUP_COLUMNS =
   "id, tenant_id, coordinator_user_id, status, cruise_line, ship_name, " +
   "sailing_date, departure_port, max_cabins, target_group_rate_cents, " +
   "coordinator_message, visibility_default, hero_image_url, sailed_at, " +
-  "created_at, updated_at";
+  "created_at";
 
 interface GroupRow {
   id: string;

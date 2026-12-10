@@ -36,6 +36,15 @@ export async function GET(
     const { ctx } = await assertPermission(req, { resource: "bookings.line_items", action: "list" });
     const { id: bookingId } = await params;
     const db = tenantClient(ctx);
+    // A booking outside the caller's tenant is not found, rather than "has no line items".
+    const { data: booking, error: bookingErr } = await db
+      // d091-allow:service-role-tenant — db is tenantClient(ctx), which adds the tenant filter.
+      .from("bookings")
+      .select("id")
+      .eq("id", bookingId)
+      .maybeSingle();
+    if (bookingErr) return dbErrorResponse(bookingErr);
+    if (!booking) return Response.json({ error: "booking_not_found" }, { status: 404 });
     // #1788 — no bound previously; matches the 500-row cap the tenant-wide
     // /api/line-items view already applies to this same table. count: 'exact'
     // + total lets callers detect a capped response, matching the sibling
@@ -71,6 +80,15 @@ export async function POST(
     if (!parsed.success) {
       return Response.json({ error: "invalid_body", details: parsed.error.issues }, { status: 400 });
     }
+
+    const { data: booking, error: bookingErr } = await db
+      // d091-allow:service-role-tenant — db is tenantClient(ctx), which adds the tenant filter.
+      .from("bookings")
+      .select("id")
+      .eq("id", bookingId)
+      .maybeSingle();
+    if (bookingErr) return dbErrorResponse(bookingErr);
+    if (!booking) return Response.json({ error: "booking_not_found" }, { status: 404 });
 
     const v = validateLineItem({
       item_type: parsed.data.item_type as ItemType,

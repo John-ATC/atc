@@ -149,7 +149,7 @@ jobs:
       # test-mode. Every other provider value is made here and discarded with the job: the probe
       # calls every route as a signed-in tenant user, so a real Inngest key could deliver events to
       # a real Inngest environment and a real model key could spend money. The launcher also points
-      # the Inngest client at an address nothing listens on. The GitHub App key is well-formed but,
+      # the Inngest client at its own sink, which accepts an event and discards it. The GitHub App key is well-formed but,
       # with the app id 0, can authenticate nothing.
       - env:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}

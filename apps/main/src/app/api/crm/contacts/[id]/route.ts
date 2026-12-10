@@ -66,7 +66,7 @@ export async function PATCH(
       .update({ ...parsed.data, updated_at: new Date().toISOString() })
       .eq("id", id)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) return dbErrorResponse(error);
     if (!data) return Response.json({ error: "not_found" }, { status: 404 });

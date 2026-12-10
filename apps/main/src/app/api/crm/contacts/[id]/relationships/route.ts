@@ -23,6 +23,14 @@ export async function GET(
     const db = tenantClient(ctx);
     const { id: from_contact_id } = await params;
 
+    const { data: contact, error: contactErr } = await db
+      .from("contacts")
+      .select("id")
+      .eq("id", from_contact_id)
+      .maybeSingle();
+    if (contactErr) return dbErrorResponse(contactErr);
+    if (!contact) return Response.json({ error: "contact_not_found" }, { status: 404 });
+
     const { data, error } = await db
       .from("contact_relationships")
       .select("id, to_contact_id, relationship_type, notes, source, confidence, created_at")
@@ -49,6 +57,18 @@ export async function POST(
     const parsed = RelationshipCreateSchema.safeParse(body);
     if (!parsed.success) {
       return Response.json({ error: "Invalid body", details: parsed.error.issues }, { status: 400 });
+    }
+
+    // Both ends must be this tenant's contacts: the foreign keys only require that a contact exists.
+    const endpoints = [...new Set([from_contact_id, parsed.data.to_contact_id])];
+    const { data: contacts, error: contactsErr } = await db
+      .from("contacts")
+      .select("id")
+      .in("id", endpoints)
+      .limit(endpoints.length);
+    if (contactsErr) return dbErrorResponse(contactsErr);
+    if ((contacts ?? []).length !== endpoints.length) {
+      return Response.json({ error: "contact_not_found" }, { status: 404 });
     }
 
     const { data, error } = await db

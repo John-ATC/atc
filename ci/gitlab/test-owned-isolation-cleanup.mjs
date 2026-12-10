@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createOwnedFinalizer, retainOwnedReceipt } from "./owned-isolation-lifecycle.mjs";
+import { createOwnedFinalizer, liveGroupMembers, retainOwnedReceipt } from "./owned-isolation-lifecycle.mjs";
 
 const failure = () => Object.assign(new Error("controlled cleanup failure"), { code: "EIO" });
 const fixtures = mkdtempSync(path.join(tmpdir(), "atc-owned-cleanup-"));
@@ -30,7 +30,7 @@ async function scenario(fault, signalMode) {
         assert.ok([-123, -456].includes(pid), "Only registered process groups may be signaled.");
         calls.push(`process:${pid}:${signal}`);
         if ((fault === "process-term" && signal === "SIGTERM") || (fault === "process-kill" && signal === "SIGKILL") || (fault === "process-probe" && signal === 0)) throw failure();
-        if (signal === 0 && fault !== "process-remains") throw Object.assign(new Error("gone"), { code: "ESRCH" });
+        if (signal === 0 && !["process-remains", "process-zombies", "process-table-unreadable"].includes(fault)) throw Object.assign(new Error("gone"), { code: "ESRCH" });
       },
       exit(code) { calls.push(`exit:${code}`); }, exitCode: undefined,
     },
@@ -81,7 +81,10 @@ async function scenario(fault, signalMode) {
   const actual = createOwnedFinalizer({ ...ctx, state }, {
     closeSync: ctx.closeSync, mkdirSync: ctx.mkdirSync, rmSync: ctx.rmSync, writeFileSync: ctx.writeFileSync,
     delay: ctx.delay, setTimeout: ctx.setTimeout, clearTimeout: ctx.clearTimeout, console: ctx.console,
-    kill: ctx.process.kill, exit: ctx.process.exit, setExitCode: code => { ctx.process.exitCode = code; },
+    kill: ctx.process.kill,
+    // Zombies only: the group is still signalable and nothing in it runs. An unreadable table proves nothing.
+    liveGroupMembers: () => fault === "process-zombies" ? 0 : fault === "process-table-unreadable" ? null : 1,
+    exit: ctx.process.exit, setExitCode: code => { ctx.process.exitCode = code; },
     retireReceipt: file => ctx.retainOwnedReceipt(false, false, file), removeDocker: ctx.removeOwnedDockerResources,
   });
   for (const signal of ["SIGINT", "SIGTERM"]) signals.set(signal, () => actual.interrupt(signal));
@@ -106,7 +109,8 @@ async function scenario(fault, signalMode) {
     assert.equal(existsSync(receiptOutput), false);
     await new Promise(resolve => setImmediate(resolve));
   }
-  const accepted = fault === "none" && !signalMode;
+  const clean = fault === "none" || fault === "process-zombies";
+  const accepted = clean && !signalMode;
   assert.equal(existsSync(receiptOutput), accepted, `${fault}: failed finalization must remove acceptance.`);
   assert.equal(status.passed, accepted, `${fault}: in-memory status must be truthful.`);
   if (fault !== "status-directory" && fault !== "status-write") {
@@ -114,7 +118,7 @@ async function scenario(fault, signalMode) {
     assert.equal(stored.passed, accepted, `${fault}: persisted status must be truthful.`);
   }
   if (!accepted) assert.ok(ctx.process.exitCode === 1 || calls.includes("exit:1"), `${fault}: failure must reach process status.`);
-  if (fault !== "none" && fault !== "suite-failed") assert.ok(status.errors?.length, `${fault}: component error must be retained without private error text.`);
+  if (!clean && fault !== "suite-failed") assert.ok(status.errors?.length, `${fault}: component error must be retained without private error text.`);
   for (const call of ["gateway:0:connections", "gateway:0:close", "gateway:1:connections", "gateway:1:close", "docker", "log", "private-files"]) {
     assert.equal(calls.filter(value => value === call).length, 1, `${fault}: ${call} must run exactly once despite other failures or signals.`);
   }
@@ -123,8 +127,27 @@ async function scenario(fault, signalMode) {
 }
 
 try {
+  const table = {
+    "1": "1 (tail) S 0 1 1 0",
+    "40": "40 (next-server (v1) S 1 123 123 0",
+    "41": "41 (node) Z 1 123 123 0",
+    "42": "42 (node) Z 1 456 456 0",
+    "self": "",
+  };
+  const procfs = {
+    readdirSync: () => Object.keys(table),
+    readFileSync: file => {
+      const entry = file.split("/")[2];
+      if (!table[entry]) throw failure();
+      return table[entry];
+    },
+  };
+  assert.equal(liveGroupMembers(123, procfs), 1, "A running member counts, whatever its command name holds.");
+  assert.equal(liveGroupMembers(456, procfs), 0, "A group of zombies only has no running member.");
+  assert.equal(liveGroupMembers(789, procfs), 0);
+  assert.equal(liveGroupMembers(123, { readdirSync: () => { throw failure(); } }), null, "No process table, no answer.");
   await scenario("none");
-  for (const fault of ["gateway-0-connections", "gateway-1-connections", "gateway-close", "gateway-callback", "gateway-timeout", "log-close", "private-files", "process-term", "process-kill", "process-probe", "process-remains", "process-settle", "docker-throw", "docker-reject", "status-directory", "status-write", "status-write-once", "receipt-write", "receipt-remove-once", "suite-failed"]) await scenario(fault);
+  for (const fault of ["gateway-0-connections", "gateway-1-connections", "gateway-close", "gateway-callback", "gateway-timeout", "log-close", "private-files", "process-term", "process-kill", "process-probe", "process-remains", "process-zombies", "process-table-unreadable", "process-settle", "docker-throw", "docker-reject", "status-directory", "status-write", "status-write-once", "receipt-write", "receipt-remove-once", "suite-failed"]) await scenario(fault);
   for (const signal of ["pending", "initial", "after-success"]) await scenario("none", signal);
   const entrypoint = path.join(fixtures, "entrypoint");
   mkdirSync(path.join(entrypoint, "ci/gitlab"), { recursive: true });

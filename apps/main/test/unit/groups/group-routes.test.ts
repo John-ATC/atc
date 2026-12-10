@@ -18,6 +18,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mocks = vi.hoisted(() => ({
   assertPermission: vi.fn(),
   groupMaybeSingle: vi.fn(),
+  groupSelect: vi.fn(),
   invitationsBranch: vi.fn(),
   membersBranch: vi.fn(),
   membersIn: vi.fn(),
@@ -71,9 +72,10 @@ vi.mock("@/lib/db/tenant-client", () => ({
     from: (table: string) => {
       if (table === "groups") {
         return {
-          select: () => ({
-            eq: () => ({ maybeSingle: mocks.groupMaybeSingle }),
-          }),
+          select: (cols: string) => {
+            mocks.groupSelect(cols);
+            return { eq: () => ({ maybeSingle: mocks.groupMaybeSingle }) };
+          },
         };
       }
       if (table === "invitations") {
@@ -188,6 +190,15 @@ describe("GET /api/groups/[id]", () => {
     };
     expect(body.group.id).toBe(GROUP_ID);
     expect(body.invitation_counts).toEqual({ booked: 2, pending: 1, not_going: 1 });
+  });
+
+  it("does not select updated_at: groups has no such column, and naming it fails the whole read", async () => {
+    mocks.groupMaybeSingle.mockResolvedValue({ data: { id: GROUP_ID, status: "active" }, error: null });
+    mocks.invitationsBranch.mockResolvedValue({ data: [], error: null });
+    await DETAIL_GET(getReq(), PARAMS);
+    const cols = (mocks.groupSelect.mock.calls[0]![0] as string).split(",").map((c) => c.trim());
+    expect(cols).toContain("created_at");
+    expect(cols).not.toContain("updated_at");
   });
 
   // @rls-covered-by resources=table:public.groups target=apps/main/test/integration/rls.test.ts#RLS integration unit-scope companion policies groups: userB cannot SELECT tenantA rows

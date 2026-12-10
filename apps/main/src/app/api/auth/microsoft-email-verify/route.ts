@@ -76,8 +76,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     return errorRedirect(url, "Too many verification attempts. Please try again in 15 minutes.");
   }
 
-  const form = await req.formData();
-  const code = (form.get("code") as string | null)?.trim() ?? "";
+  // A body that is not a form carries no code; it takes the same path as a missing one.
+  const form = await req.formData().catch(() => null);
+  const code = (form?.get("code") as string | null)?.trim() ?? "";
 
   const pendingEmail = req.cookies.get(PENDING_EMAIL_COOKIE)?.value;
   if (!pendingEmail) {

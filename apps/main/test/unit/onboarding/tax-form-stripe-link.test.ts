@@ -5,6 +5,9 @@
 // an existing Connect account (skip create) and a first-time account (create +
 // persist via safeAwait) — both must still build the redirect from the request
 // origin, and the create branch must surface a DB-write failure (D-094).
+//
+// This stage creates the same connected account as /api/onboarding/connect/link,
+// so the STRIPE_CONNECT_ONBOARDING_ENABLED pause (§28.15 / #1668) must stop it too.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -14,6 +17,10 @@ const h = vi.hoisted(() => ({
   safeAwait: vi.fn(async () => undefined),
   state: { connectAccountId: "acct_1" as string | null },
 }));
+
+// Defaults to true (matches env.ts schema default); the gate test flips it.
+const envFlags = vi.hoisted(() => ({ STRIPE_CONNECT_ONBOARDING_ENABLED: true }));
+vi.mock("@/lib/env", () => ({ env: () => envFlags }));
 
 vi.mock("@/lib/auth/assert-permission", () => ({
   assertPermission: vi.fn(async () => ({ ctx: { tenant_id: "t1" } })),
@@ -59,6 +66,21 @@ describe("POST /api/onboarding/tax-form/stripe-link §15.6", () => {
     vi.clearAllMocks();
     h.state.connectAccountId = "acct_1";
     process.env.STRIPE_SECRET_KEY = "sk_test_key";
+    envFlags.STRIPE_CONNECT_ONBOARDING_ENABLED = true;
+  });
+
+  it("returns 403 connect_onboarding_disabled when the switch is off, before any Stripe call", async () => {
+    // WHY: with onboarding paused, a tenant with no account yet (the create branch) must
+    // not get a connected account through this route while connect/link refuses one.
+    envFlags.STRIPE_CONNECT_ONBOARDING_ENABLED = false;
+    h.state.connectAccountId = null;
+    const { POST } = await import("@/app/api/onboarding/tax-form/stripe-link/route");
+    const res = await POST(postRequest("https://lisa-travel.ai-travelconcierge.com"));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: "connect_onboarding_disabled" });
+    expect(h.accountsCreate).not.toHaveBeenCalled();
+    expect(h.accountLinksCreate).not.toHaveBeenCalled();
+    expect(h.safeAwait).not.toHaveBeenCalled();
   });
 
   it("refresh_url/return_url use the tenant request origin (subdomain)", async () => {

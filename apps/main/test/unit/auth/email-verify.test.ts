@@ -162,6 +162,27 @@ describe("POST /api/auth/microsoft-email-verify", () => {
     expect(new URL(res.headers.get("location")!).pathname).toBe("/auth/error");
   });
 
+  it("when the body is not a form (JSON): treats it as a missing code and redirects to /auth/error instead of throwing", async () => {
+    // WHY: req.formData() rejects on a non-form content type. Unhandled, that is a 500 from
+    // an unauthenticated endpoint; it must take the same refusal path as an absent code.
+    const req = new NextRequest("https://tenant.example.com/api/auth/microsoft-email-verify", {
+      method: "POST",
+      body: "{}",
+      headers: {
+        "content-type": "application/json",
+        "x-resolved-tenant-id": TENANT_ID,
+        cookie: `_ms_pending_email=${encodeURIComponent("alice@example.com")}`,
+      },
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.pathname).toBe("/auth/error");
+    expect(location.searchParams.get("message")).toBe("Enter the 6-digit code from your email.");
+    expect(mockGetUser).not.toHaveBeenCalled();
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
   it("F-auth-01: refuses when the OTP was minted for a DIFFERENT email than the pending cookie", async () => {
     // The session's OTP was minted for alice; a request carrying a bob cookie
     // must not redeem it (stored.email !== pendingEmail).

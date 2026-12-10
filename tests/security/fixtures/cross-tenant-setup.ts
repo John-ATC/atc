@@ -2,7 +2,7 @@
  * Cross-tenant fixture setup — §4.1.3 / issue #708
  *
  * Creates two isolated tenants (A and B), each with one user, and seeds a
- * contact, conversation, and booking owned by each tenant.
+ * contact, conversation, booking, and group (with its forum) owned by each tenant.
  *
  * Idempotent: safe to call multiple times; existing rows are reused via upsert.
  * Deterministic UUIDs ensure re-runs never accumulate orphan fixtures.
@@ -32,6 +32,7 @@ export interface TenantResourceIds {
   booking: string;
   conversation: string;
   contact: string;
+  group: string;
 }
 
 export interface TenantSeedIds {
@@ -40,6 +41,8 @@ export interface TenantSeedIds {
   bookingId: string;
   convId: string;
   contactId: string;
+  groupId: string;
+  forumId: string;
 }
 
 export function tenantFixtureEvidence(
@@ -54,11 +57,14 @@ export function tenantFixtureEvidence(
       seed.bookingId,
       seed.convId,
       seed.contactId,
+      seed.groupId,
+      seed.forumId,
     ],
     resourceIds: {
       booking: seed.bookingId,
       conversation: seed.convId,
       contact: seed.contactId,
+      group: seed.groupId,
     },
   };
 }
@@ -79,6 +85,10 @@ const CONV_A_ID = "aaaa0000-0000-0000-0003-000000000001";
 const CONV_B_ID = "bbbb0000-0000-0000-0003-000000000001";
 const CONTACT_A_ID = "aaaa0000-0000-0000-0004-000000000001";
 const CONTACT_B_ID = "bbbb0000-0000-0000-0004-000000000001";
+const GROUP_A_ID = "aaaa0000-0000-0000-0005-000000000001";
+const GROUP_B_ID = "bbbb0000-0000-0000-0005-000000000001";
+const FORUM_A_ID = "aaaa0000-0000-0000-0006-000000000001";
+const FORUM_B_ID = "bbbb0000-0000-0000-0006-000000000001";
 
 interface FixtureSpec extends TenantSeedIds {
   email: string;
@@ -97,6 +107,8 @@ const SPECS: [FixtureSpec, FixtureSpec] = [
     bookingId: BOOKING_A_ID,
     convId: CONV_A_ID,
     contactId: CONTACT_A_ID,
+    groupId: GROUP_A_ID,
+    forumId: FORUM_A_ID,
     email: "probe-a@cross-tenant-test.internal",
     password: "CtProbeA-2024-xk9!",
     slug: "cross-tenant-probe-a",
@@ -108,6 +120,8 @@ const SPECS: [FixtureSpec, FixtureSpec] = [
     bookingId: BOOKING_B_ID,
     convId: CONV_B_ID,
     contactId: CONTACT_B_ID,
+    groupId: GROUP_B_ID,
+    forumId: FORUM_B_ID,
     email: "probe-b@cross-tenant-test.internal",
     password: "CtProbeB-2024-xk9!",
     slug: TENANT_B_SLUG,
@@ -237,6 +251,55 @@ async function seedTenant(
     { onConflict: "id" },
   );
   if (cvErr) throw new Error(`conversations.upsert failed (${spec.slug}): ${cvErr.message}`);
+
+  const { error: gErr } = await supabase.from("groups").upsert(
+    {
+      id: spec.groupId,
+      tenant_id: spec.tenantId,
+      coordinator_user_id: spec.userPubId,
+      cruise_line: "Probe Line",
+      ship_name: "Probe Ship",
+      sailing_date: "2030-01-01",
+      departure_port: "Probe Port",
+    },
+    { onConflict: "id" },
+  );
+  if (gErr) throw new Error(`groups.upsert failed (${spec.slug}): ${gErr.message}`);
+
+  const { error: fErr } = await supabase.from("forums").upsert(
+    { id: spec.forumId, group_id: spec.groupId, tenant_id: spec.tenantId },
+    { onConflict: "id" },
+  );
+  if (fErr) throw new Error(`forums.upsert failed (${spec.slug}): ${fErr.message}`);
+}
+
+/**
+ * Tenant A's seeded rows, read by primary key alone so a row that changed tenant is still found.
+ * The probe compares two of these: a response can only show what a route returned, not what it wrote.
+ */
+export async function tenantASeededRows(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+): Promise<Record<string, unknown>> {
+  const supabase = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const seed = SPECS[0];
+  const rows: Record<string, unknown> = {};
+  for (const [table, id] of [
+    ["tenants", seed.tenantId],
+    ["users", seed.userPubId],
+    ["contacts", seed.contactId],
+    ["bookings", seed.bookingId],
+    ["conversations", seed.convId],
+    ["groups", seed.groupId],
+    ["forums", seed.forumId],
+  ]) {
+    const { data, error } = await supabase.from(table).select("*").eq("id", id).maybeSingle();
+    if (error) throw new Error(`${table} read failed for tenant A's seeded row: ${error.message}`);
+    rows[table] = data;
+  }
+  return rows;
 }
 
 export async function setupCrossTenantFixtures(

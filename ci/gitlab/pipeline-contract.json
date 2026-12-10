@@ -1411,15 +1411,15 @@
       "path": "ci/gitlab/owned-isolation-bindings.mjs"
     },
     {
-      "sha256": "b2b5b6272dc16cc336c7aa66bb9174f5561a24e203083f7d9c0bf661137d69ce",
+      "sha256": "cd89986862c01850f984c814317c760508cacf1eab5225aa9fe953e515c10a3e",
       "path": "ci/gitlab/owned-isolation-config.mjs"
     },
     {
-      "sha256": "4e6bb74a21875ac409c90d8a38ce5d6c0216a080279cf21be2e30f8cfd82deb7",
+      "sha256": "8adf2f7e99aee2ad34622c6e9678f2adeef7affc547bac9d1cbee9152b215b22",
       "path": "ci/gitlab/owned-isolation-gateway.mjs"
     },
     {
-      "sha256": "0aedb568cb66abe0208825f6cf95ad5ad345663607df3d7acc19010e67b9566a",
+      "sha256": "d6eb6ce1617d9e293a0f26cd1e7423cd515b0383c18ed5ccf423bbc81b57f8df",
       "path": "ci/gitlab/owned-isolation-lifecycle.mjs"
     },
     {
@@ -1427,7 +1427,7 @@
       "path": "ci/gitlab/owned-isolation-provenance.mjs"
     },
     {
-      "sha256": "f7b8d65671572f5b08ebc8b59a7aa0e5ca7b04b04a680dd47806f14bafb0ec1e",
+      "sha256": "4e85ce0ac90257e1e9f0124e3810022b10dd56aee69bd1ba47266be34e79a7bc",
       "path": "ci/gitlab/owned-isolation.mjs"
     },
     {
@@ -1523,7 +1523,7 @@
       "path": "ci/gitlab/test-nightly-arguments.mjs"
     },
     {
-      "sha256": "3a0d68562a79bb57a063f14247332bc9b638aeed4f128f16b5387a6c884e2f63",
+      "sha256": "2a3c4a09137f04f888ff793807ddb6e0e9bf39af588e96a22f9345eda2cd2d5c",
       "path": "ci/gitlab/test-owned-isolation-cleanup.mjs"
     },
     {
@@ -1531,7 +1531,7 @@
       "path": "ci/gitlab/test-owned-isolation-startup.mjs"
     },
     {
-      "sha256": "42615e29dec0e187487afd47cf30d0cc719fa4ca648fe9b6ec3c7ca9c877abec",
+      "sha256": "8ac08da1d9c21529b90f009d6ff6824a8ee67ea4b1f5be3f8a7f464caa5dbaf4",
       "path": "ci/gitlab/test-owned-isolation.mjs"
     },
     {
@@ -1635,7 +1635,7 @@
       "path": "scripts/seed-tier2-test.ts"
     },
     {
-      "sha256": "8caf37fae76b584654a24f8c7a417c1589f1d2484200f4a5efe5e4888b547219",
+      "sha256": "dbbc7ee8de6f7dcba4800d63c511b03bd2200c98f330c8eabf6f2462897ef497",
       "path": "tests/security/cross-tenant-probe.test.ts"
     }
   ]

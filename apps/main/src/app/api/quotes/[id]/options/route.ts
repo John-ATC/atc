@@ -66,6 +66,17 @@ export async function POST(
     const db = tenantClient(ctx);
     const svc = createServiceRoleClient();
 
+    // The option is written against this quote id, so the quote is resolved in the caller's
+    // tenant first: the foreign key only requires that a quote exists.
+    const { data: quote, error: quoteErr } = await db
+      // d091-allow:service-role-tenant — db is tenantClient(ctx), which adds the tenant filter.
+      .from("quotes")
+      .select("id")
+      .eq("id", quoteId)
+      .maybeSingle();
+    if (quoteErr) return dbErrorResponse(quoteErr);
+    if (!quote) return Response.json({ error: "quote_not_found" }, { status: 404 });
+
     // Tier-cap on options per quote.
     const maxOptions = await getMaxOptionsForTenant(ctx.tenant_id, svc);
     const { data: existing } = await db

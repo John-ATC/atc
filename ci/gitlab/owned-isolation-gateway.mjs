@@ -36,3 +36,20 @@ export async function startGateway(port, restPort, anon, service, storagePort) {
   });
   return server;
 }
+
+/** Acknowledges what the Inngest client posts and keeps none of it: a route that enqueues a job
+ * must be able to finish, and no event may leave the job. @param {number} port */
+export async function startEventSink(port) {
+  const server = http.createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      if (request.method !== "POST" || !request.url?.startsWith("/e/")) { response.writeHead(404).end(); return; }
+      response.writeHead(200, { "content-type": "application/json" }).end('{"ids":["discarded-by-isolation-job"],"status":200}');
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+  return server;
+}

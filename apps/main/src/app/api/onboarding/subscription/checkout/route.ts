@@ -29,6 +29,7 @@ export async function POST(req: Request): Promise<Response> {
       .single();
 
     if (error || !tenant) return dbErrorResponse(error);
+    if (!tenant.tier_id) return Response.json({ error: "tier_not_selected" }, { status: 409 });
 
     const { data: tierDef, error: tierErr } = await srDb
       .from("tier_definitions")
