@@ -1503,7 +1503,7 @@
       "path": "ci/gitlab/test-docs-only-classification.mjs"
     },
     {
-      "sha256": "451bbff2cad1d876cb344d1d01d446468050688f01c35cf46116e97633e6bc99",
+      "sha256": "9d1153c78be5bb004c669c2ad9e6ca693f5fa0a946d718db36786aab8a55bb6b",
       "path": "ci/gitlab/test-drift.sh"
     },
     {
@@ -1567,7 +1567,7 @@
       "path": "ci/gitlab/test-semgrep-fail-closed.sh"
     },
     {
-      "sha256": "ed8228935f8d2c4f98661ecb541d8762d27ce8177393ce155461e8506121ef62",
+      "sha256": "7e186e54721abf9bf22b2139a806e2bb1002c259b567847431cdae9a9eef779e",
       "path": "ci/gitlab/test-test-drift.mjs"
     },
     {

@@ -21,9 +21,11 @@ elif [[ -n "${SUPABASE_TEST_DB_URL:-}" ]]; then
   echo "ERROR: RAG-only drift was requested but a main TEST database is configured; drop ATC_TEST_DRIFT_TARGETS so it is checked." >&2
   exit 1
 fi
-if [[ "$CI_PIPELINE_SOURCE" != push || "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" || \
+# A push, or the same check on a timer or by hand (#666): a change made directly in the database
+# has no push to catch it.
+if [[ ! "$CI_PIPELINE_SOURCE" =~ ^(push|schedule|web)$ || "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" || \
       "$CI_COMMIT_REF_PROTECTED" != true || "$CI_ENVIRONMENT_NAME" != monitoring/test-drift ]]; then
-  echo "ERROR: TEST drift is restricted to protected default-branch pushes in monitoring/test-drift." >&2
+  echo "ERROR: TEST drift is restricted to the protected default branch (push, schedule or manual run) in monitoring/test-drift." >&2
   exit 1
 fi
 for forbidden in PROD_DB_URL SUPABASE_PROD_DB_URL SUPABASE_RAG_PROD_DB_URL; do

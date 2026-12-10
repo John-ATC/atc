@@ -1,0 +1,225 @@
+# The GitLab `scheduled` stage on GitHub-hosted runners (#666). Each job runs its namesake's
+# script from .gitlab-ci.yml; until the GitLab pipeline is retired, a change to a job's commands
+# belongs in both files.
+#
+# What runs when:
+#   - test_database_drift runs on its schedule always: its credential exists.
+#   - contract_canary, prod_drift and supabase_advisor run on their schedule only when the
+#     repository variable ATC_SCHEDULED_JOBS lists them (comma-separated, no spaces). Their
+#     credentials are not stored yet, and a job that fails every night teaches people to ignore it.
+#   - "Run workflow" runs the one job chosen, listed or not, and that job fails if its credential
+#     is missing: it never passes on an empty value.
+#
+# This repository is public, and so are its job logs and artifacts. prod_drift and
+# supabase_advisor therefore keep what they find out of the log: they print which check failed,
+# and the detail is read by running the same command locally.
+#
+# There is no pull_request trigger: every job here reads an Environment secret. A schedule only
+# ever runs on the default branch; a manual run from any other branch is refused by every job.
+#
+# Not ported, with the reasons in docs/cicd/github-actions-port.md: nightly_full_test and
+# dependency_updates.
+name: Scheduled
+
+on:
+  schedule:
+    # Times are UTC. A job is tied to its line by the exact text, so change both together.
+    - cron: "0 8 * * *" # test_database_drift, prod_drift
+    - cron: "0 9 * * *" # contract_canary
+    - cron: "0 9 * * 1" # supabase_advisor, Mondays
+  workflow_dispatch:
+    inputs:
+      job:
+        description: The one job to run now
+        required: true
+        type: choice
+        options:
+          - test_database_drift
+          - contract_canary
+          - prod_drift
+          - supabase_advisor
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ATC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+jobs:
+  # The check integration.yaml runs after every merge, repeated nightly so a change made directly
+  # in the database is caught on a day with no merge. Catalog reads only, through a login with no
+  # table privileges; the database is the shared, live RAG one (#685).
+  test_database_drift:
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      ((github.event_name == 'workflow_dispatch' && inputs.job == 'test_database_drift') ||
+      (github.event_name == 'schedule' && github.event.schedule == '0 8 * * *'))
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 20
+    environment: test-drift
+    env:
+      CI_ENVIRONMENT_NAME: monitoring/test-drift
+      # RAG only, by request: no main test database exists (#689). See integration.yaml.
+      ATC_TEST_DRIFT_TARGETS: rag
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-job
+        with:
+          job: test_database_drift
+      - env:
+          SUPABASE_RAG_TEST_DB_URL: ${{ secrets.SUPABASE_RAG_TEST_DB_URL }}
+        run: ci/gitlab/test-drift.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-database-drift
+          path: ci-receipts/test-drift.json
+          retention-days: 14
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  # Re-records the Stripe (test mode) and Anthropic contract fixtures against the real services
+  # and fails when a response's shape no longer matches the committed one.
+  contract_canary:
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      ((github.event_name == 'workflow_dispatch' && inputs.job == 'contract_canary') ||
+      (github.event_name == 'schedule' && github.event.schedule == '0 9 * * *' &&
+      contains(format(',{0},', vars.ATC_SCHEDULED_JOBS), ',contract_canary,')))
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 20
+    environment: contracts
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-job
+        with:
+          job: contract_canary
+      - env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+          ANTHROPIC_API_KEY_TEST: ${{ secrets.ANTHROPIC_API_KEY_TEST }}
+        run: |
+          ci/gitlab/require-vars.sh STRIPE_TEST_SECRET_KEY ANTHROPIC_API_KEY_TEST
+          # The recorder creates objects in Stripe: a live key here would create them for real.
+          [[ "$STRIPE_TEST_SECRET_KEY" == sk_test_* || "$STRIPE_TEST_SECRET_KEY" == rk_test_* ]] || { echo "ERROR: STRIPE_TEST_SECRET_KEY is not a test-mode key." >&2; exit 1; }
+          cp -R tests/contracts/fixtures tests/contracts/fixtures-baseline
+          pnpm tsx scripts/record-contracts.ts
+      - run: node ci/gitlab/compare-contract-schemas.mjs tests/contracts/fixtures-baseline tests/contracts/fixtures contract-drift.txt
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: contract-drift
+          path: contract-drift.txt
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Compares production's row-level-security policies, grants and migration-ledger objects with
+  # what is committed. Read-only.
+  prod_drift:
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      ((github.event_name == 'workflow_dispatch' && inputs.job == 'prod_drift') ||
+      (github.event_name == 'schedule' && github.event.schedule == '0 8 * * *' &&
+      contains(format(',{0},', vars.ATC_SCHEDULED_JOBS), ',prod_drift,')))
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 20
+    environment: prod-drift
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-job
+        with:
+          job: prod_drift
+      - env:
+          SUPABASE_PROD_DB_URL: ${{ secrets.SUPABASE_PROD_DB_URL }}
+          SUPABASE_RAG_PROD_DB_URL: ${{ secrets.SUPABASE_RAG_PROD_DB_URL }}
+        run: |
+          ci/gitlab/require-vars.sh SUPABASE_PROD_DB_URL SUPABASE_RAG_PROD_DB_URL
+          # What differs in production is not for a public log: keep the checks' output on the
+          # runner and print only which check failed.
+          status=0
+          ci/gitlab/prod-drift.sh >"$RUNNER_TEMP/prod-drift.log" 2>&1 || status=$?
+          cat ci-receipts/prod-drift-status.tsv 2>/dev/null || echo "No check ran."
+          if (( status != 0 )); then
+            echo "ERROR: prod_drift failed (exit $status). The detail is withheld from this public log; run ci/gitlab/prod-drift.sh's three checks locally to read it (docs/cicd/github-actions-port.md)." >&2
+            exit "$status"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: prod-drift-status
+          path: ci-receipts/prod-drift-status.tsv
+          retention-days: 14
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  # Asks Supabase's Security Advisor for findings that are not in the accepted baseline
+  # (scripts/supabase-advisor-baseline.txt).
+  supabase_advisor:
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      ((github.event_name == 'workflow_dispatch' && inputs.job == 'supabase_advisor') ||
+      (github.event_name == 'schedule' && github.event.schedule == '0 9 * * 1' &&
+      contains(format(',{0},', vars.ATC_SCHEDULED_JOBS), ',supabase_advisor,')))
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 20
+    environment: supabase-advisor
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-job
+        with:
+          job: supabase_advisor
+      - env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          ci/gitlab/require-vars.sh SUPABASE_ACCESS_TOKEN
+          # A finding is the description of an unfixed weakness: never for a public log or artifact.
+          status=0
+          pnpm tsx scripts/check-supabase-advisors.ts >"$RUNNER_TEMP/advisor-output.txt" 2>&1 || status=$?
+          if (( status != 0 )); then
+            echo "ERROR: supabase_advisor failed (exit $status). The output is withheld from this public log; run 'pnpm tsx scripts/check-supabase-advisors.ts' locally to read it (docs/runbooks/supabase-advisor-check.md)." >&2
+            exit "$status"
+          fi
+          echo "OK: no advisor finding outside the accepted baseline."
+
+  # How a failure reaches the operator: one open issue per failing job, commented on again while
+  # it keeps failing. The issue says which job and links the run, nothing else: issues here are
+  # public.
+  report_failure:
+    needs: [test_database_drift, contract_canary, prod_drift, supabase_advisor]
+    if: >-
+      always() && github.ref_name == github.event.repository.default_branch &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/github
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ATC_NEEDS: ${{ toJSON(needs) }}
+          ATC_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node ci/github/report-scheduled-failure.mjs

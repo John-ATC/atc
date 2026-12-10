@@ -14,8 +14,7 @@ full_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: $2 is not a full Git
 case "$GITHUB_EVENT_NAME" in
   pull_request) source=merge_request_event ;;
   push) source=push ;;
-  # No workflow uses the next two yet (stages 3 and 4, #665 and #666); mapped now so the whole
-  # table is reviewed in one place.
+  # scheduled.yaml (#666).
   schedule) source=schedule ;;
   workflow_dispatch) source=web ;;
   *) echo "ERROR: unreviewed GitHub event: $GITHUB_EVENT_NAME" >&2; exit 1 ;;
