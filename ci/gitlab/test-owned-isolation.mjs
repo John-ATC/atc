@@ -131,6 +131,9 @@ try {
   // they must be refused before they are ended, and admitted again only after the copy.
   const clone = ["ALLOW_CONNECTIONS false", "pg_terminate_backend(pid)", "CREATE DATABASE atc_rag_test WITH TEMPLATE postgres", "ALLOW_CONNECTIONS true"].map(text => launcher.indexOf(text));
   assert.deepEqual(clone, [...clone].sort((a, b) => a - b).filter(index => index >= 0));
+  // The copy must be owned as the template is (the reset role owns `public` only through database
+  // ownership), and psql must execute the generated statement rather than print it.
+  assert.match(launcher, /"SELECT format\('CREATE DATABASE atc_rag_test WITH TEMPLATE postgres OWNER %I', pg_get_userbyid\(datdba\)\) FROM pg_database WHERE datname = 'postgres' \\\\gexec",/);
   // The image's `storage` schema is empty until the storage service has run. Its tables must exist
   // (and be proven to) before the template is copied and before any application migration, the
   // service may hold no session during the copy, and it must be answering again before acceptance.

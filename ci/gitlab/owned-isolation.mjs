@@ -240,7 +240,9 @@ try {
   // other session: refuse them for the copy alone, then let them return.
   sql("template1", ["ALTER DATABASE postgres WITH ALLOW_CONNECTIONS false;",
     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'postgres';",
-    "CREATE DATABASE atc_rag_test WITH TEMPLATE postgres;",
+    // The image's `public` schema belongs to whoever owns the database, so the copy takes the
+    // template's owner: otherwise the role that resets `postgres` cannot reset the copy.
+    "SELECT format('CREATE DATABASE atc_rag_test WITH TEMPLATE postgres OWNER %I', pg_get_userbyid(datdba)) FROM pg_database WHERE datname = 'postgres' \\gexec",
     "ALTER DATABASE postgres WITH ALLOW_CONNECTIONS true;"].join("\n"));
   docker(["start", auth]);
   docker(["start", storage]);
