@@ -1447,7 +1447,7 @@
       "path": "ci/gitlab/prepare-postgrest.sh"
     },
     {
-      "sha256": "d969fe707052c8ef39ce19007d5fb4289b06548a2216bf140a09f7a4aac6fb28",
+      "sha256": "1193c23e175e1434cf8742660ceb445e816f97a41e3415e1670ac3b1ed44d568",
       "path": "ci/gitlab/prepare-test-db.sh"
     },
     {
