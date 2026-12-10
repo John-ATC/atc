@@ -82,10 +82,10 @@ export async function sendGroupInvitationEmail(args: {
 
   try {
     const [
-    { data: inv },
-    { data: tenant },
-    { data: branding },
-    { data: allInvitations },
+    { data: inv, error: invErr },
+    { data: tenant, error: tenantErr },
+    { data: branding, error: brandingErr },
+    { data: allInvitations, error: allInvitationsErr },
   ] = await Promise.all([
     // d091-allow:service-role-tenant — invitations has no tenant_id column; scoped by invitation UUID just inserted by the caller.
     args.svc.from("invitations").select("id,invitee_email,invitee_name").eq("id", args.invitationId).single(),
@@ -97,8 +97,26 @@ export async function sendGroupInvitationEmail(args: {
     args.svc.from("invitations").select("rsvp_state").eq("group_id", args.group.id).is("token_revoked_at", null),
   ]);
 
-  if (!inv || !tenant) return;
-  inviteeEmail = inv.invitee_email;
+  if (inv) inviteeEmail = inv.invitee_email;
+  // #359 — supabase-js v2 resolves { data: null, error } instead of throwing,
+  // so a failed read never reaches the catch below. Route it to the same
+  // rejected email_log row. A failed tenant_branding read is fatal too: falling
+  // back to platform_resend defaults would send from the wrong sender identity.
+  if (!inv || !tenant || brandingErr) {
+    const reason = invErr ? `invitations read failed: ${invErr.message}`
+      : !inv ? "invitation row not found"
+      : tenantErr ? `tenants read failed: ${tenantErr.message}`
+      : !tenant ? "tenant row not found"
+      : `tenant_branding read failed: ${brandingErr?.message}`;
+    console.error(`[group-invitation] send aborted for inv=${args.invitationId}: ${reason}`);
+    await writeRejectedEmailLog("Group invitation (send failed before dispatch)", reason);
+    return;
+  }
+  if (allInvitationsErr) {
+    // Only feeds the booked/interested counts in the email body — degrade to
+    // zero counts rather than withholding the invitation.
+    console.warn(`[group-invitation] invitation-count read failed for inv=${args.invitationId}: ${allInvitationsErr.message}`);
+  }
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://app.ai-travelconcierge.com";
   const { generateToken: genToken } = await import("@/lib/groups/invitation-token");
