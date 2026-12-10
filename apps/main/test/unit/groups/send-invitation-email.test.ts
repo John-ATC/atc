@@ -16,6 +16,7 @@
 // fail-silent contract.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { TEST_HMAC_KEY, expectLinkUnsubscribes } from "../helpers/unsubscribe-roundtrip";
 
 const mocks = vi.hoisted(() => ({
   sendEmail: vi.fn(),
@@ -31,7 +32,6 @@ const mocks = vi.hoisted(() => ({
   emailLogInsert: vi.fn(),
   resolveEmailContent: vi.fn(),
   renderOverrideBodyInLayout: vi.fn(),
-  signUnsubscribeToken: vi.fn(),
   generateToken: vi.fn(),
 }));
 
@@ -45,10 +45,6 @@ vi.mock("@/lib/db/safe-mutation", async () => {
 vi.mock("@/lib/email/template-resolve", () => ({
   resolveEmailContent: mocks.resolveEmailContent,
   renderOverrideBodyInLayout: mocks.renderOverrideBodyInLayout,
-}));
-
-vi.mock("@/lib/email/unsubscribe-token", () => ({
-  signUnsubscribeToken: mocks.signUnsubscribeToken,
 }));
 
 vi.mock("@/lib/groups/invitation-token", () => ({
@@ -143,7 +139,7 @@ beforeEach(() => {
   mocks.brandingMaybeSingle.mockResolvedValue({ data: null, error: null });
   mocks.allInvitations.mockResolvedValue({ data: [], error: null });
   mocks.resolveEmailContent.mockResolvedValue({ subject: "You're invited!", overrideBodyText: null });
-  mocks.signUnsubscribeToken.mockResolvedValue("unsub-tok");
+  vi.stubEnv("INVITATION_TOKEN_HMAC_KEY", TEST_HMAC_KEY);
   mocks.generateToken.mockResolvedValue("tok-abc");
   mocks.emailLogInsert.mockReturnValue({ data: null, error: null });
   // Default: claim wins (one row stamped), revert succeeds.
@@ -154,6 +150,24 @@ beforeEach(() => {
   mocks.safeAwait.mockImplementation(async (p: Promise<{ data: unknown } | null>) => {
     const r = await p;
     return r?.data ?? null;
+  });
+});
+
+describe("sendGroupInvitationEmail — unsubscribe link (#719)", () => {
+  it("puts a signed link in the invitation that the unsubscribe handler accepts and records", async () => {
+    mocks.sendEmail.mockResolvedValue({ status: "sent", resend_message_id: "m-1" });
+    mocks.resolveEmailContent.mockResolvedValue({ subject: "You're invited!", overrideBodyText: "Custom body." });
+    mocks.renderOverrideBodyInLayout.mockResolvedValue("<p>override</p>");
+
+    await sendGroupInvitationEmail({
+      svc: buildSvc() as never,
+      invitationId: "inv-1",
+      group: GROUP,
+      tenantId: "t-1",
+    });
+
+    const layout = mocks.renderOverrideBodyInLayout.mock.calls[0]![0] as { unsubscribe_url: string };
+    await expectLinkUnsubscribes(layout.unsubscribe_url, { email: "guest@example.com", tenantId: "t-1" });
   });
 });
 
