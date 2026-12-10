@@ -115,6 +115,9 @@ describe("email_customer handler", () => {
     expect(arg.subject).toBe("Norwegian Bliss deck plans");
     expect(arg.html).toContain("https://x.com/deck17");
     expect(arg.reply_to).toBe("support@ai-travelconcierge.com");
+    // #559 — email_log records the originating conversation so a reply that
+    // References this send threads back to it (lib/email/inbound.ts).
+    expect(arg.template_variables).toEqual({ conversation_id: "cccccccc-dddd-eeee-ffff-000000000000" });
     expect(JSON.parse(res.content).sent).toBe(true);
     expect(res.was_mutating).toBe(true);
   });

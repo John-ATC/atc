@@ -105,6 +105,7 @@ export async function POST(req: Request): Promise<Response> {
       providerMessageId,
       subject: event.data.subject ?? null,
       text: content?.text ?? null,
+      linkedConversationId: resolution.conversation_id,
     });
     if (attach.status === "error") {
       // No inbound_emails row written yet, so the provider retry reprocesses;

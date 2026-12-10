@@ -152,7 +152,7 @@ describe("resend-inbound webhook", () => {
   });
 
   it("references resolution attaches to the CRM timeline BEFORE forwarding, THEN persists", async () => {
-    mockResolution = { method: "references", tenant_id: "t-1", contact_id: "c-1" };
+    mockResolution = { method: "references", tenant_id: "t-1", contact_id: "c-1", conversation_id: "conv-linked" };
     const res = await POST(makeReq(receivedBody()));
     expect(res.status).toBe(200);
     // Attach first so the reply is on the timeline even if the forward is later
@@ -163,6 +163,8 @@ describe("resend-inbound webhook", () => {
     expect(attach.tenant_id).toBe("t-1");
     expect(attach.contact_id).toBe("c-1");
     expect(attach.providerMessageId).toBe("inb-abc");
+    // #559 — the matched email_log row's conversation reaches the attach step.
+    expect(attach.linkedConversationId).toBe("conv-linked");
 
     const fwd = forwardCalls[0] as Record<string, unknown>;
     expect(fwd.to).toBe("support@acme.com");
