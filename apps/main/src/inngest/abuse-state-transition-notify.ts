@@ -150,7 +150,8 @@ export const abuseStateTransitionNotify = inngest.createFunction(
           return { skipped: "no-tenant-admins" };
         }
 
-        const usagePageUrl = `${process.env.NEXT_PUBLIC_APP_URL ?? ""}${PUBLIC_ORIGIN_PATH}`;
+        const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://app.ai-travelconcierge.com";
+        const usagePageUrl = `${appUrl}${PUBLIC_ORIGIN_PATH}`;
 
         const { renderToStaticMarkup } = await import("react-dom/server");
 
@@ -170,7 +171,7 @@ export const abuseStateTransitionNotify = inngest.createFunction(
                 tenant_legal_name: tenantRow.legal_name ?? "Your tenant",
                 tenant_business_address: formatMailingAddress(tenantRow.mailing_address),
                 unsubscribe_url: await buildUnsubscribeUrl({
-                  baseUrl: process.env.NEXT_PUBLIC_APP_URL ?? "",
+                  baseUrl: appUrl,
                   email: admin.email,
                   tenantId: tenantRow.id,
                   category: "transactional",

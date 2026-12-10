@@ -72,4 +72,17 @@ describe("abuse-state-transition-notify — unsubscribe link (#719)", () => {
     const href = /href="([^"]*unsubscribe[^"]*)"/.exec(html)?.[1]?.replace(/&amp;/g, "&");
     await expectLinkUnsubscribes(href, { email: ADMIN.email, tenantId: TENANT_ID });
   });
+
+  it("falls back to the platform origin, never a relative link, when NEXT_PUBLIC_APP_URL is unset", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
+    delete process.env["NEXT_PUBLIC_APP_URL"];
+    await run({
+      name: "abuse.state_transition",
+      data: { tenant_id: TENANT_ID, dimension: "ai_cost", to_state: "warn", usage_event_id: "evt-2" },
+    });
+    expect(mocks.sendEmailArgs).toHaveLength(1);
+    const html = String(mocks.sendEmailArgs[0]!["html"]);
+    const href = /href="([^"]*unsubscribe[^"]*)"/.exec(html)?.[1]?.replace(/&amp;/g, "&");
+    expect(href).toMatch(/^https:\/\/app\.ai-travelconcierge\.com\/api\/email\/unsubscribe\?token=/);
+  });
 });

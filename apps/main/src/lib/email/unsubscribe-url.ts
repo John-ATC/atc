@@ -18,6 +18,9 @@ export async function buildUnsubscribeUrl(args: {
   tenantId: string;
   category: string;
 }): Promise<string> {
+  if (!/^https?:\/\/[^/]/.test(args.baseUrl)) {
+    throw new Error("buildUnsubscribeUrl: baseUrl must be an absolute http(s) URL");
+  }
   const token = await signUnsubscribeToken({
     email: args.email,
     tenant_id: args.tenantId,
