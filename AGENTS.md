@@ -20,7 +20,7 @@ Every session, in this order:
 
 Step 4 is cheap and prevents expensive misreads of context.
 
-> **Triage is manual** (changed 2026-06-27). The old auto-triage-every-session sweep is gone. When the user asks to triage open issues/PRs/security alerts (or types `/triage`), follow `docs/runbooks/triage.md`. Don't run it unprompted.
+> **Triage is manual** (changed 2026-06-27). The old auto-triage-every-session sweep is gone. When the user asks to triage open issues/PRs/security alerts, follow `docs/runbooks/triage.md`. Don't run it unprompted.
 
 -----
 

@@ -10,7 +10,7 @@ Keep the nightly DB-backed suites on the dedicated test/staging database and rec
 
 ## Why this exists
 
-PR #385 (D-112) wired `SUPABASE_DB_URL` into `.github/workflows/nightly-full-test.yml` so the DB-backed Tier-2 suites (RLS, the service-role proxy suite, and the four cross-tenant Inngest probes) actually run instead of silently `describe.skip`-ing.
+History: PR #385 (D-112) wired `SUPABASE_DB_URL` into the pre-2026-10 workflow `.github/workflows/nightly-full-test.yml` (now a frozen record in `ci/legacy-github-workflows/`) so the DB-backed Tier-2 suites (RLS, the service-role proxy suite, and the four cross-tenant Inngest probes) actually run instead of silently `describe.skip`-ing.
 
 D-257 provisioned the dedicated test/staging Supabase project and removed the pre-launch exception that pointed these suites at the prod-serving `atc-main` project. The workflow must continue resolving every `SUPABASE_TEST_*` secret to the dedicated project.
 
@@ -30,12 +30,12 @@ These operations are safe only on the disposable test/staging database. Pointing
 
 ---
 
-## How the workflow consumes the secrets (current wiring — already correct)
+## How the workflow consumed the secrets (history — the pre-2026-10 GitHub workflow)
 
-`.github/workflows/nightly-full-test.yml` reads the dedicated test-project secret names. Their values must remain bound to the test/staging project. Recreating the project requires rotating secret *values*, not rewiring YAML.
+The nightly suites now belong to the GitLab `nightly_full_test` scheduled job (`.gitlab-ci.yml`, `ci/gitlab/nightly-tests.sh`); they are not ported to GitHub Actions yet (#666), and that job's variable wiring has not been re-checked against this section. History: `.github/workflows/nightly-full-test.yml` read the dedicated test-project secret names. Their values must remain bound to the test/staging project. Recreating the project requires rotating secret *values*, not rewiring YAML.
 
 ```yaml
-# .github/workflows/nightly-full-test.yml (job env)
+# history: .github/workflows/nightly-full-test.yml (job env), pre-2026-10
 NEXT_PUBLIC_SUPABASE_URL:      ${{ secrets.SUPABASE_TEST_URL }}
 NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
 SUPABASE_SERVICE_ROLE_KEY:     ${{ secrets.SUPABASE_TEST_SERVICE_KEY }}
@@ -77,7 +77,7 @@ Treat all four values as secrets: paste them straight into the GitHub secret sto
 
 ### 4. Dispatch the nightly once and confirm green
 
-- Trigger `nightly-full-test.yml` via **workflow_dispatch** (Actions tab → the nightly workflow → *Run workflow*).
+- Trigger the nightly once. History: this step was written for `nightly-full-test.yml` via **workflow_dispatch** (Actions tab → the nightly workflow → *Run workflow*), which no longer exists as a live workflow. Today the suites belong to the GitLab `nightly_full_test` job, whose only rule is a pipeline schedule with `ATC_SCHEDULE_KIND=nightly`. Per CLAUDE.md the scheduled jobs run nowhere automatically until #666 ports them, and there is no manual trigger for this job, so this step cannot be carried out as written today.
 - Confirm the run is green end-to-end, specifically that the previously-skipped DB-backed suites (RLS, proxy, the four cross-tenant Inngest probes) now **execute** rather than skip.
 - If `SUPABASE_TEST_DB_URL` was set to a direct-connection string, this is where it fails — re-check the pooler caveat in step 2.
 
@@ -86,7 +86,7 @@ Treat all four values as secrets: paste them straight into the GitHub secret sto
 - [ ] New test project exists in us-east-1 with the prod-matching schema applied.
 - [ ] All four `SUPABASE_TEST_*` secrets resolve to the new project.
 - [ ] `SUPABASE_TEST_DB_URL` is the session-mode pooler URL on port 5432 (not the IPv6 direct connection).
-- [ ] A `workflow_dispatch` nightly run is green, with the DB-backed suites executing (not skipped).
+- [ ] A nightly run started as in step 4 is green, with the DB-backed suites executing (not skipped).
 
 ## Rollback
 

@@ -4,12 +4,12 @@
 
 When a dependency major breaks because an upstream package hasn't caught up (e.g. ESLint 10 removed an API that `eslint-plugin-react` still calls), the fix is a `.github/dependabot.yml` `ignore` to hold the major back. But a Dependabot `ignore` is **permanent and silent** — Dependabot never re-proposes the upgrade, and nothing nudges us when the upstream incompatibility clears. The pinned dependency rots indefinitely and nobody remembers why.
 
-This watch closes that gap: a monthly job polls each gating package's published `peerDependencies` and opens a re-test issue when the blocked major becomes admitted.
+This watch closes that gap: a monthly job (history: see "Workflow" below, nothing runs it on a schedule today) polled each gating package's published `peerDependencies` and opened a re-test issue when the blocked major became admitted.
 
 ## How it works
 
 - **Config:** `.github/dependency-ignore-watch.json` — one entry per watched ignore. Each declares the held-back dep (`ignored`), the major we're avoiding (`blocked_major`), the package whose peer range gates the upgrade (`gated_by`), and which peer key to read (`peer_key`).
-- **Workflow:** `.github/workflows/dependency-ignore-watch.yml` runs `0 8 1 * *` (08:00 UTC, 1st of each month) + `workflow_dispatch`.
+- **Workflow (history):** until 2026-10 `.github/workflows/dependency-ignore-watch.yml` ran `0 8 1 * *` (08:00 UTC, 1st of each month) + `workflow_dispatch`. That file is now a frozen record in `ci/legacy-github-workflows/` and **nothing runs this check on a schedule today**: the GitLab pipeline carries it only as the `dependency_ignore_signal_blocked` blocked-control job (#590), and the scheduled jobs are not ported to GitHub Actions yet (#666).
 - **Script:** `scripts/check-dependency-ignores.ts` fetches each gating package's latest manifest from the npm registry, reads `peerDependencies[peer_key]`, and asks `isBlockerCleared(range, blocked_major)` (range-intersection via `semver`). When cleared, it opens a deterministically-titled issue labeled `dependency-ignore-watch` (idempotent — skips if one is already open).
 
 ## What a "cleared" signal means
@@ -34,7 +34,7 @@ A declared `peerDependencies` range is **upstream's claim** of support, not proo
      "ref": "#<issue/PR>"
    }
    ```
-3. That's it — the next monthly run (or a manual `workflow_dispatch`) picks it up.
+3. That's it — the next run of the check picks it up. Nothing runs it on a schedule today (see above), so run it by hand until #666 ports the job.
 
 ## Running it manually
 

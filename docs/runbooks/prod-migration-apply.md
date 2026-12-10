@@ -9,33 +9,47 @@ migration to prod by hand.
 ## The standing rule
 
 No prod migration or deploy happens without **per-instance operator approval**.
-That approval is the `production` GitHub environment's required-reviewer gate —
-every `deploy-production` run pauses there until a reviewer approves. There is no
-autonomous prod-apply path, by design.
+On the GitLab pipeline that approval is the `deploy_production` job itself: it is
+a manual job (`when: manual`) in the `production` environment, so it does not
+start until the operator plays it. There is no autonomous prod-apply path, by
+design.
 
 ## How it works (the automated path)
 
-Migrations are applied to prod by the `deploy-production` job in
-`.github/workflows/deploy.yml`, as part of a `release/*` deploy:
+Migrations are applied to prod by the GitLab `deploy_production` job
+(`.gitlab-ci.yml`), which runs `ci/gitlab/deploy-production.sh`, as part of a
+`release/x.y.z` pipeline:
 
 1. Cut a release with the `create-release` web pipeline (`ATC_MANUAL_JOB=create-release`,
    `RELEASE_VERSION=x.y.z`). It pushes `release/x.y.z` from `dev` and triggers its pipeline.
-2. The triggered release pipeline runs all CI gates (typecheck, lint, test,
-   secret-scan, cve-scan, rls-snapshot-diff, cross-tenant-probe, contract-tests).
-3. `deploy-production` waits on **all** of those gates directly (#1349). If any
-   gate fails, prod is blocked. The staging path is an **optional** pre-prod
-   layer gated by `STAGING_PIPELINE_ENABLED` (currently `false`, #533). When
-   enabled, `db-copy` holds the non-cancelling `shared-test-db` lock continuously
-   from production copy through staging migration, Vercel deployment, E2E, and
-   the health check that proves the hosted commit equals the release SHA.
-   `deploy-staging` is an always-run exact-SHA receipt: it preserves the required
-   status name and fails when the holder fails, is cancelled, or reports stale
-   provenance. When staging is off both jobs are skipped and do **not** block
-   prod; when it is on and either fails, prod **is** blocked.
-4. `deploy-production` reaches the `production` environment gate and **pauses for
-   operator approval**.
-5. On approval it runs, in order:
-   - `npx supabase db push --include-all --db-url "$DB_URL"` — applies every
+2. The triggered release pipeline holds the jobs `deploy_production` lists in its
+   `needs`: `guards_build`, `typecheck`, `lint`, `unit_tests`, `secret_scan`,
+   `cve_scan`, `contract_tests`, `semgrep_source_analysis`,
+   `gitlab_migration_validation`, `database_isolation` and `deploy_staging`.
+   `database_isolation` and `deploy_staging` are themselves manual jobs on a
+   release pipeline (`when: manual`, `allow_failure: false`), so the operator
+   plays three jobs in order: `database_isolation`, `deploy_staging`, then
+   `deploy_production`.
+3. `deploy_production` waits on **all** of those jobs directly (#1349). If any
+   fails, prod is blocked. Staging is **not** optional on this pipeline: the
+   job's rules offer it only when `STAGING_PIPELINE_ENABLED` is `"true"` on a
+   protected `release/x.y.z` branch, and `ci/gitlab/deploy-production.sh` refuses
+   to run without `deploy_staging`'s receipt for the exact release commit
+   (`ci-receipts/staging.sha`). The job also checks `database_isolation`'s
+   receipt (`ci-receipts/database.sha`) against the release commit first.
+
+   **Where the RLS snapshot diff and the cross-tenant probe run.** The
+   pre-2026-10 GitHub deploy had them as jobs of their own (`rls-snapshot-diff`,
+   `cross-tenant-probe`). Neither name is in `deploy_production`'s `needs`, but
+   both checks still gate production: `database_isolation` runs
+   `ci/gitlab/owned-isolation.sh`, which reaches
+   `ci/gitlab/database-isolation.sh` and, through it, the check list in
+   `ci/gitlab/isolation-checks.mjs`. That list includes `pnpm rls:check`
+   (`scripts/rls-snapshot-diff.ts`), `pnpm grants:check`, the RLS and Stripe
+   webhook integration tests, and `pnpm test:cross-tenant`, among others.
+4. `deploy_production` then **waits for the operator to play it**, as the last of the three manual jobs.
+5. Once played, `ci/gitlab/deploy-production.sh` runs, in order:
+   - `supabase db push --include-all --db-url "$SUPABASE_PROD_DB_URL"` (from `apps/main`) — applies every
      pending migration **and records each in the `schema_migrations` ledger**.
    - `scripts/check-schema-drift.ts --target=main` — fails the deploy if the
      ledger diverges from what the DB actually reports (catches a silent push
@@ -47,9 +61,9 @@ Migrations are applied to prod by the `deploy-production` job in
 Because migration-apply happens *inside* the approved prod deploy, schema changes
 ship with the code that needs them — one approval, one ledger-correct apply.
 
-### Why deploy-production depends on the CI jobs directly
+### Why deploy_production depends on the CI jobs directly
 
-Before #1349, `deploy-production` listed only `deploy-staging` in `needs` and
+History, from the pre-2026-10 GitHub workflow: before #1349, `deploy-production` listed only `deploy-staging` in `needs` and
 relied on `always() && !failure()` to run when staging was skipped. Because
 `failure()` evaluates the whole ancestor chain, a failing CI gate (e.g. the old
 pre-migration grants-drift check, #1350) silently blocked prod — which is what
@@ -64,7 +78,7 @@ the Supabase CLI so the **ledger is recorded**:
 
 ```bash
 # DB_URL = prod connection string. Pull it from the deployed Vercel env / the
-# 'production' GitHub environment secret SUPABASE_PROD_DB_URL. Do NOT echo it.
+# GitLab 'production' environment variable SUPABASE_PROD_DB_URL. Do NOT echo it.
 cd apps/main
 npx supabase db push --include-all --db-url "$DB_URL"
 
@@ -87,9 +101,9 @@ migrations is prohibited.
 
 ## Out-of-band drift detection
 
-`prod-drift-check.yml` (nightly, read-only) diffs prod grants/RLS against the
-committed baselines and opens a deduped `prod-drift` issue on divergence. It's
-decoupled from releases and from `STAGING_PIPELINE_ENABLED`, so manual changes to
+The GitLab `prod_drift` scheduled job (`ci/gitlab/prod-drift.sh`; history: `prod-drift-check.yml` until 2026-10, not ported to GitHub Actions yet, #666) is read-only and was designed to run nightly; per CLAUDE.md the scheduled jobs run nowhere automatically until #666 ports them, so do not assume it ran last night. It diffs prod grants/RLS against the
+committed baselines and fails the scheduled pipeline on divergence, recording a per-check status in `ci-receipts/prod-drift-status.tsv`. It opens no issue: that was the legacy workflow's behaviour. It's
+decoupled from releases and from `STAGING_PIPELINE_ENABLED`, so, when a schedule runs it, manual changes to
 prod surface even when no release is in flight (D-289).
 
 ## Related

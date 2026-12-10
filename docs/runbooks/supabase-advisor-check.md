@@ -1,5 +1,7 @@
 # Supabase Security Advisor CI check
 
+> **Status (2026-12).** The weekly schedule and the issue-opening step described below belonged to the pre-2026-10 GitHub workflow (now `ci/legacy-github-workflows/supabase-advisor-check.yml`). Today the check is the GitLab `supabase_advisor` job, which runs `scripts/check-supabase-advisors.ts`, fails on a finding and opens no issue; the scheduled jobs run nowhere automatically until #666 ports them. Read "weekly", "opens an issue" and "Actions secret" below as history.
+
 Weekly guard that polls the Supabase Security Advisor for the `atc-main` and
 `atc-rag` projects and fails (opening a tracked issue) on any WARN+ finding not
 in the accepted-risk baseline. Closes the gap where project/platform config
@@ -12,7 +14,8 @@ Issue: #1635.
 
 | Piece | Path |
 | --- | --- |
-| Workflow (weekly + manual) | `.github/workflows/supabase-advisor-check.yml` |
+| Job | GitLab `supabase_advisor` scheduled job in `.gitlab-ci.yml`; not ported to GitHub Actions yet (#666) |
+| Workflow (history) | until 2026-10: `.github/workflows/supabase-advisor-check.yml`, now a frozen record in `ci/legacy-github-workflows/` |
 | Check script | `scripts/check-supabase-advisors.ts` |
 | Project config | `.github/supabase-advisor-config.json` |
 | Accepted-risk baseline | `scripts/supabase-advisor-baseline.txt` |

@@ -69,7 +69,7 @@ Today CI runs the **full** test suite on every PR. The shift-left version:
 
 ### Lever 3 — Playwright sharding + don't run unaffected suites
 
-Playwright runs in `e2e.yml` (separate workflow). If it's a required check today, it's a hidden cost; if it's not, the shift-left here is less urgent.
+Playwright ran in `e2e.yml`, a separate workflow (history: that file is now `ci/legacy-github-workflows/e2e.yml`; today the browser job is `e2e_local` in `.github/workflows/integration.yaml`). If it's a required check today, it's a hidden cost; if it's not, the shift-left here is less urgent.
 
 If Playwright IS required:
 - Shard across 4-8 parallel runners (Playwright supports `--shard 1/4` natively).
@@ -86,8 +86,8 @@ Phased so each phase is independently shippable and reversible.
 
 ### Phase 1 — Affected-tests on PR (Lever 1)
 
-- Modify `.github/workflows/ci.yml` to use `pnpm test:affected` on PRs.
-- Add `.github/workflows/nightly-full-test.yml` against `dev` at 03:00 UTC.
+- (History: written against the pre-2026-10 workflows, now frozen in `ci/legacy-github-workflows/`.) Modify `.github/workflows/ci.yml` to use `pnpm test:affected` on PRs.
+- (History, as above.) Add `.github/workflows/nightly-full-test.yml` against `dev` at 03:00 UTC.
 - Add `[full-test]` label handling: if the PR has it, fall back to full suite.
 - Verify: open a dummy PR that should only touch a few tests, confirm CI only runs those.
 
