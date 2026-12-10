@@ -19,6 +19,15 @@ export async function GET(
     const { ctx } = await assertPermission(req, { resource: "bookings.itinerary", action: "read" });
     const { id: bookingId } = await params;
     const svc = createServiceRoleClient();
+    // A booking outside the caller's tenant is not found, rather than "has no itinerary".
+    const { data: booking, error: bookingErr } = await svc
+      .from("bookings")
+      .select("id")
+      .eq("id", bookingId)
+      .eq("tenant_id", ctx.tenant_id)
+      .maybeSingle();
+    if (bookingErr) return dbErrorResponse(bookingErr);
+    if (!booking) return Response.json({ error: "booking_not_found" }, { status: 404 });
     const { data, error } = await svc
       .from("trip_itineraries")
       .select("*")
@@ -26,8 +35,7 @@ export async function GET(
       .eq("booking_id", bookingId)
       .maybeSingle();
     if (error) return dbErrorResponse(error);
-    if (!data) return Response.json({ itinerary: null });
-    return Response.json({ itinerary: data });
+    return Response.json({ itinerary: data ?? null });
   } catch (err) {
     return respondToAuthError(err);
   }

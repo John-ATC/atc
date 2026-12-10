@@ -13,10 +13,17 @@ import { createServiceRoleClient } from "@/lib/db/service-role-client";
 import { safeAwait } from "@/lib/db/safe-mutation";
 import { respondToAuthError } from "@/lib/auth/respond";
 import { tenantOriginFromRequest } from "@/lib/platform-url";
+import { env } from "@/lib/env";
 
 export async function POST(req: Request): Promise<Response> {
   try {
     const { ctx } = await assertPermission(req, { resource: "onboarding", action: "tax_form:start" });
+
+    // §28.15 / issue #1668 — this stage shares the Connect Express flow (D-049) and creates the
+    // same connected account as /api/onboarding/connect/link, so the same pause applies.
+    if (!env().STRIPE_CONNECT_ONBOARDING_ENABLED) {
+      return Response.json({ error: "connect_onboarding_disabled" }, { status: 403 });
+    }
 
     const stripeKey = process.env.STRIPE_SECRET_KEY;
     if (!stripeKey) return Response.json({ error: "stripe_not_configured" }, { status: 500 });

@@ -1,0 +1,62 @@
+[
+  {
+    "route": "/api/auth/consent",
+    "method": "POST",
+    "status": 501,
+    "reason": "Unbuilt stub (spec 7.1): after the permission check the handler returns a fixed 501 body and touches no data."
+  },
+  {
+    "route": "/api/auth/consent-status",
+    "method": "GET",
+    "status": 501,
+    "reason": "Unbuilt stub (spec 7.1): after the permission check the handler returns a fixed 501 body and touches no data."
+  },
+  {
+    "route": "/api/rag/batch-submit",
+    "method": "POST",
+    "status": 501,
+    "reason": "Unbuilt stub (spec 7.8): after the permission check the handler returns a fixed 501 body and touches no data."
+  },
+  {
+    "route": "/api/rag/chunks",
+    "method": "GET",
+    "status": 501,
+    "reason": "Unbuilt stub (spec 7.8): after the permission check the handler returns a fixed 501 body and touches no data."
+  },
+  {
+    "route": "/api/rag/chunks/[id]",
+    "method": "PATCH",
+    "status": 501,
+    "reason": "Unbuilt stub (spec 7.8): after the permission check the handler returns a fixed 501 body and touches no data."
+  },
+  {
+    "route": "/api/rag/submit",
+    "method": "POST",
+    "status": 501,
+    "reason": "Unbuilt stub (spec 7.8): after the permission check the handler returns a fixed 501 body and touches no data."
+  },
+  {
+    "route": "/api/integrations/gmail/connect",
+    "method": "POST",
+    "status": 501,
+    "reason": "The Gmail OAuth start flow is not built (spec 23.9): after the permission check the handler returns a fixed 501 pointing at the setup runbook and touches no data."
+  },
+  {
+    "route": "/api/auth/signout",
+    "method": "POST",
+    "status": 204,
+    "reason": "Ends the caller's own session and clears its cookies; the handler takes no identifier and a 204 carries no body to inspect."
+  },
+  {
+    "route": "/api/memory",
+    "method": "DELETE",
+    "status": 204,
+    "reason": "Clears the caller's own memory row, keyed by the session's tenant and user; the handler takes no identifier and a 204 carries no body to inspect."
+  },
+  {
+    "route": "/api/security/csp-report",
+    "method": "POST",
+    "status": 204,
+    "reason": "Public browser telemetry sink that never reads the database; it answers every report with a body-less 204."
+  }
+]

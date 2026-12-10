@@ -19,8 +19,9 @@ export const providerInputs = Object.freeze([
   "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY",
   "GITHUB_APP_INSTALLATION_ID", "GITHUB_REPO_OWNER", "GITHUB_REPO_NAME",
 ]);
-// The discard port: no service of this job binds it.
-export const unreachableInngest = "http://127.0.0.1:9";
+// The launcher's own event sink (startEventSink): it acknowledges and discards.
+export const inngestSinkPort = 18288;
+export const localInngest = `http://127.0.0.1:${inngestSinkPort}`;
 const graphInputs = ["MICROSOFT_GRAPH_CLIENT_ID", "MICROSOFT_GRAPH_CLIENT_SECRET"];
 
 /** File variables contain paths; expand only the explicitly named PEM input. */
@@ -139,9 +140,18 @@ export function makeEnvironment(source) {
     // The apps answer on one address; a tenant is reached by its Host under this domain.
     CROSS_TENANT_TENANT_HOST_SUFFIX: "localhost",
     // The probe reaches routes that send events. Whatever key was supplied, the client's event
-    // and API endpoints are a local port nothing listens on, so a send fails inside the job.
-    INNGEST_BASE_URL: unreachableInngest, INNGEST_EVENT_API_BASE_URL: unreachableInngest,
-    INNGEST_API_BASE_URL: unreachableInngest,
+    // and API endpoints are the launcher's sink, so a send succeeds and goes nowhere (#696: a
+    // route whose send failed answered 500, which the probe cannot tell from a real fault).
+    INNGEST_BASE_URL: localInngest, INNGEST_EVENT_API_BASE_URL: localInngest,
+    INNGEST_API_BASE_URL: localInngest,
+    // Each webhook refuses an unsigned call only once its secret exists; without one it answers
+    // 500. Nothing outside the job knows these values, so nothing can sign for them.
+    RESEND_WEBHOOK_SECRET: `whsec_${randomBytes(32).toString("base64")}`,
+    RESEND_INBOUND_WEBHOOK_SECRET: `whsec_${randomBytes(32).toString("base64")}`,
+    GMAIL_PUBSUB_AUDIENCE: "http://127.0.0.1:3000/api/webhooks/gmailpubsub",
+    // The stored Stripe account is a test-mode one without Connect: creating a connected account
+    // there fails, and the job has no business creating provider accounts anyway.
+    STRIPE_CONNECT_ONBOARDING_ENABLED: "false",
     APP_BASE_URL: "http://127.0.0.1:3000", NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
     MAIN_APP_URL: "http://127.0.0.1:3000", RAG_SERVICE_URL: "http://127.0.0.1:3001",
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_RAG_URL: "http://127.0.0.1:54322",

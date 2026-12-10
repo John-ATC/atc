@@ -19,6 +19,16 @@ export async function GET(
     const db = tenantClient(ctx);
     const { id: groupId } = await params;
 
+    // The repair below writes a forums row for this group id, so the group is resolved in the
+    // caller's tenant first.
+    const { data: group, error: groupErr } = await db
+      .from("groups")
+      .select("id")
+      .eq("id", groupId)
+      .maybeSingle();
+    if (groupErr) return dbErrorResponse(groupErr);
+    if (!group) return Response.json({ error: "not_found" }, { status: 404 });
+
     const { data: forum, error } = await db
       .from("forums")
       // #1190: coordinator lives on the linked group, not on forums.

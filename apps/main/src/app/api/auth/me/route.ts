@@ -11,28 +11,22 @@
 
 import { assertPermission, ConsentPendingError } from "@/lib/auth/assert-permission";
 import { respondToAuthError } from "@/lib/auth/respond";
-import { createRequestScopedClient } from "@/lib/auth/ssr-client";
+import { tenantClient } from "@/lib/db/tenant-client";
 
 export async function GET(req: Request): Promise<Response> {
   try {
-    const { user } = await assertPermission(req, {
+    const { ctx, user } = await assertPermission(req, {
       resource: "me",
       action: "get",
     });
 
-    // Past the consent gate — pull the display fields. RLS on `users`
-    // permits a user to SELECT their own row by auth_user_id. The
-    // assertPermission call above instantiates its own request-scoped
-    // client; we open a second one here for the profile read. Acceptable
-    // — both are cheap cookie-parse + same-cookie SELECTs — but a future
-    // refactor that has assertPermission return the client would let us
-    // drop the second instantiation.
-    const supabase = createRequestScopedClient(req);
-    const { data: row, error: rowErr } = await supabase
+    // Past the consent gate — pull the display fields for the caller's own row. The identity
+    // comes from assertPermission, so this works for a bearer caller as well as a cookie one:
+    // a request-scoped client has no session for a bearer token and reads as `anon`.
+    const { data: row, error: rowErr } = await tenantClient(ctx)
       .from("users")
       .select("email, first_name, last_name")
       .eq("auth_user_id", user.auth_user_id)
-      .eq("tenant_id", user.tenant_id)
       .maybeSingle();
     // Fail loud on a DB error — @supabase/supabase-js v2 does not throw,
     // and a swallowed error would 200 with null display fields and look

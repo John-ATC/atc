@@ -9,7 +9,7 @@ import { dbErrorResponse } from "@/lib/api/db-error-response";
 
 const COLUMNS =
   "id, tenant_id, amount_cents, status, hold_release_at, commission_id, " +
-  "payout_intent, created_at, updated_at";
+  "payout_intent, created_at";
 
 const QuerySchema = z.object({
   status: z

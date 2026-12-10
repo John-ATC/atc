@@ -31,6 +31,7 @@ import {
   type TenantResourceIds,
 } from "./fixtures/cross-tenant-setup";
 import allowlist from "./cross-tenant-allowlist.json";
+import expectedAnswers from "./cross-tenant-expected.json";
 import { healthSignature, verifyOwnedHealth } from "../../ci/gitlab/owned-isolation-provenance.mjs";
 
 const API_ROOT = join(process.cwd(), "apps", "main", "src", "app", "api");
@@ -59,6 +60,16 @@ const exemptRoutes = new Set(
 function isAllowlisted(entry: RouteEntry): boolean {
   return exemptRoutes.has(`${entry.method}:${entry.path}`);
 }
+
+// Unlike the allowlist, these routes ARE probed. Each names the one answer that is correct for a
+// stated reason and that the generic rules cannot verify: a stub's fixed 501, or a 204 that by
+// definition carries no body. Any other answer fails as a stale entry, so a stub that gains a real
+// handler cannot keep its exemption.
+type ExpectedAnswer = AllowlistEntry & { status: number };
+const EXPECTED_STATUSES = [204, 501];
+const expectedByRoute = new Map(
+  (expectedAnswers as ExpectedAnswer[]).map((entry) => [`${entry.method}:${entry.route}`, entry]),
+);
 
 function routeUrl(
   appBaseUrl: string,
@@ -93,6 +104,9 @@ function makeRequest(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
+    // A JSON content type with no body is malformed: the handler stops in its parser, before the
+    // permission and data paths this probe exists to exercise (#696).
+    ...(["POST", "PUT", "PATCH"].includes(entry.method) ? { body: "{}" } : {}),
   });
 }
 
@@ -291,6 +305,16 @@ async function probeFailure(
   requestTargetsKnownTenantAResource: boolean,
   knownTenantAIdentifiers: Set<string>,
 ): Promise<string | undefined> {
+  const expected = expectedByRoute.get(`${route.method}:${route.path}`);
+  if (expected) {
+    if (response.status !== expected.status) {
+      return `STALE EXPECTATION: ${route.method} ${route.path} returned ${response.status}; cross-tenant-expected.json says ${expected.status}`;
+    }
+    if (containsKnownIdentifier(await response.text(), knownTenantAIdentifiers)) {
+      return `CROSS-TENANT LEAK: ${route.method} ${route.path} returned a known tenant-A identifier`;
+    }
+    return undefined;
+  }
   if (response.status >= 500) {
     return `SERVER ERROR: ${route.method} ${route.path} returned ${response.status}`;
   }
@@ -346,6 +370,7 @@ function matchingTenantResourceId(
   if (route.path.startsWith("/api/bookings/[id]")) return resourceIds.booking;
   if (route.path.startsWith("/api/chat/conversations/[id]")) return resourceIds.conversation;
   if (route.path.startsWith("/api/crm/contacts/[id]")) return resourceIds.contact;
+  if (route.path.startsWith("/api/groups/[id]")) return resourceIds.group;
   return undefined;
 }
 
@@ -354,7 +379,9 @@ async function probeTenantIsolationRoutes(
   routes: RouteEntry[],
   fixtures: CrossTenantFixtures,
   fetchProbe: typeof fetch = fetch,
+  readTenantARows: () => Promise<Record<string, unknown>> = async () => ({}),
 ): Promise<string[]> {
+  const rowsBefore = await readTenantARows();
   await requireTenantOwnBookingRead(
     appBaseUrl,
     fixtures.tenantB.resourceIds.booking,
@@ -378,6 +405,14 @@ async function probeTenantIsolationRoutes(
       fetchProbe,
     );
     if (failure) failures.push(failure);
+  }
+  const rowsAfter = await readTenantARows();
+  for (const [table, row] of Object.entries(rowsBefore)) {
+    if (row === null) {
+      failures.push(`FIXTURE MISSING: tenant A's seeded ${table} row was not there before the probe`);
+    } else if (JSON.stringify(row) !== JSON.stringify(rowsAfter[table])) {
+      failures.push(`CROSS-TENANT WRITE: tenant A's seeded ${table} row changed while tenant B probed`);
+    }
   }
   return failures;
 }
@@ -580,6 +615,7 @@ describe("Route enumerator", () => {
         booking: `${prefix}-booking`,
         conversation: `${prefix}-conversation`,
         contact: `${prefix}-contact`,
+        group: `${prefix}-group`,
       },
     });
     const fixtures: CrossTenantFixtures = {
@@ -798,11 +834,68 @@ describe("Route enumerator", () => {
     )).resolves.toMatch(/network down/);
   });
 
+  it("sends mutating methods a well-formed empty JSON object and other methods no body", async () => {
+    const route = (method: RouteEntry["method"]): RouteEntry => ({
+      method, path: "/api/tasks", hasParam: false, filePath: "apps/main/src/app/api/tasks/route.ts",
+    });
+    for (const method of ["POST", "PUT", "PATCH"] as const) {
+      expect(await makeRequest(route(method), undefined, "t", "https://app.example.test").text()).toBe("{}");
+    }
+    for (const method of ["GET", "DELETE"] as const) {
+      expect(makeRequest(route(method), undefined, "t", "https://app.example.test").body).toBeNull();
+    }
+  });
+
+  it("holds an expected answer to its exact status, and never lets it excuse tenant-A data", async () => {
+    const known = new Set(["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]);
+    const routes = enumerateRoutes(API_ROOT);
+    for (const entry of expectedAnswers as ExpectedAnswer[]) {
+      expect(EXPECTED_STATUSES, `${entry.method} ${entry.route}`).toContain(entry.status);
+      expect(entry.reason.length, `${entry.method} ${entry.route}`).toBeGreaterThan(40);
+      const route = routes.find((candidate) => candidate.method === entry.method && candidate.path === entry.route);
+      expect(route, `${entry.method} ${entry.route} is not a route`).toBeDefined();
+      expect(isAllowlisted(route!)).toBe(false);
+      // No expectation may sit on a route the probe aims at a tenant-A resource.
+      expect(matchingTenantResourceId(route!, { booking: "b", conversation: "c", contact: "k", group: "g" })).toBeUndefined();
+
+      const answer = (status: number, body: string | null = null) => probeFailure(route!, new Response(body, { status }), false, known);
+      await expect(answer(entry.status)).resolves.toBeUndefined();
+      await expect(answer(entry.status === 204 ? 200 : 204)).resolves.toMatch(/STALE EXPECTATION/);
+      await expect(answer(500, "x")).resolves.toMatch(/STALE EXPECTATION/);
+      if (entry.status !== 204) {
+        await expect(answer(entry.status, `{"id":"${[...known][0]}"}`)).resolves.toMatch(/known tenant-A identifier/);
+      }
+    }
+    expect(expectedByRoute.size).toBe((expectedAnswers as ExpectedAnswer[]).length);
+  });
+
+  it("reports a tenant-A row that changed or was never seeded, whatever the responses said", async () => {
+    const tenant = (prefix: string): TenantFixture => ({
+      tenantId: `${prefix}-tenant`, userId: `${prefix}-user`, sessionToken: `${prefix}-token`, knownIds: [`${prefix}-tenant`],
+      resourceIds: { booking: `${prefix}-booking`, conversation: `${prefix}-conversation`, contact: `${prefix}-contact`, group: `${prefix}-group` },
+    });
+    const fixtures: CrossTenantFixtures = { tenantA: tenant("tenant-a"), tenantB: tenant("tenant-b") };
+    const ownBooking: typeof fetch = async () => Response.json({ booking: { id: "tenant-b-booking" } });
+    const reads = (...snapshots: Record<string, unknown>[]) => async () => snapshots.shift()!;
+    const forum = { id: "forum-a", tenant_id: "tenant-a-tenant" };
+
+    await expect(probeTenantIsolationRoutes("https://app.example.test", [], fixtures, ownBooking,
+      reads({ forums: forum, groups: { id: "g" } }, { forums: { ...forum }, groups: { id: "g" } }))).resolves.toEqual([]);
+    await expect(probeTenantIsolationRoutes("https://app.example.test", [], fixtures, ownBooking,
+      reads({ forums: forum, groups: { id: "g" } }, { forums: { ...forum, tenant_id: "tenant-b-tenant" }, groups: { id: "g" } })))
+      .resolves.toEqual(["CROSS-TENANT WRITE: tenant A's seeded forums row changed while tenant B probed"]);
+    await expect(probeTenantIsolationRoutes("https://app.example.test", [], fixtures, ownBooking,
+      reads({ forums: forum }, { forums: null }))).resolves.toEqual([expect.stringMatching(/CROSS-TENANT WRITE.*forums/)]);
+    await expect(probeTenantIsolationRoutes("https://app.example.test", [], fixtures, ownBooking,
+      reads({ forums: null }, { forums: null }))).resolves.toEqual([expect.stringMatching(/FIXTURE MISSING.*forums/)]);
+  });
+
   it("targets seeded IDs only on their matching route families", () => {
     const resourceIds = {
       booking: "tenant-a-booking",
       conversation: "tenant-a-conversation",
       contact: "tenant-a-contact",
+      group: "tenant-a-group",
     };
     const route = (path: string): RouteEntry => ({
       method: "GET",
@@ -817,6 +910,8 @@ describe("Route enumerator", () => {
       .toBe(resourceIds.conversation);
     expect(matchingTenantResourceId(route("/api/crm/contacts/[id]/timeline"), resourceIds))
       .toBe(resourceIds.contact);
+    expect(matchingTenantResourceId(route("/api/groups/[id]/forum"), resourceIds))
+      .toBe(resourceIds.group);
     expect(matchingTenantResourceId(route("/api/quotes/[id]"), resourceIds))
       .toBeUndefined();
   });
@@ -828,6 +923,8 @@ describe("Route enumerator", () => {
       bookingId: "booking-a",
       convId: "conversation-a",
       contactId: "contact-a",
+      groupId: "group-a",
+      forumId: "forum-a",
     };
     expect(tenantFixtureEvidence(seed, "auth-user-a")).toEqual({
       knownIds: [
@@ -837,11 +934,14 @@ describe("Route enumerator", () => {
         "booking-a",
         "conversation-a",
         "contact-a",
+        "group-a",
+        "forum-a",
       ],
       resourceIds: {
         booking: "booking-a",
         conversation: "conversation-a",
         contact: "contact-a",
+        group: "group-a",
       },
     });
   });
@@ -872,7 +972,7 @@ describe("Cross-tenant probe", () => {
     const hosted = await requireLiveAppHealth(APP_BASE_URL, fetch, process.env.ATC_OWNED_ISOLATION === "true");
     console.info(sharedHostObservation(hosted));
 
-    const { setupCrossTenantFixtures } =
+    const { setupCrossTenantFixtures, tenantASeededRows } =
       await import("./fixtures/cross-tenant-setup");
     const fixtures = await setupCrossTenantFixtures(SUPABASE_URL, SERVICE_KEY);
     const owned = process.env.ATC_OWNED_ISOLATION === "true";
@@ -882,6 +982,7 @@ describe("Cross-tenant probe", () => {
       routes,
       fixtures,
       owned ? recoveringFetch(send, () => awaitOwnedRuntime(APP_BASE_URL)) : send,
+      () => tenantASeededRows(SUPABASE_URL, SERVICE_KEY),
     );
 
     if (failures.length > 0) {
