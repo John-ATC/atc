@@ -12,6 +12,7 @@
 // point (when converting from rate × fare to cents). This is big.js default.
 
 import Big from "big.js";
+import { z } from "zod";
 
 // ── Brand types ──────────────────────────────────────────────────────────────
 
@@ -86,6 +87,28 @@ export function dollarsToCents(dollars: number | string): Cents {
 export function fromCents(cents: Cents | bigint): string {
   return new Big(cents.toString()).div(100).toFixed(2);
 }
+
+/**
+ * Product ruling (#616): only 2-decimal currencies are supported. Every stored
+ * `*_cents` column and every `fromCents` display path assumes a /100 scale, so
+ * zero- and three-decimal currencies (JPY, KRW, KWD, ...) are rejected at input
+ * rather than converted. This is the guard against a fifth `/100`-with-prefix
+ * site misrendering: such a currency can never be stored. Exponent comes from
+ * Intl's CLDR data, same as `formatCents`.
+ */
+export function isTwoDecimalCurrency(code: string): boolean {
+  try {
+    const fmt = new Intl.NumberFormat("en-US", { style: "currency", currency: code.toUpperCase() });
+    return fmt.resolvedOptions().maximumFractionDigits === 2;
+  } catch {
+    return false;
+  }
+}
+
+/** Zod schema for an accepted currency code on write paths (#616). */
+export const twoDecimalCurrencySchema = z
+  .string()
+  .refine(isTwoDecimalCurrency, { message: "Unsupported currency: only 2-decimal ISO-4217 currencies are supported" });
 
 /**
  * Canonical display formatter for an integer amount in a currency's MINOR units —

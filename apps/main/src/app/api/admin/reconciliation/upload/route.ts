@@ -17,6 +17,7 @@
 
 import { instrumentedClaudeCall } from "@/lib/ai/call-wrapper";
 import { z } from "zod";
+import { twoDecimalCurrencySchema } from "@/lib/money";
 import { withPlatformAdminAudit } from "@/lib/db/platform-admin-client";
 import { createServiceRoleClient } from "@/lib/db/service-role-client";
 import { writeAuditLog } from "@/lib/audit/write";
@@ -30,7 +31,7 @@ const REVIEW_HOLD_THRESHOLD_CENTS = 5000n;
 const ParsedLineItemSchema = z.object({
   provider_booking_ref: z.string(),
   received_amount_cents: z.number().int(),
-  currency: z.string().default("USD"),
+  currency: twoDecimalCurrencySchema.default("USD"),
   description: z.string().optional(),
 });
 

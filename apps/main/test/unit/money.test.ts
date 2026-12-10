@@ -319,3 +319,16 @@ describe("toRate (brand factory, range guard)", () => {
     expect(() => toRate(1.0001)).toThrow(RangeError);
   });
 });
+
+describe("two-decimal currency guard (#616)", () => {
+  it("rejects zero- and three-decimal currencies, which every /100 display path would misrender", async () => {
+    const { isTwoDecimalCurrency, twoDecimalCurrencySchema } = await import("@/lib/money");
+    for (const c of ["JPY", "KRW", "VND", "KWD", "BHD", "jpy", "XXXX", ""]) {
+      expect(isTwoDecimalCurrency(c)).toBe(false);
+      expect(twoDecimalCurrencySchema.safeParse(c).success).toBe(false);
+    }
+    for (const c of ["USD", "EUR", "GBP", "cad"]) {
+      expect(twoDecimalCurrencySchema.safeParse(c).success).toBe(true);
+    }
+  });
+});

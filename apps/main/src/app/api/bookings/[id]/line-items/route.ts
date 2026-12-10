@@ -1,6 +1,7 @@
 // BP40 §40.5 — Per-booking line items: list + create.
 
 import { z } from "zod";
+import { twoDecimalCurrencySchema } from "@/lib/money";
 import { assertPermission } from "@/lib/auth/assert-permission";
 import { tenantClient } from "@/lib/db/tenant-client";
 import { createServiceRoleClient } from "@/lib/db/service-role-client";
@@ -21,7 +22,7 @@ const LineItemCreateSchema = z.object({
   supplier_net_cents: z.number().int().nonnegative().optional(),
   commissionable: z.boolean().optional(),
   commission_rate: z.number().min(0).max(1).optional(),
-  currency: z.string().optional(),
+  currency: twoDecimalCurrencySchema.optional(),
   status: z.enum(LINE_ITEM_STATUSES).optional(),
   item_details: z.record(z.string(), z.unknown()).optional(),
   include_in_itinerary: z.boolean().optional(),

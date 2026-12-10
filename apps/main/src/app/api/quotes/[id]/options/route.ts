@@ -4,6 +4,7 @@
 // POST — add a new option (enforces tier max + auto-assigns next index)
 
 import { z } from "zod";
+import { twoDecimalCurrencySchema } from "@/lib/money";
 import { assertPermission } from "@/lib/auth/assert-permission";
 import { tenantClient } from "@/lib/db/tenant-client";
 import { createServiceRoleClient } from "@/lib/db/service-role-client";
@@ -27,7 +28,7 @@ const OptionCreateSchema = z.object({
   commissionable_fare_cents: z.number().int().nonnegative().optional(),
   non_commissionable_total_cents: z.number().int().nonnegative().optional(),
   total_amount_cents: z.number().int().nonnegative().optional(),
-  currency: z.string().optional(),
+  currency: twoDecimalCurrencySchema.optional(),
   line_items: z.array(z.unknown()).optional(),
   is_recommended: z.boolean().optional(),
   option_notes: z.string().optional(),
