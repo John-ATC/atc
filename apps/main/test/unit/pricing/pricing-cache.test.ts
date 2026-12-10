@@ -90,7 +90,7 @@ describe("readPriceQuote — cache miss", () => {
 // ── readPriceQuote — single cabin ────────────────────────────────────────────
 
 describe("readPriceQuote — single cabin hit", () => {
-  const FETCHED = "2026-08-14T10:00:00.000Z"; // ~30h ago = fresh (< 72h default)
+  const FETCHED = "2026-08-14T10:00:00.000Z"; // fixed instant, only echoed back as fetchedAt; freshness is covered below
 
   it("assembles a CachedPriceQuote from one row", async () => {
     const db = makeDb([
