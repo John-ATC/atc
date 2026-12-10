@@ -1,7 +1,7 @@
 // §25.5 — Sentry PII scrubber: redacts PII at any depth, strips PII
-// query params, drops cookies header, drops request body.
+// query params, allow-lists headers, drops cookies, IPs and request bodies.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { scrubPii, stripQueryParams } from "@/lib/sentry/pii-scrubber";
 
 describe("scrubPii — recursive redaction", () => {
@@ -287,10 +287,191 @@ describe("scrubPii — access tokens in URL paths, fragments and headers", () =>
           "x-csrf-token": "s3cret",
           "x-supabase-auth": "s3cret",
           "user-agent": "test",
+          "x-user-email": "someone@example.test",
           "svix-id": "msg_1",
         },
       },
     }) as { request: { headers: Record<string, string> } };
-    expect(out.request.headers).toEqual({ "user-agent": "test", "svix-id": "msg_1" });
+    // Allow-list: a header the scrubber does not know is dropped too.
+    expect(out.request.headers).toEqual({ "user-agent": "test" });
+  });
+});
+
+// #640 — the SDK also copies request headers onto the http.server span of every
+// transaction, one attribute per header and one per cookie, e.g.
+// http.request.header.cookie.<cookie name>. They never pass through a `headers`
+// object, so they need their own allow-list check.
+describe("scrubPii — request data on transaction span attributes", () => {
+  function transaction(data: Record<string, unknown>) {
+    return {
+      type: "transaction",
+      contexts: { trace: { data } },
+      spans: [{ description: "GET /x", data: { ...data } }],
+    };
+  }
+
+  it("drops cookie, credential and unknown header attributes, keeps allow-listed ones", () => {
+    const out = scrubPii(
+      transaction({
+        "http.request.header.cookie._ms_pending_email": "someone%40example.test",
+        "http.request.header.cookie.atc_attribution_pending": "cookie-value-a",
+        "http.request.header.authorization": "Bearer value-b",
+        "http.request.header.x_api_key": "value-c",
+        "http.request.header.x_user_email": "someone@example.test",
+        "http.request.header.baggage": "sentry-transaction=GET%20%2Fq%2Fvalue-d",
+        "http.response.header.set_cookie.sid": "value-e",
+        "http.request.header.user_agent": "test-agent",
+        "http.request.header.accept_language": "en",
+        "http.request.header.referer": "https://app.example.test/q/value-f",
+        "http.method": "GET",
+      }),
+    ) as ReturnType<typeof transaction>;
+    const expected = {
+      "http.request.header.user_agent": "test-agent",
+      "http.request.header.accept_language": "en",
+      "http.request.header.referer": "https://app.example.test/q/[redacted]",
+      "http.method": "GET",
+    };
+    expect(out.contexts.trace.data).toEqual(expected);
+    expect(out.spans[0]!.data).toEqual(expected);
+  });
+
+  it("drops client IP addresses", () => {
+    const out = scrubPii({
+      ...transaction({
+        "http.client_ip": "192.0.2.10",
+        "client.address": "192.0.2.10",
+        "net.peer.ip": "192.0.2.10",
+        "network.peer.address": "192.0.2.10",
+        "http.method": "GET",
+      }),
+      user: { ip_address: "192.0.2.10", id: "u1" },
+    });
+    expect(JSON.stringify(out)).not.toContain("192.0.2.10");
+    expect(JSON.stringify(out)).toContain('"http.method":"GET"');
+    expect(JSON.stringify(out)).toContain('"id":"u1"');
+  });
+
+  it("drops request bodies: request.data with or without method, and body attributes", () => {
+    const out = scrubPii({
+      request: { url: "/api/x", data: '{"note":"body-value"}' },
+      contexts: { trace: { data: { "http.request.body.data": '{"note":"body-value"}', "http.method": "POST" } } },
+    });
+    expect(JSON.stringify(out)).not.toContain("body-value");
+    expect(out).toEqual({
+      request: { url: "/api/x" },
+      contexts: { trace: { data: { "http.method": "POST" } } },
+    });
+  });
+});
+
+// A URL carried inside another URL's parameter (the proxy's ?return=, the
+// reauth page's redirect_to, OAuth next=) is percent-encoded once per hop.
+describe("scrubPii — encoded URLs nested in redirect parameters", () => {
+  const inner = "/q/value-g?token=value-h&page=2";
+  const once = encodeURIComponent(inner);
+  const twice = encodeURIComponent(`/auth/reauth?return=${once}`);
+
+  it.each([
+    ["once", `return=${once}`],
+    ["twice", `next=${twice}`],
+  ])("redacts tokens encoded %s in every place a URL rides", (_label, query) => {
+    const out = scrubPii({
+      transaction: `GET /auth/reauth?${query}`,
+      request: { url: `https://app.example.test/auth/reauth?${query}`, query_string: query },
+      contexts: {
+        trace: {
+          data: {
+            "url.full": `https://app.example.test/auth/reauth?${query}`,
+            "http.target": `/auth/reauth?${query}`,
+            "url.query": query,
+          },
+        },
+      },
+      breadcrumbs: [{ category: "navigation", data: { from: `/auth/reauth?${query}`, to: "/home" } }],
+    });
+    const json = JSON.stringify(out);
+    expect(json).not.toContain("value-g");
+    expect(json).not.toContain("value-h");
+    expect(json).toContain("page");
+    expect(json).toContain("/home");
+  });
+
+  it("does not touch an encoded look-alike path", () => {
+    const query = `return=${encodeURIComponent("/quotes/123")}`;
+    expect(scrubPii({ url: `/auth/reauth?${query}` })).toEqual({ url: `/auth/reauth?${query}` });
+  });
+});
+
+describe("scrubPii — query strings and fragments in every form", () => {
+  it("scrubs object and pair values, not just PII keys", () => {
+    const out = scrubPii({
+      a: { query_string: { return: "/i/value-i", page: "2" } },
+      b: { query_string: [["next", "/x?code=value-j"], ["page", "2"]] },
+    });
+    const json = JSON.stringify(out);
+    expect(json).not.toContain("value-i");
+    expect(json).not.toContain("value-j");
+    expect(out).toEqual({
+      a: { query_string: { return: "/i/[redacted]", page: "2" } },
+      b: { query_string: [["next", "/x?code=%5Bredacted%5D"], ["page", "2"]] },
+    });
+  });
+
+  it("redacts credentials in a bare fragment attribute", () => {
+    const out = scrubPii({
+      data: { "http.fragment": "access_token=value-k&type=magiclink", "url.fragment": "#otp=value-l" },
+    }) as { data: Record<string, string> };
+    expect(out.data["http.fragment"]).toBe("access_token=%5Bredacted%5D&type=magiclink");
+    expect(out.data["url.fragment"]).toBe("#otp=%5Bredacted%5D");
+  });
+});
+
+// beforeBreadcrumb receives console arguments before the SDK normalises them.
+describe("scrubPii — console breadcrumb arguments keep their values", () => {
+  it("converts Error, Date, Map, Set and URL arguments like the SDK, scrubbed", () => {
+    const err = new Error("failed at /q/value-m");
+    const out = scrubPii({
+      category: "console",
+      data: {
+        arguments: [
+          err,
+          new Date(0),
+          new Map<string, unknown>([["path", "/q/value-n"], ["email", "someone@example.test"], ["n", 1]]),
+          new Set(["/i/value-o"]),
+          new URL("https://app.example.test/q/value-p?x=1"),
+          new Date(Number.NaN),
+        ],
+      },
+    }) as { data: { arguments: unknown[] } };
+    expect(out.data.arguments).toEqual([
+      { name: "Error", message: "failed at /q/[redacted]", stack: expect.stringContaining("Error: failed at /q/[redacted]") },
+      "1970-01-01T00:00:00.000Z",
+      { path: "/q/[redacted]", email: "[redacted]", n: 1 },
+      ["/i/[redacted]"],
+      "https://app.example.test/q/[redacted]?x=1",
+      null,
+    ]);
+    expect(JSON.stringify(out)).not.toMatch(/value-[mnop]/);
+  });
+});
+
+describe("scrubPii — a scrub failure is reported", () => {
+  it("warns once (without the event) when it drops an event", async () => {
+    vi.resetModules();
+    const { scrubPii: fresh } = await import("@/lib/sentry/pii-scrubber");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const event = {};
+    Object.defineProperty(event, "boom", {
+      enumerable: true,
+      get() {
+        throw new Error("getter failed");
+      },
+    });
+    expect(fresh(event)).toBeNull();
+    expect(fresh(event)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]).toEqual(["[sentry] PII scrubber failed; event dropped"]);
+    warn.mockRestore();
   });
 });
