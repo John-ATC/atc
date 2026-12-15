@@ -1,5 +1,7 @@
 # Cancel Before Production
 
+> **Not live: nothing described here exists yet (#665, D-411).** There is no `production-deploy` job and no production approval gate in any GitHub Actions workflow today. `.github/workflows/release.yaml` (part 1) only creates `release/x.y.z`, tags, checks the merge-back, syncs Inngest and deploys the RAG beta, each started by hand; the main-app production deploy (part 2) is not built, and a production release is a manual, operator-approved procedure. Until part 2 lands, "cancelling before production" means the operator does not take the manual production step. Read the steps below as the intended design, not as something to click. Status: `docs/cicd/github-actions-port.md`.
+
 ## When to use this runbook
 
 Use this runbook when a release pipeline has completed staging successfully and is now **paused at the production approval gate** — but you have decided not to proceed. This is the right choice when staging E2E tests passed but a last-minute issue was found (a manual QA finding, a bad monitoring signal, a stakeholder hold), and you want to stop the deployment before it reaches production users. Staging retains the new code for continued debugging; nothing is deployed to production.

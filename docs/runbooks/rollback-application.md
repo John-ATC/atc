@@ -1,5 +1,7 @@
 # Rollback Application
 
+> **Releases are manual until the release workflow is live (#665, D-411).** The Vercel rollback below does not depend on the pipeline and works as written. The follow-up release steps do: no pipeline creates a release branch, deploys or tags automatically, and `main` is not moved. Status: `docs/cicd/github-actions-port.md`.
+
 ## When to use this runbook
 
 Use this runbook when a production deployment has introduced a critical regression — broken functionality, elevated error rates, failed health checks — and you need to restore service immediately by reverting to the previous known-good deployment. This is the fastest path to recovery: Vercel retains all prior deployments and can promote any of them to production in seconds without a code push or pipeline run.
@@ -103,8 +105,8 @@ The rollback is confirmed when:
    git checkout -b feature/fix-<short-description>
    ```
 
-3. Apply the fix on the new branch and follow the normal PR → CI → release branch → pipeline path.
+3. Apply the fix on the new branch and follow the normal PR → CI path into `dev`. The release that follows is manual and operator-approved until the release workflow is live (#665, D-411).
 
-4. Tag the fix release with the next version number (`v0.3.2`, etc.). The pipeline creates the tag automatically on a successful production deploy.
+4. Tag the fix release with the next version number (`v0.3.2`, etc.). No pipeline tags automatically yet: the `tag_release` action of `.github/workflows/release.yaml` is started by hand, after the manual production deploy (D-411).
 
 5. Update the incident log in GitHub Issues with the resolution and a link to the fix PR.
