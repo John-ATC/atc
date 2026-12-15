@@ -23,3 +23,5 @@ Migrations live in `apps/main/supabase/migrations/` (and `apps/rag/…`), timest
 7. **Destructive migrations ship AFTER the read-switchover, in their own PR** (#137) — expand → switch reads → contract as THREE separate merges. See `anti-patterns.md` item 13. `pnpm check:dropped-columns` is the backstop.
 
 8. **Index-suffix convention (#1673).** Historically these migrations used five different suffixes for indexes (`_idx`, `_unique_idx`/`_uniq_idx`, `_uniq`, `_ux`, `_uidx`) with no single rule. **Going forward: `_idx` for plain indexes, `_uidx` for UNIQUE indexes** (the two most recent/common, and what `20260721000000_unique_constraints_double_payout.sql` used). This is a naming convention only — do **not** retroactively rename existing indexes (a rename is a migration with its own risk and buys nothing); the pre-existing inconsistency is accepted. Pick `_uidx` for any new unique index so `grep '_uidx'` trends toward finding them all.
+
+See also: `prod-migration-apply.md` (getting a migration to production) and `nightly-test-db-migration.md` (the nightly test database, currently blocked).
