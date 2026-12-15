@@ -20,7 +20,7 @@ Every session, in this order:
 
 Step 4 is cheap and prevents expensive misreads of context.
 
-> **Triage is manual** (changed 2026-06-27). When the user asks to triage open issues, PRs or security alerts, follow `docs/runbooks/triage.md`. Don't run it unprompted. Do not route the request through `/triage`: that name is a user-level skill for triaging security-scanner findings, not this sweep.
+> **Triage is manual** (changed 2026-06-27). When the user asks to triage open issues, PRs or security alerts, follow `docs/runbooks/triage.md`. Don't run it unprompted. Do not route the request through `/triage`: that name is the skill for triaging security-scanner findings (user-level, and also linked locally at the git-ignored `.claude/skills/triage`), not this sweep.
 
 -----
 
@@ -83,7 +83,7 @@ At session start, resume from "Next step" unless the user redirects.
 
 ## Subagents never write the shared files
 
-Only the orchestrator writes `MEMORY.md`, `MEMORY-INDEX.md`, `SESSION.md`, `CLAUDE.md`, or `docs/runbooks/**`. Subagents run in worktrees and in parallel: two of them independently computing "highest D-number + 1" collide (#1661), and instruction changes scattered across feature MRs never get reviewed as a set.
+Only the orchestrator writes `MEMORY.md`, `MEMORY-INDEX.md`, `SESSION.md`, `CLAUDE.md`, or `docs/runbooks/**`. Subagents run in worktrees and in parallel: two of them independently computing "highest D-number + 1" collide (#332), and instruction changes scattered across feature PRs never get reviewed as a set.
 
 **Sibling sessions are a different hazard.** Two sessions must never write the same files — give each its own worktree. Several may work this repo at once, each talking to the user in its own thread and unable to see the others, so a decision given in one thread is invisible in the rest. Before asserting that something is unapproved, unmerged or unowned — especially before escalating about it — read the other session's transcript (the `list_events` session tool, where available; if you cannot read it, ask the user) rather than inferring from silence in your own thread.
 
@@ -181,7 +181,7 @@ Write criteria you can actually **observe**. A criterion that depends on a job t
 Never close an issue on "the PR looks right." Check every acceptance criterion in the issue against the merged diff, and cite a file:line or a test name — an impression is not evidence. If the issue lists no criteria, the criterion is "the defect as described is gone."
 - **All met** → close, recording that evidence in the PR description or a closing comment.
 - **Partially met** → close and split, never leave it half-open: file the remainder issue (what shipped and in which PR, what remains with file paths, acceptance criteria; inherit the original's labels and priority), cross-link both ways, and do it BEFORE the PR merges.
-- **Not met** → don't close it. If a close fired anyway (autoclose is disabled, so this should not happen), reopen it with a comment naming the criterion that failed and what you checked.
+- **Not met** → don't close it. If a closing keyword slipped through and GitHub closed it on merge, reopen it with a comment naming the criterion that failed and what you checked.
 
 Why: a wrongly-closed issue is worse than an open one — nothing looks at it again, and the next agent to touch the area re-diagnoses work that was already half-done under a stale description.
 
@@ -222,22 +222,22 @@ Scan these 28 titles before writing app code. **Full catalog — symptom, exampl
 10. **Idempotency rows written AFTER dispatch** — the dedup row must mean "fully processed," not "received."
 11. **State-machine transitions validate at the function boundary** — `progressTo`/`revertTo`/`transitionTo` assert enum-valid + permitted; don't trust callers.
 12. **Webhook signatures: capture the encoding at integration time** — hex vs base64 vs base64url; add a recorded-signature fixture test.
-13. **Destructive migrations ship AFTER the read-switchover, in their own PR** (#137) — expand → switch reads → contract as THREE merges.
-14. **Permission grants belong with the route PR** (#1173) — same PR adds the `key(...)` entry + the matrix test tuple.
-15. **Every admin route asserts platform-admin in the handler** (#1393/G5) — `proxy.ts` is only a cookie-shape check.
-16. **Never echo a raw error `.message`/`.details` into an API response** (#1393/G1) — route through `dbErrorResponse(error)`.
-17. **Stored/rendered URL fields use `safeUrl`, not `z.string().url()`** (#1393/G2) — and fetch outbound via `fetchGuarded`.
-18. **Counter/financial mutations must be atomic, not read-modify-write** (#1393/G3) — DB-side increment or CAS reserve-row.
-19. **Public/anon rate limits must be backed by a shared store, not a module-level `Map`/`Set`** (#1393/G4) — Redis/DB, fail closed.
-20. **Webhooks need replay protection, not just a signature** (#1393/G6) — timestamp window / dedup row / nonce / version guard + replay fixture test.
+13. **Destructive migrations ship AFTER the read-switchover, in their own PR** (old #137) — expand → switch reads → contract as THREE merges.
+14. **Permission grants belong with the route PR** (#195) — same PR adds the `key(...)` entry + the matrix test tuple.
+15. **Every admin route asserts platform-admin in the handler** (#246/G5) — `proxy.ts` is only a cookie-shape check.
+16. **Never echo a raw error `.message`/`.details` into an API response** (#246/G1) — route through `dbErrorResponse(error)`.
+17. **Stored/rendered URL fields use `safeUrl`, not `z.string().url()`** (#246/G2) — and fetch outbound via `fetchGuarded`.
+18. **Counter/financial mutations must be atomic, not read-modify-write** (#246/G3) — DB-side increment or CAS reserve-row.
+19. **Public/anon rate limits must be backed by a shared store, not a module-level `Map`/`Set`** (#246/G4) — Redis/DB, fail closed.
+20. **Webhooks need replay protection, not just a signature** (#246/G6) — timestamp window / dedup row / nonce / version guard + replay fixture test.
 21. **Claim-before-send in batch jobs** — CAS-claim the row FIRST (`.update(...).is('sent_at', null)`), skip if zero rows claimed.
 22. **Collectively-atomic multi-writes** — 2+ dependent writes must be atomic (RPC) or individually idempotent + retriable without state breakage.
 23. **Deterministic idempotency keys on external sends** — Resend/Stripe/Apify calls pass `Idempotency-Key` header from stable identifiers.
 24. **DB uniqueness wherever app code assumes it** — SELECT-then-INSERT dedup must have `UNIQUE(a,b)` constraint + 23505 handler.
 25. **Bounded queries on user-growing tables** — `.select()` on messages/bookings/logs carries `.limit()` or `.range()` — no silent truncation.
 26. **Webhook state-application needs ordering protection** — compare `event.created_at` against last-applied or re-fetch live state before overwriting.
-27. **SECURITY DEFINER functions must scope to the caller** (refs #2006) — no parameter-only status/existence oracles; a DEFINER fn taking an ID and returning status without consulting `auth.uid()`/caller context is an enumeration oracle.
-28. **Every secret registers in the env schema at integration time and ships with a rotation path** (refs #2002, #2004) — `_CURRENT`/`_PREVIOUS` acceptance on verify sites; no single static bearer comparisons.
+27. **SECURITY DEFINER functions must scope to the caller** (refs #520) — no parameter-only status/existence oracles; a DEFINER fn taking an ID and returning status without consulting `auth.uid()`/caller context is an enumeration oracle.
+28. **Every secret registers in the env schema at integration time and ships with a rotation path** (refs #516, #518) — `_CURRENT`/`_PREVIOUS` acceptance on verify sites; no single static bearer comparisons.
 
 -----
 
