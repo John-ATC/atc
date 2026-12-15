@@ -50,8 +50,8 @@ These will fail `verifyEnvAtBoot()` with "Missing or invalid environment variabl
 | `GITHUB_APP_ID` | Numeric ID of the GitHub App used for §32 Self-Service Help issue creation | github.com → Settings → Developer settings → GitHub Apps |
 | `GITHUB_APP_PRIVATE_KEY` | PEM-format private key for the same GitHub App | github.com app settings → Generate a private key |
 | `GITHUB_APP_INSTALLATION_ID` | Installation ID of the app on this repo | github.com app settings → Install App → URL contains the ID |
-| `GITHUB_REPO_OWNER` | Repo owner — `jharvieux` | literal |
-| `GITHUB_REPO_NAME` | Repo name — `ATC` | literal |
+| `GITHUB_REPO_OWNER` | Repo owner — `John-ATC` (the repo is `github.com/John-ATC/atc` since 2026-12; the old `jharvieux` account is suspended). Used as `:owner` in the issue-creation call in `apps/main/src/lib/github/issues.ts`, so the GitHub App below must be installed on that repo | literal |
+| `GITHUB_REPO_NAME` | Repo name — `atc` (GitHub treats the old `ATC` spelling as the same repo) | literal |
 
 Note: `GITHUB_APP_PRIVATE_KEY` is multi-line; in Vercel UI paste the entire PEM including the `-----BEGIN PRIVATE KEY-----` / `-----END PRIVATE KEY-----` markers. Newlines preserved.
 
@@ -81,7 +81,7 @@ These are configured correctly.
 | `RESEND_FROM_ADDRESS_DEFAULT` | Pattern-B default From | `noreply@<RESEND_FROM_DOMAIN>` |
 | `RESEND_WEBHOOK_SECRET` | When wiring Resend bounce/complaint events | Resend dashboard → Webhooks |
 | `OPERATOR_ALERT_EMAIL` | Distinct from `AGENCY_EMAIL` if you want platform-ops alerts separated | your address |
-| `SUPABASE_DB_URL` | Migration role connection — needed by `pnpm db:migrate` in CI | Supabase → Settings → Database → URI (use service role) |
+| `SUPABASE_DB_URL` | Migration role connection — used when migrations are applied (`docs/runbooks/migrations.md`, `docs/runbooks/prod-migration-apply.md`); there is no `pnpm db:migrate` script | Supabase → Settings → Database → URI (use service role) |
 | `SENTRY_DSN` / `SENTRY_ENVIRONMENT` | If using Sentry | sentry.io project settings |
 | `VERCEL_API_TOKEN` / `VERCEL_PROJECT_ID` / `VERCEL_TEAM_ID` | Required only if exercising §16 white-label custom-domain features | vercel.com → Settings → Tokens |
 | `STRIPE_PRICE_*` (16 of them) | Pricing — required per plan but loaded at call time, not boot. See §14/§15. | Stripe dashboard → Products → each price ID |

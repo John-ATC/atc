@@ -1,5 +1,7 @@
 # Nightly test-DB migration record and recovery runbook
 
+> **Blocked, and the store named below is gone (#666, #689).** The nightly job is not ported to GitHub Actions, and no main test database is reachable today. Where this runbook says to paste values into the GitLab CI/CD variable store, read it as history: secrets now live in GitHub Actions secrets (repository or Environment) for `John-ATC/atc`, and the GitLab variables are not read by anything that runs. The procedure below is kept as written, to be redone against GitHub Actions once #666 and #689 land. Related: `docs/runbooks/migrations.md`, `docs/runbooks/prod-migration-apply.md`.
+
 Keep the nightly DB-backed suites on the dedicated test/staging database and recover that boundary if its project or credentials must be replaced.
 
 **Owner:** operator (platform/infra) — not automatable; every recovery step needs the Supabase dashboard or the store that holds the nightly job's variables (GitLab CI/CD variables, environment `nightly-tests`).
@@ -98,3 +100,5 @@ Treat all four values as secrets: paste them straight into the GitLab variable s
 ## Rollback
 
 If the test project misbehaves, leave the nightly red while repairing or recreating that project. Do not repoint destructive suites to `atc-main` or another production-serving database.
+
+See also: `migrations.md` (the PR-time procedure for migrations and snapshots) and `prod-migration-apply.md` (how migrations reach production).
