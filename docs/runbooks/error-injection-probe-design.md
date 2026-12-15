@@ -33,7 +33,7 @@ For each handler in scope, run the handler under three injected failure conditio
 Tier 1 (every Stripe webhook event handler + Inngest cron):
 - `apps/main/src/lib/stripe/webhook-handler.ts` (each switch case)
 - `apps/main/src/inngest/payouts-execute-transfer.ts` (real money)
-- `apps/main/src/inngest/payouts-reconcile-processing.ts` (real money)
+- `apps/main/src/lib/cron/payouts-reconcile-processing.ts` (real money; served by `apps/main/src/app/api/cron/payouts-reconcile-processing/route.ts`)
 - `apps/main/src/inngest/abuse-recompute-nightly.ts` (state mutation)
 - `apps/main/src/inngest/ai-pricing-cache-refresh.ts` (state mutation)
 - All other inngest crons that write state
@@ -53,7 +53,7 @@ Tier 3 (tenant-facing API mutations):
 The cleanest approach uses Vitest's `vi.mock` to swap `createServiceRoleClient` at the module level. For each handler:
 
 ```typescript
-// tests/security/error-injection/stripe-webhook-payout-paid.test.ts
+// apps/main/test/error-injection/stripe-webhook.error.test.ts
 import { describe, it, expect, vi } from "vitest";
 
 // Inject: every `update()` returns a synthetic error.
@@ -95,7 +95,7 @@ To keep the per-handler test files small, build:
 - `makeMockInngestRequest(eventName, data)` — packages an Inngest event for direct handler invocation.
 - `injectResourceUnavailable(resource: 'redis' | 'stripe' | 'anthropic' | 'resend')` — patches the respective module to throw.
 
-These belong in `tests/security/error-injection/_helpers.ts`.
+These belong in `apps/main/test/error-injection/_helpers.ts` (built there; see that directory's README for current coverage).
 
 ## Why this is its own PR
 
@@ -123,7 +123,7 @@ That's natural-scope per fix and gives the operator immediate confidence each fi
 
 ## Future work checklist
 
-- [ ] Build `tests/security/error-injection/_helpers.ts` with the 4 helpers above.
+- [x] Build `apps/main/test/error-injection/_helpers.ts` with the 4 helpers above (landed; the probes live under `apps/main/test/`, not `tests/security/`).
 - [ ] Cover Tier 1 handlers (Stripe webhook + payout crons).
 - [ ] Cover Tier 2 (cross-service webhooks).
 - [ ] Cover Tier 3 (tenant API mutations).

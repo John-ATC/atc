@@ -19,7 +19,7 @@ Two rules in `packages/config/eslint-rules/`:
 | `atc/no-orphan-todo` | `error` | `TODO`, `FIXME`, `XXX`, `HACK` markers without an owner or issue ref. Accepts `TODO(@owner)`, `TODO(#123)`, `TODO(bp23-foo)`. Rejects `TODO:`, `(TODO)`, `// TODO ...`. |
 | `atc/no-narrating-comments` | `off` | Short single-line comments (`<=6 words`) starting with a narrating verb (`fetch`, `loop`, `iterate`, `validate`, etc.). Opt-in because heuristic. |
 
-To enable `no-narrating-comments` after auditing existing code, flip to `warn` or `error` in `apps/main/.eslintrc.json`.
+To enable `no-narrating-comments` after auditing existing code, flip to `warn` or `error` in `apps/main/eslint.config.mjs` (flat config; the `atc/*` rules are listed near line 60).
 
 ### 3. `slop-check` diff scanner (local)
 
@@ -43,8 +43,8 @@ SLOP_CHECK_BASE_REF=origin/release/2026.05 pnpm slop-check
 ## Adding a new pattern
 
 1. Add a regex + finding kind in `scripts/slop-check.ts`.
-2. If the same pattern can be a line-local lint rule, add it to `packages/config/eslint-rules/` and register in both `packages/config/eslint-plugin.js` AND `packages/eslint-plugin-atc/index.js` (the legacy `.eslintrc` resolver re-exports from there).
-3. Enable in `apps/main/.eslintrc.json` (and optionally `apps/rag/.eslintrc.json`) at `warn` first; bump to `error` after a one-pass cleanup.
+2. If the same pattern can be a line-local lint rule, add it to `packages/config/eslint-rules/` and register in both `packages/config/eslint-plugin.js` AND `packages/eslint-plugin-atc/index.js` (the legacy resolver re-exports from there).
+3. Enable in `apps/main/eslint.config.mjs` (and optionally `apps/rag/eslint.config.mjs`) at `warn` first; bump to `error` after a one-pass cleanup.
 
 ## Calibration log
 

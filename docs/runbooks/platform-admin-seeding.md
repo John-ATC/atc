@@ -119,5 +119,5 @@ in a runbook or incident doc) until that lands.
 
 - §26 admin gate migration: `apps/main/supabase/migrations/20260625000000_platform_admins.sql`
 - Session gate helper: `apps/main/src/lib/auth/assert-platform-admin.ts`
-- Admin route middleware gate: `apps/main/src/middleware.ts` (look for `isAdminApiPath`)
+- Admin route middleware gate: `apps/main/src/proxy.ts` (Next.js's renamed middleware; look for `isAdminApiPath`)
 - Audit decision log: `MEMORY.md` entry D-084
