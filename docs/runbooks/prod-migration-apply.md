@@ -122,3 +122,5 @@ prod surface even when no release is in flight (D-289).
 - `rollback-database.md` — undo an applied migration.
 - `nightly-test-db-migration.md` — how migrations are applied to the test DB.
 - D-285 / D-288 / D-289 in `MEMORY.md`; issues #1349, #1350, #533.
+
+See also: `migrations.md` (the PR-time procedure for migrations and snapshots) and `nightly-test-db-migration.md` (the nightly test database, currently blocked).

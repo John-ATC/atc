@@ -15,7 +15,7 @@
 
 ## What actually exists
 
-No virus scanning is implemented. The Gmail attachment path (`apps/main/src/inngest/gmail-message-process.ts`) and the manual upload path (`apps/main/src/app/api/imports/upload/route.ts` — when built) route attachments directly to the parsing pipeline.
+No virus scanning is implemented. The Gmail attachment path (message handling in `apps/main/src/lib/import/process-gmail-message.ts`; the attachment parsers are under `apps/main/src/lib/import/extractors/`) and the manual upload path (`apps/main/src/app/api/imports/upload/route.ts` — when built) route attachments directly to the parsing pipeline.
 
 Confirmed via grep:
 
@@ -55,7 +55,7 @@ Revisit this decision (move from acceptance to implementation) when ANY of the f
 When the re-evaluation triggers fire, implement against this design:
 
 - **Sidecar:** `clamav-rest` on Fly.io exposing `POST /scan` with file body, returning `{ status: 'clean' | 'infected' | 'error', signatures: [...] }`.
-- **Call site (Gmail attachment path):** before the parser dispatch in `gmail-message-process.ts`, call the sidecar with the attachment bytes. On `infected`, write `audit_log` row with `action = 'document.virus_detected'`, set a `quarantined_at` timestamp on the document row, and skip parsing. On `error`, fail-CLOSED (skip parsing, queue for retry or manual review — never silently parse on unknown scan status).
+- **Call site (Gmail attachment path):** before the parser dispatch in `process-gmail-message.ts`, call the sidecar with the attachment bytes. On `infected`, write `audit_log` row with `action = 'document.virus_detected'`, set a `quarantined_at` timestamp on the document row, and skip parsing. On `error`, fail-CLOSED (skip parsing, queue for retry or manual review — never silently parse on unknown scan status).
 - **Call site (manual upload path):** same, before the parser dispatch.
 - **Quarantine storage:** a separate `Supabase Storage` bucket the tenant cannot read from. Tenant admin sees a notification with the document type but no attachment download link.
 - **Retention:** 30-day purge via existing Inngest cron infrastructure. Add a new function `purge-quarantined-uploads`.

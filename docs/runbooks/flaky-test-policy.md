@@ -6,14 +6,14 @@
 
 ## What counts as flaky
 
-A test that **fails intermittently across 3+ runs on the `main` branch
+A test that **fails intermittently across 3+ runs on the `dev` branch
 without code changes between runs**.
 
 A test that fails consistently is a *broken* test (or a real regression).
 A test that passed once and is now failing on every run is a *broken*
 test. Flaky means non-deterministic.
 
-A test that fails once on `main` and then passes the next run is **not
+A test that fails once on `dev` and then passes the next run is **not
 yet flaky** — but log the failure and watch for repeat. Three repeats =
 flaky.
 
@@ -47,8 +47,8 @@ days is itself a CI failure.
 
 ## CI enforcement
 
-The pre-merge CI pipeline runs `scripts/check-skipped-tests-stale.ts`
-(follow-on script; not yet implemented). The check:
+The pre-merge CI pipeline is meant to run `scripts/check-skipped-tests-stale.ts`.
+**That script does not exist yet** (no file under `scripts/`, no CI step). The check, as designed:
 
 - Walks every `.test.ts` and `.spec.ts` in the repo
 - Locates `it.skip(...)`, `test.skip(...)`, `describe.skip(...)`

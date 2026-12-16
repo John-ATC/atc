@@ -4,6 +4,8 @@ Operator-facing recovery procedures for the AI Travel Concierge platform.
 Single-region single-cloud posture is acceptable risk at launch volume per
 §29.14; multi-region is explicitly out of v6 scope.
 
+> **Production releases are manual until the release workflow is live (#665, D-411).** Where this runbook says a fix "deploys" or "releases", read: the operator agrees the production step with you, step by step. Nothing deploys automatically, `main` is not moved, and tags (`vX.Y.Z`) are the record of what was released. Status: `docs/cicd/github-actions-port.md`.
+
 This runbook is the **first place to look** when a production failure
 exceeds the bounds of a simple deploy rollback.
 
@@ -76,20 +78,24 @@ Database migrations are **forward-only**. We never run a `DROP`-style
 reverse migration on production (D-040). The fix is always a new
 migration.
 
-1. Create a hotfix branch off `main` (NOT `dev`): `hotfix/<short-name>`.
+1. Create a hotfix branch off `dev`: `hotfix/<short-name>`. (`main` is not
+   a release branch and nothing moves it.)
 2. Write a new migration file with the next timestamp (e.g.
    `20260526000000_fix_<short-name>.sql`) that:
    - Reverses or compensates the bad change with `ALTER` /`UPDATE`
      statements.
    - Includes an explicit `BEGIN ... COMMIT` if the fix spans multiple
      statements.
-3. Run the hotfix migration against staging first (`pnpm db:migrate` in
-   the staging env). Verify behavior.
-4. Open a PR labelled `hotfix` directly into `main`. CI runs; merge.
-5. The release pipeline auto-deploys `main` to production. The new
-   migration runs as part of deploy.
-6. **Post-fix:** open a follow-up PR to `dev` cherry-picking the hotfix
-   so the next normal release doesn't reintroduce the issue.
+3. Run the hotfix migration against staging first, following
+   `docs/runbooks/migrations.md` (`npx supabase db push --include-all
+   --db-url "$URL"` from `apps/main`; there is no `pnpm db:migrate`
+   script). Verify behavior.
+4. Open a PR labelled `hotfix` into `dev`. CI runs; merge.
+5. Apply the migration to production by the manual, operator-approved
+   path in `docs/runbooks/prod-migration-apply.md` (no automated release
+   runs, D-411).
+6. Because the fix is already on `dev`, the next release carries it; no
+   cherry-pick PR is needed.
 
 **RTO:** ~30 minutes including verification.
 
@@ -290,8 +296,9 @@ Once per month:
 3. Run the smoke-check script against it.
 4. Verify the smoke check succeeds.
 5. Tear down the fire-drill project.
-6. Record the date in a backup-verification log
-   (`docs/runbooks/_backup-verification-log.md`).
+6. Record the date in a backup-verification log. No such log file exists
+   in the repo yet; create it (`docs/runbooks/_backup-verification-log.md`)
+   the first time you do a drill.
 
 This is the only way to know backups actually work. **A backup that has
 never been restored is not a backup.**
@@ -312,7 +319,8 @@ Quarterly:
    identify gaps or out-of-date steps.
 3. Update this runbook with any corrections.
 4. Log the rehearsal date + the procedure exercised in a separate log
-   (`docs/runbooks/_recovery-rehearsal-log.md`).
+   (`docs/runbooks/_recovery-rehearsal-log.md`; not yet created, add it
+   with the first rehearsal).
 
 This is a SOC 2 prerequisite. The auditor will ask for the log.
 

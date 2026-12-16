@@ -86,7 +86,7 @@ Phased so each phase is independently shippable and reversible.
 
 ### Phase 1 — Affected-tests on PR (Lever 1)
 
-- (History: written against the pre-2026-10 workflows, now frozen in `ci/legacy-github-workflows/`.) Modify `.github/workflows/ci.yml` to use `pnpm test:affected` on PRs.
+- (History: written against the pre-2026-10 workflows, now frozen in `ci/legacy-github-workflows/`.) Modify `.github/workflows/ci.yml` to use `pnpm test:affected` on PRs. (`test:affected` is not a script in `package.json`; it was never added. The nearest thing today is the `run-affected-tests` Stop hook, which runs `vitest run --related` locally at turn-end.)
 - (History, as above.) Add `.github/workflows/nightly-full-test.yml` against `dev` at 03:00 UTC.
 - Add `[full-test]` label handling: if the PR has it, fall back to full suite.
 - Verify: open a dummy PR that should only touch a few tests, confirm CI only runs those.

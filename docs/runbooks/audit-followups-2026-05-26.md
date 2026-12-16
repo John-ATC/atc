@@ -132,8 +132,8 @@ After D-091 anti-pattern infrastructure landed, 5 new Greptile audits ran on the
 |---|---|---|---|
 | 24 | `apps/main/src/inngest/payouts-execute-transfer.ts` | **CAS lock guard non-functional.** `.update().eq("status", "available")` returns `error: null` on zero-row update (Supabase quirk). Two concurrent runs can both "acquire the lock" and double-process the payout | New pattern; ESLint can't catch — code-review rule |
 | 25 | `apps/main/src/inngest/payouts-execute-transfer.ts` | `stripe_transfer_id` write after Stripe success is unchecked — Pattern 1 in money path | Same as #1 Pattern 1 |
-| 26 | `apps/main/src/inngest/payouts-reconcile-processing.ts` | 60-second race-avoidance buffer uses `created_at` not a `processing_started_at` — reconcile can fire before in-flight Stripe call returns | Timing logic bug |
-| 27 | `apps/main/src/inngest/payouts-reconcile-processing.ts` | Stripe transfer-list `limit=10` — high-volume Connect accounts miss idempotency hits and recreate already-paid transfers | Pagination bug |
+| 26 | `apps/main/src/lib/cron/payouts-reconcile-processing.ts` | 60-second race-avoidance buffer uses `created_at` not a `processing_started_at` — reconcile can fire before in-flight Stripe call returns | Timing logic bug |
+| 27 | `apps/main/src/lib/cron/payouts-reconcile-processing.ts` | Stripe transfer-list `limit=10` — high-volume Connect accounts miss idempotency hits and recreate already-paid transfers | Pagination bug |
 | 28 | `apps/main/src/inngest/commission-split-on-received.ts` | `platform_revenue` insert unchecked — silent failure orphans the revenue row, commission ledger diverges from cash flows | Pattern 1 |
 | 29 | `apps/main/src/inngest/payouts-mark-available.ts` | Bulk mark-available update lacks `status='pending'` guard — overwrites out-of-band manual status changes | CAS-style guard missing |
 | 30 | `apps/main/src/inngest/abuse-recompute-nightly.ts` | All 4 `checkStateTransitionIfNeeded` calls are `void`-prefixed — state-machine enforcement is fire-and-forget; cron reports success even when nothing fired | New pattern: void-prefixed-async |

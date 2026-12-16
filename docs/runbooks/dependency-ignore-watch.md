@@ -47,15 +47,18 @@ pnpm tsx scripts/check-dependency-ignores.ts
 **There is no working trigger.** The GitLab job is a *blocked control*
 (`ci/gitlab/blocked-control.sh dependency-ignore-watch`), because the detector's durable
 issue sink calls the GitHub CLI: `scripts/check-dependency-ignores.ts:102` runs
-`gh issue create`, gated on `GH_TOKEN`/`GITHUB_TOKEN` at `:51`. The `jharvieux` account is
-suspended, so that path answers HTTP 403. The old `gh workflow run
-dependency-ignore-watch.yml` trigger is gone with it.
+`gh issue create`, gated on `GH_TOKEN`/`GITHUB_TOKEN` at `:51`. That sink was written for the
+old `jharvieux` account, which is suspended, so it answered HTTP 403 while the repo was on
+GitLab. The repo is on GitHub again (`John-ATC/atc`), so `gh` is the right tool; what is
+missing is a trigger (a scheduled job, #666) and a token the job can use. The old `gh
+workflow run dependency-ignore-watch.yml` trigger is gone.
 
 The local run above still works and still prints its decisions — it simply creates no issue,
 which is the same behaviour it has always had without a token. Restoring the watch means
-porting the issue sink to `glab`; the blocked-control reason already states the bar: "The
-script writes deduplicated GitLab issues and a test proves a cleared watch cannot exit zero
-without a durable signal."
+keeping the issue sink on `gh` (retargeted at `John-ATC/atc`, not ported to `glab`) and
+scheduling it on GitHub Actions; the blocked-control reason, which still says GitLab, states
+the bar: "The script writes deduplicated issues and a test proves a cleared watch cannot exit
+zero without a durable signal."
 
 ## Currently watched
 
