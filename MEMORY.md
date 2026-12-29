@@ -4,6 +4,32 @@ Newest entries on top.
 
 ---
 
+## D-426 — 2026-12-29 — The gate requires the defect review on PRs that hit a risk trigger; the trigger list lives in code (#767)
+
+**Decision** (operator-approved 2026-12-29, John, including the gate-script content).
+- `ci/github/risk-triggers.mjs` holds the one risk-trigger list (`TRIGGERS`) and reads a PR's changed paths and changed lines against it. `audit_marker_gate` runs it and requires a current `defect-audit:v1` marker whenever it reports a trigger.
+- It errs towards asking for the review. It matches text, so a hit is not proof of risk; a change it cannot read (an unknown binary, a type change, a diff git could not produce) counts as a trigger. There is no waiver.
+- The base revision's copy of the script judges each PR, and the gate fails if the script's last line is neither `risk-triggers: hit` nor `risk-triggers: none`.
+- `docs/runbooks/pr-workflow.md` ("Model selection") points at the list instead of repeating it. D-409's "required once it has run" rule stays.
+- **This reverses one rejection in D-409** ("Requiring the `defect-audit` marker on every MR: the gate cannot reliably classify risk triggers from paths"). The marker is still not required on every PR, only on flagged ones.
+
+**Why.**
+- Whether the defect review ran was the supervisor's reading of a prose list. A risk-trigger PR on which nobody launched `defect-reviewer` passed the gate.
+- D-409's objection was to paths alone. Reading the changed lines covers the triggers paths cannot show (webhook verification, idempotency, state transitions, service-role clients), and over-asking makes the remaining unreliability cost a review rather than a miss.
+- Measured 2026-12-29 on the last 60 first-parent commits of `dev`: the script flags 4. D-409 measured the review at about 125k tokens a run, so the added cost is small.
+- Harvey closed the same gap by computing its risk tier in code (`review-scope`) and refusing a merge without the reviews that tier calls for.
+
+**Rejected.**
+- *A waiver for a false hit.* One more thing to police, to save one review.
+- *Listing `ci/github/risk-triggers.mjs` in `.gitlab/CODEOWNERS`.* The base copy already judges each PR, and the list is kept short on purpose (#679).
+- *Porting the rule to `ci/gitlab/verify-audit-markers.sh`.* GitLab no longer verifies (D-412).
+
+**Not measured.** The defect reviewer's false-positive rate on clean changes (open since D-409), and the script's miss rate on real risky changes: the test has one case per trigger, not a replay of history.
+
+**Related artifacts.** #767, `ci/github/risk-triggers.mjs`, `ci/github/test-risk-triggers.mjs`, `ci/github/verify-audit-markers.sh`, `docs/runbooks/pr-workflow.md` ("Defect review", "Model selection"), #650, [[D-409]], [[D-317]].
+
+---
+
 ## D-425 — 2026-12-10 — The cross-tenant probe judges what it sees, and `database_isolation` stops being red (#696)
 
 **Decision.** The live cross-tenant probe now finishes and can tell a real finding from noise, and the routes it reported were corrected rather than excused.
