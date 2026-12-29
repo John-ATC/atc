@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// Which risk triggers a change hits (#767). `audit_marker_gate` requires the defect review on
+// every pull request that hits one, so a risky change nobody launched `defect-reviewer` on can
+// no longer pass. TRIGGERS below is the one list: the runbook points here instead of repeating it.
+//
+// Usage: node ci/github/risk-triggers.mjs BASE_SHA HEAD_SHA    one line per trigger hit, then
+//                                                              "risk-triggers: hit" or ": none"
+//        node ci/github/risk-triggers.mjs --list               the list, as the runbook cites it
+//
+// The gate reads the last line and fails on anything else, so a copy that printed nothing can
+// never read as "no trigger". It runs the BASE revision's copy from a temporary directory, so
+// this file imports nothing but Node's own modules.
+//
+// It errs towards asking for the review: a text match is not proof of a risky change, and a
+// change it cannot read counts as a trigger. The cost of a false hit is one review; the cost of
+// a miss is the gap this file exists to close.
+import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+// Tests and documents describe risky code without being it; a test-only change adds no
+// production path. Everything else is read, the CI scripts and this file included.
+const isTest = (p) => /(^|\/)(tests?|__tests__|e2e)\//.test(p) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(p);
+const isDocument = (p) => /\.mdx?$/.test(p);
+const readsAsCode = (f) => !isTest(f.path) && !isDocument(f.path);
+// A binary diff of one of these is an asset, not an unread code change.
+const isAsset = (p) => /\.(png|jpe?g|gif|webp|ico|woff2?)$/i.test(p);
+
+const added = (pattern) => (f) => readsAsCode(f) && f.added.some((line) => pattern.test(line));
+const touched = (pattern) => (f) => readsAsCode(f) && [...f.added, ...f.removed].some((line) => pattern.test(line));
+const apiRoute = /^apps\/[^/]+\/src\/app\/api\/(.+\/)?route\.[cm]?[jt]sx?$/;
+
+// `what` is the wording the runbook cites. `hits` takes one changed file:
+// { path, status: "A" | "M" | "D" | other, binary, added: string[], removed: string[] }.
+export const TRIGGERS = [
+  { id: "sql",
+    what: "A SQL file is added, changed or deleted: a migration, a schema snapshot, a backfill or a fix-up script.",
+    hits: (f) => /\.sql$/i.test(f.path) },
+  { id: "new-api-route",
+    what: "A route file is added under apps/*/src/app/api/. A moved or renamed route counts as added.",
+    hits: (f) => f.status === "A" && apiRoute.test(f.path) },
+  { id: "inngest-function",
+    what: "A file is added under apps/*/src/inngest/, or a line calling createFunction( is added.",
+    hits: (f) => (f.status === "A" && /^apps\/[^/]+\/src\/inngest\//.test(f.path) && readsAsCode(f)) || added(/createFunction\s*\(/)(f) },
+  { id: "cron-handler",
+    what: "A file is added under apps/*/src/app/api/cron/, or a schedule line is added to a vercel.json.",
+    hits: (f) => (f.status === "A" && /^apps\/[^/]+\/src\/app\/api\/cron\//.test(f.path) && readsAsCode(f))
+      || (/(^|\/)vercel\.json$/.test(f.path) && f.added.some((line) => /"schedule"/.test(line))) },
+  { id: "webhook-verification",
+    what: "A line that verifies a webhook signature is added or removed: constructEvent, a verify…Signature call, timingSafeEqual, or a …-signature header name.",
+    hits: touched(/constructEvent|verify\w*Signature|timingSafeEqual|[\w-]+-signature\b/i) },
+  { id: "idempotency",
+    what: "A line naming idempotency (a key, a row, a column) is added or removed.",
+    hits: touched(/idempoten/i) },
+  { id: "state-machine",
+    what: "A line calling a state transition is added or removed: progressTo(, transitionTo(, or any call whose name contains Transition.",
+    hits: touched(/\b(progressTo|transitionTo|\w*Transition\w*)\s*\(/) },
+  { id: "service-role",
+    what: "A line that makes a service-role client or reads the service-role key is added.",
+    hits: added(/\b\w*ServiceRoleClient\s*\(|SERVICE_ROLE_KEY/) },
+  { id: "unreadable",
+    what: "A change this script cannot read counts as a trigger: a binary file that is not a known image or font, a change that is neither an add, an edit nor a delete, or a diff that could not be read at all.",
+    hits: (f) => !["A", "M", "D"].includes(f.status) || (f.binary && !isAsset(f.path) && !isDocument(f.path)) },
+];
+
+/** @returns {{id: string, paths: string[]}[]} the triggers hit, each with the files that hit it */
+export function riskTriggers(files) {
+  return TRIGGERS.map(({ id, hits }) => ({ id, paths: files.filter(hits).map((f) => f.path) })).filter((t) => t.paths.length);
+}
+
+/** The changed files of base...head (the range the audit markers are bound to), with their lines. */
+export function readChange(base, head, cwd = process.cwd()) {
+  const git = (...args) => execFileSync("git", ["-c", "core.quotePath=false", "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", ...args, `${base}...${head}`],
+    { cwd, encoding: "utf8", maxBuffer: 1024 ** 3 });
+  const fields = git("--name-status", "-z").split("\0").slice(0, -1);
+  const files = [];
+  for (let i = 0; i < fields.length; i += 2) files.push({ status: fields[i], path: fields[i + 1], binary: false, added: [], removed: [] });
+  if (!files.length) throw new Error("empty diff");
+  // Headers come in the same order as the name list, so the list (which -z gives exactly) names
+  // each file and a path with a space or a quote never has to be parsed out of a header.
+  let index = -1, inHunk = false;
+  for (const line of git("--unified=0").split("\n")) {
+    if (line.startsWith("diff --git ")) { index += 1; inHunk = false; }
+    else if (index < 0) throw new Error("diff text before the first file header");
+    else if (line.startsWith("@@")) inHunk = true;
+    // Before the first hunk, "+++ " and "--- " are the file header. Inside one they are content:
+    // a removed SQL comment reads "--- …".
+    else if (!inHunk) { if (/^(Binary files .* differ|GIT binary patch)$/.test(line)) files[index].binary = true; }
+    else if (line.startsWith("+")) files[index].added.push(line.slice(1));
+    else if (line.startsWith("-")) files[index].removed.push(line.slice(1));
+  }
+  if (index + 1 !== files.length) throw new Error(`diff has ${index + 1} file headers for ${files.length} changed paths`);
+  return files;
+}
+
+function main(args) {
+  if (args.length === 1 && args[0] === "--list") {
+    for (const { id, what } of TRIGGERS) console.log(`${id}: ${what}`);
+    return;
+  }
+  const [base, head] = args;
+  if (args.length !== 2 || !/^[0-9a-f]{40}$/.test(base) || !/^[0-9a-f]{40}$/.test(head)) {
+    console.error("Usage: risk-triggers.mjs BASE_SHA HEAD_SHA | --list");
+    process.exit(2);
+  }
+  let hit;
+  try {
+    hit = riskTriggers(readChange(base, head));
+  } catch (error) {
+    console.error(`risk-triggers: could not read the change, so it counts as a trigger: ${error.message}`);
+    hit = [{ id: "unreadable", paths: ["(the whole diff)"] }];
+  }
+  for (const { id, paths } of hit) console.log(`${id}: ${paths[0]}${paths.length > 1 ? ` (+${paths.length - 1} more)` : ""}`);
+  console.log(`risk-triggers: ${hit.length ? "hit" : "none"}`);
+}
+
+// The gate runs a copy under a temporary directory, which can sit behind a symlink.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main(process.argv.slice(2));

@@ -52,6 +52,23 @@ case "$non_doc" in
   *) echo "ERROR: document classifier returned neither yes nor no." >&2; exit 1 ;;
 esac
 
+# A pull request that hits a risk trigger also needs the defect review (#767). The base
+# revision's list judges it, as with the protected paths; only the change that introduces the
+# list has no base copy. The last line must be one of the two answers, so a script that printed
+# nothing cannot read as "no trigger".
+risk=ci/github/risk-triggers.mjs
+if git cat-file -e "$CI_MERGE_REQUEST_DIFF_BASE_SHA:$risk" 2>/dev/null; then
+  git show "$CI_MERGE_REQUEST_DIFF_BASE_SHA:$risk" >"$tmp/risk-triggers.mjs"
+  risk="$tmp/risk-triggers.mjs"
+fi
+risk_out=$(node "$risk" "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "$CI_COMMIT_SHA")
+printf '%s\n' "$risk_out"
+case "${risk_out##*$'\n'}" in
+  "risk-triggers: none") ;;
+  "risk-triggers: hit") required="$required,defect-audit:v1" ;;
+  *) echo "ERROR: the risk-trigger check gave no answer." >&2; exit 1 ;;
+esac
+
 diff_hash=$(ci/gitlab/audit-diff-hash.sh)
 ci/github/pr-notes.sh "$GITHUB_API_URL" "$GITHUB_REPOSITORY" "$CI_MERGE_REQUEST_IID" "$tmp/notes.ndjson"
 node ci/gitlab/check-audit-notes.mjs "$tmp/notes.ndjson" "$diff_hash" "$CI_COMMIT_SHA" "$required"

@@ -89,7 +89,11 @@ The list stays at `.gitlab/CODEOWNERS`, a path GitHub does not read, on purpose:
 It runs in two passes. It hunts for candidates first, then tries to disprove each one, reproducing it in a scratch copy where a cheap command or targeted test can settle it. Only confirmed findings are reported, each with file:line. A defect the PR did not introduce is labelled pre-existing and is not must-fix.
 
 - **When:** on every PR that hits a risk trigger (see "Model selection"), alongside the other two, at the `opus` tier.
-- **What it posts:** a `defect-audit:v1` marker. `audit_marker_gate` does not require it on a PR where it never ran. **Once any `defect-audit:v1` comment exists on the PR, the gate requires one at every later head**, rebases included. Otherwise a new commit would silently drop its open blockers instead of carrying them forward. Its 🚨 findings count like any other auditor's: fix or dismiss.
+- **What it posts:** a `defect-audit:v1` marker. Its 🚨 findings count like any other auditor's: fix or dismiss.
+- **When the gate requires it (#767).** `audit_marker_gate` runs `ci/github/risk-triggers.mjs` on the PR's diff and requires a current `defect-audit:v1` marker whenever it reports a trigger. The job log prints each trigger hit with the first file that hit it, then `risk-triggers: hit` or `risk-triggers: none`.
+  - The script errs towards asking: it matches text, so a hit is not proof of a risky change, and a change it cannot read counts as a trigger. A false hit costs one review; there is no waiver.
+  - The **base** revision's copy of the script judges each PR, so a PR cannot loosen the list that judges it. Only the PR that introduced the script used its own copy.
+  - **Once any `defect-audit:v1` comment exists on the PR, the gate requires one at every later head**, rebases included, whether or not that head still hits a trigger. Otherwise a new commit would silently drop its open blockers instead of carrying them forward.
 - **Markers count only on a comment's first line**, where the publisher writes them. The publisher also refuses a report containing a marker-shaped line, so a report that quotes another auditor's marker can never stand in for that audit.
 - **Residual: deletion.** Deleting every `defect-audit:v1` comment on a PR removes the requirement along with its blockers, and the comments API shows no trace of it. The "never edit or delete an audit comment" rule is the only guard.
 - **Why a third agent rather than a section of an existing one.** This is partly measured and partly judgment. The measurement is the 2026-11-17 blind replay of `scripts/reviewer-cases.json`. The judgment is needed because the defect reviewer ran on opus and the others on sonnet, so the replay cannot separate the profile from the model tier. No opus d091, and no defect section inside d091, was scored.
@@ -185,10 +189,7 @@ Default is the stable `sonnet` tier for both agents. The `opus` tier overrides i
 
 **Risk triggers → `opus` for BOTH agents, plus `defect-reviewer` (see "Defect review").** On these diffs both reviewers' judgment-heavy checks (d091's blast radius, pre-pr's tests-for-intent and honesty-about-uncertainty) earn the stronger profile — the agents are the only review bench, so don't thin it where the risk lives:
 
-- Diff includes a SQL migration (new tables, RLS policies, grants, column add/drop).
-- Diff adds a net-new API route under `apps/*/src/app/api/`, a new Inngest function, or a cron handler.
-- Diff includes webhook signature verification, idempotency rows, or state-machine transitions (`progressTo`, `transitionTo`, etc.).
-- Diff adds a new service-role code path (page or route using the service-role client).
+The list is `TRIGGERS` in `ci/github/risk-triggers.mjs`, the same list the gate enforces ("Defect review"). Print it with `node ci/github/risk-triggers.mjs --list`, and check a branch before opening its PR with `node ci/github/risk-triggers.mjs "$(git merge-base origin/dev HEAD)" "$(git rev-parse HEAD)"`. In short: a SQL file, a new API route, a new Inngest function or cron handler, webhook signature verification, idempotency or state-transition code, a new service-role client, or a change the script cannot read.
 
 **Size-only trigger → `opus` for d091-reviewer only** (pre-pr stays `sonnet` — its checks don't scale with diff size the way blast-radius tracking does):
 
