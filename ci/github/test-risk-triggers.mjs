@@ -3,7 +3,7 @@
 // node ci/github/test-risk-triggers.mjs
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -32,13 +32,40 @@ try {
       file("apps/main/src/lib/stripe.ts", "M", ["const event = stripe.webhooks.constructEvent(body, sig, secret);"]),
       file("apps/main/src/lib/hook.ts", "M", [], ["if (!verifyResendSignature(req)) return unauthorized();"]),
       file("apps/main/src/lib/hook.ts", "M", ["const given = req.headers.get('x-webhook-signature');"]),
+      // Deleting a check leaves no telltale name on the line: the replay window in the Resend
+      // library, and the only authentication on the Gmail Pub/Sub route.
+      file("apps/main/src/lib/webhooks/resend-signature.ts", "M", [], ["  if (age > TOLERANCE_SECONDS) return false;"]),
+      file("apps/main/src/app/api/webhooks/gmailpubsub/route.ts", "M", [], ["  if (!claims) return unauthorized();"]),
+      file("apps/main/src/lib/google.ts", "M", [], ["const { payload } = await jwtVerify(token, jwks, { audience });"]),
+      file("apps/main/src/lib/tokens.ts", "M", ["const mac = createHmac('sha256', secret).update(body).digest('hex');"]),
     ],
-    "idempotency": [file("apps/main/src/lib/pay.ts", "M", ["await insertIdempotencyRow(key);"]), file("apps/main/src/lib/pay.ts", "M", [], ["  idempotency_key: key,"])],
+    "idempotency": [
+      file("apps/main/src/lib/pay.ts", "M", ["await insertIdempotencyRow(key);"]),
+      file("apps/main/src/lib/pay.ts", "M", [], ["  idempotency_key: key,"]),
+      file("apps/main/src/lib/http/idempotency.ts", "M", ["  const ttl = 60;"]),
+      file("apps/main/src/lib/stripe-events.ts", "M", [], ["  await db.from('stripe_webhook_events').insert(row);"]),
+    ],
     "state-machine": [
       file("apps/main/src/lib/booking.ts", "M", ["await progressTo(booking, 'confirmed');"]),
       file("apps/main/src/lib/quote.ts", "M", [], ["assertValidQuoteTransition(from, to);"]),
+      // The names this repository really uses: a lowercase "transition", a revert, an RPC.
+      file("apps/main/src/app/api/bookings/[id]/cancel/route.ts", "M", ["await transitionCommissionState(db, id, 'waived');"]),
+      file("apps/main/src/lib/onboarding/x.ts", "M", ["await revertTo(tenant, 'profile');"]),
+      file("apps/main/src/lib/abuse/x.ts", "M", ["await db.rpc('advance_tenant_abuse_state', args);"]),
+      file("apps/main/src/lib/bookings/x.ts", "M", ["await resolvePendingHostReview({ bookingId });"]),
+      // A new row in a rule table names nothing: making a terminal state reopenable.
+      file("apps/main/src/lib/commissions/state-machine.ts", "M", ["  waived: ['pending'],"], ["  waived: [],"]),
     ],
-    "service-role": [file("apps/main/src/app/admin/page.tsx", "M", ["const db = createServiceRoleClient();"]), file("scripts/backfill.ts", "A", ["const key = process.env.SUPABASE_SERVICE_ROLE_KEY;"])],
+    "service-role": [
+      file("apps/main/src/app/admin/page.tsx", "M", ["const db = createServiceRoleClient();"]),
+      file("scripts/backfill.ts", "A", ["const key = process.env.SUPABASE_SERVICE_ROLE_KEY;"]),
+      file("apps/main/src/app/admin/x/page.tsx", "A", ["const db = platformAdminClient();"]),
+      file("apps/main/src/app/admin/y/route.ts", "M", ["return withPlatformAdminAudit(actor, async (db) => {"]),
+      file("apps/rag/src/lib/x.ts", "A", ["const db = getRagDb();"]),
+      file("apps/main/src/lib/y.ts", "M", ["const rag = getRagReadClient();"]),
+    ],
+    // Loosening the list would otherwise merge unreviewed and judge every later pull request.
+    "trigger-list": [file("ci/github/risk-triggers.mjs", "M", [], ['  { id: "sql",'])],
     "unreadable": [file("apps/main/src/lib/blob.bin", "M", [], [], true), file("apps/main/src/lib/link.ts", "T")],
   };
   assert.deepEqual(Object.keys(cases), TRIGGERS.map((t) => t.id), "every trigger in the list needs a case here");
@@ -52,6 +79,9 @@ try {
   assert.deepEqual(ids(file(md("docs/runbooks/x"), "M", ["Call progressTo( and check the stripe-signature header for idempotency."])), [], "a document describing risky code is not risky code");
   assert.deepEqual(ids(file("apps/main/src/lib/a.ts", "M", [], ["const db = createServiceRoleClient();"])), [], "removing a service-role client adds no service-role path");
   assert.deepEqual(ids(file("apps/main/public/logo.png", "A", [], [], true)), [], "an image is an asset, not an unread code change");
+  // The gate's own document rule: a doc-only pull request must not need the defect review.
+  assert.deepEqual(ids(file("docs/design/flow.pdf", "A", [], [], true), file("docs/notes.txt", "M", ["Idempotency and progressTo( explained."])), [], "files the gate counts as documents are not code");
+  assert.deepEqual(ids(file("apps/main/test/webhooks/state-machine.ts", "M", ["x"])), [], "a test helper that shares an owned file's name is still a test");
 
   // --- readChange: the lines the triggers read must be the real ones ----
   const repo = path.join(tmp, "repo");
@@ -90,7 +120,7 @@ try {
   const g = (...args) => execFileSync("git", ["-c", "user.email=fixture@example.invalid", "-c", "user.name=Fixture", ...args], { cwd: gateRepo, encoding: "utf8" }).trim();
   const put = (name, text) => { mkdirSync(path.dirname(path.join(gateRepo, name)), { recursive: true }); writeFileSync(path.join(gateRepo, name), text); };
   const push = (message) => { g("add", "-A"); g("commit", "-qm", message); return g("rev-parse", "HEAD"); };
-  for (const name of ["ci/github/verify-audit-markers.sh", "ci/github/pr-notes.sh", "ci/github/risk-triggers.mjs",
+  for (const name of ["ci/github/verify-audit-markers.sh", "ci/github/pr-notes.sh", "ci/github/required-audits.sh", "ci/github/risk-triggers.mjs",
     "ci/gitlab/assert-git-metadata.sh", "ci/gitlab/require-vars.sh", "ci/gitlab/check-protected-paths.sh",
     "ci/gitlab/verify-audit-markers.sh", "ci/gitlab/audit-diff-hash.sh", "ci/gitlab/check-audit-notes.mjs"]) {
     mkdirSync(path.dirname(path.join(gateRepo, name)), { recursive: true });
@@ -158,6 +188,13 @@ try {
     assert.match(result.text, /the risk-trigger check gave no answer/);
   } finally {
     server.close();
+  }
+  // --check is the supervisor's preview of the gate. Each computing its own list is how --check
+  // came to report a pass the gate refused, so both must take it from the one script.
+  for (const name of ["ci/github/verify-audit-markers.sh", "ci/github/post-audit-comment.sh"]) {
+    const text = readFileSync(path.join(root, name), "utf8");
+    assert.match(text, /required=\$\((?:\S+ )*ci\/github\/required-audits\.sh\)/, `${name} must take the required audits from required-audits.sh`);
+    assert.equal(text.match(/check-audit-notes\.mjs .*/g).every((call) => call.includes('"$required"')), true, `${name} must pass that list to the checker`);
   }
   console.log("OK: risk triggers — one case per trigger, the diff reader, and the gate requiring the defect review.");
 } finally {

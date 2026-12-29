@@ -21,13 +21,18 @@ import { fileURLToPath } from "node:url";
 // Tests and documents describe risky code without being it; a test-only change adds no
 // production path. Everything else is read, the CI scripts and this file included.
 const isTest = (p) => /(^|\/)(tests?|__tests__|e2e)\//.test(p) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(p);
-const isDocument = (p) => /\.mdx?$/.test(p);
+// Under docs/ and specs/ this is the gate's own document rule (ci/gitlab/verify-audit-markers.sh).
+const isDocument = (p) => /\.mdx?$/i.test(p)
+  || (/^(docs|specs)\//.test(p) && /\.(txt|rst|adoc|html?|css|pdf|png|jpe?g|gif|svg|webp|ico|diff|patch|csv)$/i.test(p));
 const readsAsCode = (f) => !isTest(f.path) && !isDocument(f.path);
 // A binary diff of one of these is an asset, not an unread code change.
 const isAsset = (p) => /\.(png|jpe?g|gif|webp|ico|woff2?)$/i.test(p);
 
 const added = (pattern) => (f) => readsAsCode(f) && f.added.some((line) => pattern.test(line));
 const touched = (pattern) => (f) => readsAsCode(f) && [...f.added, ...f.removed].some((line) => pattern.test(line));
+// Files that own a risk: any change to one counts, because a rule table or a deleted check
+// carries no telltale name on the changed line.
+const owned = (pattern) => (f) => readsAsCode(f) && pattern.test(f.path);
 const apiRoute = /^apps\/[^/]+\/src\/app\/api\/(.+\/)?route\.[cm]?[jt]sx?$/;
 
 // `what` is the wording the runbook cites. `hits` takes one changed file:
@@ -47,17 +52,22 @@ export const TRIGGERS = [
     hits: (f) => (f.status === "A" && /^apps\/[^/]+\/src\/app\/api\/cron\//.test(f.path) && readsAsCode(f))
       || (/(^|\/)vercel\.json$/.test(f.path) && f.added.some((line) => /"schedule"/.test(line))) },
   { id: "webhook-verification",
-    what: "A line that verifies a webhook signature is added or removed: constructEvent, a verify…Signature call, timingSafeEqual, or a …-signature header name.",
-    hits: touched(/constructEvent|verify\w*Signature|timingSafeEqual|[\w-]+-signature\b/i) },
+    what: "Any change to a webhook route (apps/*/src/app/api/webhooks/) or a webhook library (apps/*/src/lib/webhooks/), or a line that verifies a signature is added or removed: constructEvent, a verify…Signature call, jwtVerify, createHmac, parseAndVerifyHmac, timingSafeEqual, or a …-signature header name.",
+    hits: (f) => owned(/^apps\/[^/]+\/src\/(app\/api|lib)\/webhooks\//)(f)
+      || touched(/constructEvent|verify\w*Signature|jwtVerify|createHmac|parseAndVerifyHmac|timingSafeEqual|[\w-]+-signature\b/i)(f) },
   { id: "idempotency",
-    what: "A line naming idempotency (a key, a row, a column) is added or removed.",
-    hits: touched(/idempoten/i) },
+    what: "Any change to an idempotency.ts file, or a line naming idempotency (a key, a row, a column) or the stripe_webhook_events dedup table is added or removed.",
+    hits: (f) => owned(/(^|\/)idempotency\.ts$/)(f) || touched(/idempoten|stripe_webhook_events/i)(f) },
   { id: "state-machine",
-    what: "A line calling a state transition is added or removed: progressTo(, transitionTo(, or any call whose name contains Transition.",
-    hits: touched(/\b(progressTo|transitionTo|\w*Transition\w*)\s*\(/) },
+    what: "Any change to a state-machine.ts file, or a line is added or removed that calls a state transition (progressTo, transitionTo, revertTo, resolvePendingHostReview, or any call whose name contains transition in either case) or names ALLOWED_TRANSITIONS or an advance_tenant_…_state function.",
+    hits: (f) => owned(/(^|\/)state-machine\.ts$/)(f)
+      || touched(/\b(progressTo|revertTo|resolvePendingHostReview|\w*transition\w*)\s*\(|ALLOWED_TRANSITIONS|advance_tenant_\w+_state/i)(f) },
   { id: "service-role",
-    what: "A line that makes a service-role client or reads the service-role key is added.",
-    hits: added(/\b\w*ServiceRoleClient\s*\(|SERVICE_ROLE_KEY/) },
+    what: "A line is added that makes a client which bypasses row-level security or reads its key: a …ServiceRoleClient call, platformAdminClient, withPlatformAdminAudit, getRagDb, getRagReadClient, or SERVICE_ROLE_KEY.",
+    hits: added(/\b(\w*ServiceRoleClient|platformAdminClient|withPlatformAdminAudit|getRagDb|getRagReadClient)\s*\(|SERVICE_ROLE_KEY/) },
+  { id: "trigger-list",
+    what: "Any change to this list (ci/github/risk-triggers.mjs). The base copy judges a pull request, so a loosened list would otherwise take effect, unreviewed, for every later one.",
+    hits: (f) => f.path === "ci/github/risk-triggers.mjs" },
   { id: "unreadable",
     what: "A change this script cannot read counts as a trigger: a binary file that is not a known image or font, a change that is neither an add, an edit nor a delete, or a diff that could not be read at all.",
     hits: (f) => !["A", "M", "D"].includes(f.status) || (f.binary && !isAsset(f.path) && !isDocument(f.path)) },

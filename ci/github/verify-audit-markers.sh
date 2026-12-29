@@ -35,39 +35,9 @@ fi
 protected_status=0
 bash "$checker" || protected_status=$?
 
-# The classifier is cut out of the GitLab gate rather than copied, so "what is a document" has
-# one definition (ci/gitlab/test-docs-only-classification.mjs polices that file).
-git diff --no-renames --name-only -z "$CI_MERGE_REQUEST_DIFF_BASE_SHA...$CI_COMMIT_SHA" >"$tmp/paths"
-node -e '
-  const fs=require("node:fs"), shell=fs.readFileSync("ci/gitlab/verify-audit-markers.sh","utf8");
-  const m=shell.match(/non_doc=\$\(node -e \x27\n([\s\S]*?)\n\x27 "\$tmp\/paths"\)/);
-  if(!m) throw new Error("Could not locate the document classifier in ci/gitlab/verify-audit-markers.sh");
-  fs.writeFileSync(process.argv[1], m[1]);
-' "$tmp/classifier.js"
-# Run through -e, as the GitLab gate does: the snippet reads its path list from argv[1].
-non_doc=$(node -e "$(cat "$tmp/classifier.js")" "$tmp/paths")
-case "$non_doc" in
-  no) required="prepr-audit:v1" ;;
-  yes) required="d091-audit:v1,prepr-audit:v1" ;;
-  *) echo "ERROR: document classifier returned neither yes nor no." >&2; exit 1 ;;
-esac
-
-# A pull request that hits a risk trigger also needs the defect review (#767). The base
-# revision's list judges it, as with the protected paths; only the change that introduces the
-# list has no base copy. The last line must be one of the two answers, so a script that printed
-# nothing cannot read as "no trigger".
-risk=ci/github/risk-triggers.mjs
-if git cat-file -e "$CI_MERGE_REQUEST_DIFF_BASE_SHA:$risk" 2>/dev/null; then
-  git show "$CI_MERGE_REQUEST_DIFF_BASE_SHA:$risk" >"$tmp/risk-triggers.mjs"
-  risk="$tmp/risk-triggers.mjs"
-fi
-risk_out=$(node "$risk" "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "$CI_COMMIT_SHA")
-printf '%s\n' "$risk_out"
-case "${risk_out##*$'\n'}" in
-  "risk-triggers: none") ;;
-  "risk-triggers: hit") required="$required,defect-audit:v1" ;;
-  *) echo "ERROR: the risk-trigger check gave no answer." >&2; exit 1 ;;
-esac
+# Which audits this pull request needs: the document classifier and the risk-trigger list
+# (#767). The publisher's --check runs the same script, so the two cannot disagree.
+required=$(ci/github/required-audits.sh)
 
 diff_hash=$(ci/gitlab/audit-diff-hash.sh)
 ci/github/pr-notes.sh "$GITHUB_API_URL" "$GITHUB_REPOSITORY" "$CI_MERGE_REQUEST_IID" "$tmp/notes.ndjson"
