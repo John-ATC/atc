@@ -240,7 +240,7 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 
 ### 13. Audit gate (`audit_marker_gate`) — current, with historical notes
 
-**Live gate:** `audit_marker_gate` is a job of the Verify workflow on every pull request. It passes only when the PR's comments contain both marker lines bound to the current head and diff, with no open must-fix finding. The full rules are in `docs/runbooks/pr-workflow.md`:
+**Live gate:** `audit_marker_gate` is a job of the Verify workflow on every pull request. It passes only when the PR's comments contain every marker line the PR needs (one on a doc-only PR, two on any other, three on one that hits a risk trigger), each bound to the current head and diff, with no open must-fix finding. The full rules are in `docs/runbooks/pr-workflow.md`:
 - "The gate": marker format (`diff:`, `head:`, `must-fix:N`), dismissals, the write-access filter, and the docs-only exemption.
 - "Review rounds": the three-round cap.
 - "What stales an audit": any new head or changed diff invalidates both markers.

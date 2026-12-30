@@ -49,6 +49,21 @@ try {
       file("apps/rag/src/app/api/feedback/route.ts", "M", [], ["    return unauthorized();"]),
       file("apps/rag/src/lib/auth/verify-service-jwt.ts", "M", [], ["  if (claims.aud !== expected) return null;"]),
       file("apps/main/src/lib/groups/invitation-token-checks.ts", "M", [], ["  if (expired) return null;"]),
+      file("apps/main/src/lib/z.ts", "M", [], ["  if (!constantTimeEqual(given, expected)) return false;"]),
+      file("apps/main/src/lib/rag-auth/sign-service-jwt.ts", "M", ["  const ttl = 3600;"], ["  const ttl = 60;"]),
+      // Checks made through a helper (#772). The call line names the helper…
+      file("apps/main/src/lib/a.ts", "M", [], ["  const payload = await verifyUnsubscribeToken(token);"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  const payload = await verifyCompanionToken(token);"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  const id = await verifyAnonSession(cookie);"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  const check = await validateInviteTokenChecks1to4(token);"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  const denied = assertCronAuth(req);"]),
+      // …but the rejection after it does not, so the calling files are owned too.
+      file("apps/main/src/app/api/email/unsubscribe/route.ts", "M", [], ["  if (!payload) return invalid();"]),
+      file("apps/main/src/app/companion/[token]/page.tsx", "M", [], ["  if (!payload) notFound();"]),
+      file("apps/main/src/app/api/chat/route.ts", "M", [], ["    if (!anonId) return unauthorized();"]),
+      file("apps/main/src/app/api/groups/invite/[token]/forum/threads/route.ts", "M", [], ["  if (!check.ok) return check.response;"]),
+      file("apps/main/src/app/api/cron/vendor-health-probe/route.ts", "M", [], ["  if (denied) return denied;"]),
+      file("apps/main/src/lib/cron/assert-cron-auth.ts", "M", ["  return null;"], ["  return unauthorized();"]),
     ],
     "idempotency": [
       file("apps/main/src/lib/pay.ts", "M", ["await insertIdempotencyRow(key);"]),
@@ -75,6 +90,7 @@ try {
       file("apps/main/src/app/admin/y/route.ts", "M", ["return withPlatformAdminAudit(actor, async (db) => {"]),
       file("apps/rag/src/lib/x.ts", "A", ["const db = getRagDb();"]),
       file("apps/main/src/lib/y.ts", "M", ["const rag = getRagReadClient();"]),
+      file("apps/main/src/app/admin/z/route.ts", "M", ["return withPlatformAdminAudit<Row[]>(actor, async (db) => {"]),
       // The tenant filter itself: weakening it names no client.
       file("apps/main/src/lib/db/tenant-client.ts", "M", [], ["    .eq('tenant_id', ctx.tenantId)"]),
     ],
@@ -85,7 +101,7 @@ try {
   assert.deepEqual(Object.keys(cases), TRIGGERS.map((t) => t.id), "every trigger in the list needs a case here");
   for (const [id, hits] of Object.entries(cases)) for (const hit of hits) assert.ok(ids(hit).includes(id), `${id} must fire on ${JSON.stringify(hit)}`);
   // A cron handler is a new route too: both names must show, so the log says why.
-  assert.deepEqual(ids(file("apps/main/src/app/api/cron/new/route.ts", "A")), ["new-api-route", "cron-handler"]);
+  assert.deepEqual(ids(file("apps/main/src/app/api/cron/new/route.ts", "A")), ["new-api-route", "cron-handler", "webhook-verification"]);
 
   // Every file in this repository that checks a signature must be one the webhook rule owns:
   // a guard deleted from it names nothing on the changed line. A new verifying file fails here
@@ -108,6 +124,8 @@ try {
   assert.deepEqual(ids(file("apps/main/public/logo.png", "A", [], [], true)), [], "an image is an asset, not an unread code change");
   // The gate's own document rule: a doc-only pull request must not need the defect review.
   assert.deepEqual(ids(file("docs/design/flow.pdf", "A", [], [], true), file("docs/notes.txt", "M", ["Idempotency and progressTo( explained."])), [], "files the gate counts as documents are not code");
+  assert.deepEqual(ids(file("apps/main/src/app/api/bookings/route.ts", "M", ["  const identity = await verifyIdentity(supabase);", "  await assertPermission(ctx, 'bookings.read');"])), [], "a login or permission check is on nearly every route and is not a trigger there");
+  assert.deepEqual(ids(file("apps/main/src/lib/env.ts", "M", ["  // assertCronAuth additionally accepts the previous secret.", "  // fail-closed via assertCronAuth (Bearer token)."])), [], "a comment naming a helper is not a call to it");
   assert.deepEqual(ids(file("apps/main/test/webhooks/state-machine.ts", "M", ["x"])), [], "a test helper that shares an owned file's name is still a test");
 
   // --- readChange: the lines the triggers read must be the real ones ----

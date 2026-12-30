@@ -4,6 +4,29 @@ Newest entries on top.
 
 ---
 
+## D-427 — 2026-12-30 — The signature rule also owns token and secret checks made through a helper (#772)
+
+**Decision.**
+- `webhook-verification` in `ci/github/risk-triggers.mjs` now also fires on a call to one of the repository's token or secret helpers (`verify…Token(`, `verify…Session(`, `validateInviteToken…(`, `assertCronAuth(`), and owns the files that call them: the cron handlers (`apps/*/src/app/api/cron/`), the group-invite routes (`apps/*/src/app/api/groups/invite/`), the chat route, the unsubscribe route, the companion page and `assert-cron-auth.ts`.
+- A helper name counts only as a call (the name, then its bracket), so a comment that mentions one does not make its file a verifying file.
+- A user's login or permission check (`verifyIdentity`, `assertPermission`) is not a trigger outside the auth libraries. Nearly every route calls one, so listing them would ask for the defect review on most PRs; the code that performs the check sits in `apps/*/src/lib/auth/`, which the rule owns.
+- The `service-role` pattern also matches a call written with a type argument (`withPlatformAdminAudit<Row>(`).
+- **This corrects two statements in [[D-426]]:** "every file that checks a signature or a signed token" was true only of files that name a low-level function; and "the test has one case per trigger" is out of date, since the test holds several cases per trigger and a repository search.
+
+**Why.**
+- Round 3 of PR #771 reproduced it: deleting the rejection after `verifyUnsubscribeToken`, `verifyCompanionToken` or `assertCronAuth` reported `risk-triggers: none`. The rule's own search matched only low-level names, so it did not notice.
+- Measured 2026-12-30 on first-parent commits of `dev`: the widened list flags 7 of the last 60 and 42 of the last 200 (was 6 and 40). D-426's "one PR in four or more" stays an expectation for feature work, not a measurement; the recent window measures about one in five.
+
+**Rejected.**
+- *Owning `apps/main/src/proxy.ts` and `apps/main/src/lib/env.ts`.* They only mention `assertCronAuth` in comments; the proxy's own check is a login check, excluded above.
+- *Narrowing D-426's wording instead of widening the rule.* The gap was real: a cron handler without its secret check is an open endpoint.
+
+**Not measured.** The miss rate on real risky changes, as in D-426.
+
+**Related artifacts.** #772, #767, PR #771, `ci/github/risk-triggers.mjs`, `ci/github/test-risk-triggers.mjs`, `docs/runbooks/pr-workflow.md` ("Model selection"), `docs/testing-quality-processes.md`, [[D-426]].
+
+---
+
 ## D-426 — 2026-12-29 — The gate requires the defect review on PRs that hit a risk trigger; the trigger list lives in code (#767)
 
 **Decision** (operator-approved 2026-12-29, John, including the gate-script content).
