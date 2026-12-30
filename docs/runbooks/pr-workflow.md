@@ -59,7 +59,7 @@ The comments are **summaries** (scope, finding one-liners, standalone `Status` l
 - the env schemas and `.env.example` files (the §28.22 `NEXT_PUBLIC_*` discipline);
 - `scripts/staging-fixups.sql`;
 - the secret-rotation and Stripe price runbooks;
-- the list itself, the checker, and the gate scripts that enforce it: `ci/github/verify-audit-markers.sh`, the comment-author filter `ci/github/pr-notes.sh`, the publisher `ci/github/post-audit-comment.sh`, and `ci/gitlab/verify-audit-markers.sh`, which the GitHub gate still takes its document classifier from;
+- the list itself, the checker, and the gate scripts that enforce it: `ci/github/verify-audit-markers.sh`, the comment-author filter `ci/github/pr-notes.sh`, the publisher `ci/github/post-audit-comment.sh`, `ci/github/required-audits.sh` (which names the audits a PR needs, and runs from the PR's own head), and `ci/gitlab/verify-audit-markers.sh`, which the GitHub gate still takes its document classifier from;
 - two inputs the gate trusts: `scripts/post-audit-comment.sh` (routes a publish to the publisher) and `ci/github/classify.mjs` (decides which jobs run). The other inputs (`ci/github/env.sh`, `ci/github/before.sh`, `ci/gitlab/audit-diff-hash.sh`, `ci/gitlab/check-audit-notes.mjs`) were left off on purpose to keep the list short (#679).
 
 The list stays at `.gitlab/CODEOWNERS`, a path GitHub does not read, on purpose: the operator and the agents share one account, so a code-owner review could never be an independent approval. Enforcement is `ci/gitlab/check-protected-paths.sh`, which `audit_marker_gate` runs on every PR.
@@ -92,8 +92,8 @@ It runs in two passes. It hunts for candidates first, then tries to disprove eac
 - **What it posts:** a `defect-audit:v1` marker. Its 🚨 findings count like any other auditor's: fix or dismiss.
 - **When the gate requires it (#767).** `audit_marker_gate` runs `ci/github/risk-triggers.mjs` on the PR's diff and requires a current `defect-audit:v1` marker whenever it reports a trigger. The job log prints each trigger hit with the first file that hit it, then `risk-triggers: hit` or `risk-triggers: none`.
   - The script errs towards asking: it matches text and file names, so a hit is not proof of a risky change, and a change it cannot read counts as a trigger. A false hit costs one review; there is no waiver.
-  - A change to the list itself is a trigger, so loosening it gets the defect review before it can judge later PRs.
-  - The **base** revision's copy of the script judges each PR, so a PR cannot loosen the list that judges it. Only the PR that introduced the script used its own copy.
+  - A change to the list itself, or to `ci/github/required-audits.sh`, is a trigger, so loosening it gets the defect review before it can judge later PRs.
+  - The **base** revision's copy of the script judges each PR, so a PR cannot loosen the list that judges it. Only the PR that introduced the script used its own copy. `ci/github/required-audits.sh`, which runs that copy and names the required audits, runs from the PR's head and is operator-protected instead.
   - **Once any `defect-audit:v1` comment exists on the PR, the gate requires one at every later head**, rebases included, whether or not that head still hits a trigger. Otherwise a new commit would silently drop its open blockers instead of carrying them forward.
 - **Markers count only on a comment's first line**, where the publisher writes them. The publisher also refuses a report containing a marker-shaped line, so a report that quotes another auditor's marker can never stand in for that audit.
 - **Residual: deletion.** Deleting every `defect-audit:v1` comment on a PR removes the requirement along with its blockers, and the comments API shows no trace of it. The "never edit or delete an audit comment" rule is the only guard.

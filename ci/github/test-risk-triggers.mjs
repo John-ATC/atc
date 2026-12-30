@@ -3,12 +3,12 @@
 // node ci/github/test-risk-triggers.mjs
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { TRIGGERS, readChange, riskTriggers } from "./risk-triggers.mjs";
+import { TRIGGERS, VERIFIES, readChange, riskTriggers } from "./risk-triggers.mjs";
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "../..");
@@ -38,6 +38,17 @@ try {
       file("apps/main/src/app/api/webhooks/gmailpubsub/route.ts", "M", [], ["  if (!claims) return unauthorized();"]),
       file("apps/main/src/lib/google.ts", "M", [], ["const { payload } = await jwtVerify(token, jwks, { audience });"]),
       file("apps/main/src/lib/tokens.ts", "M", ["const mac = createHmac('sha256', secret).update(body).digest('hex');"]),
+      file("apps/main/src/lib/x.ts", "M", [], ["const claims = parseAndVerifyHmac(token, secret);"]),
+      file("apps/main/src/lib/y.ts", "M", [], ["  return timingSafeEqual(a, b);"]),
+      // Guards deleted outside the webhooks folders, on lines that name no check: the Stripe
+      // handler's rejection, the RAG secret loop, the shared compare, a RAG route's 401, and
+      // the service-token check.
+      file("apps/main/src/lib/stripe/webhook-handler.ts", "M", ["  event = JSON.parse(body);"], ["  return badRequest();"]),
+      file("apps/rag/src/lib/webhook-secret.ts", "M", ["  let ok = true;"], ["  let ok = false;"]),
+      file("packages/contracts/src/rag-events.ts", "M", ["  return true;"], ["  return r === 0;"]),
+      file("apps/rag/src/app/api/feedback/route.ts", "M", [], ["    return unauthorized();"]),
+      file("apps/rag/src/lib/auth/verify-service-jwt.ts", "M", [], ["  if (claims.aud !== expected) return null;"]),
+      file("apps/main/src/lib/groups/invitation-token-checks.ts", "M", [], ["  if (expired) return null;"]),
     ],
     "idempotency": [
       file("apps/main/src/lib/pay.ts", "M", ["await insertIdempotencyRow(key);"]),
@@ -55,6 +66,7 @@ try {
       file("apps/main/src/lib/bookings/x.ts", "M", ["await resolvePendingHostReview({ bookingId });"]),
       // A new row in a rule table names nothing: making a terminal state reopenable.
       file("apps/main/src/lib/commissions/state-machine.ts", "M", ["  waived: ['pending'],"], ["  waived: [],"]),
+      file("apps/main/src/lib/bookings/rules.ts", "M", ["export const ALLOWED_TRANSITIONS = {"]),
     ],
     "service-role": [
       file("apps/main/src/app/admin/page.tsx", "M", ["const db = createServiceRoleClient();"]),
@@ -63,15 +75,30 @@ try {
       file("apps/main/src/app/admin/y/route.ts", "M", ["return withPlatformAdminAudit(actor, async (db) => {"]),
       file("apps/rag/src/lib/x.ts", "A", ["const db = getRagDb();"]),
       file("apps/main/src/lib/y.ts", "M", ["const rag = getRagReadClient();"]),
+      // The tenant filter itself: weakening it names no client.
+      file("apps/main/src/lib/db/tenant-client.ts", "M", [], ["    .eq('tenant_id', ctx.tenantId)"]),
     ],
     // Loosening the list would otherwise merge unreviewed and judge every later pull request.
-    "trigger-list": [file("ci/github/risk-triggers.mjs", "M", [], ['  { id: "sql",'])],
+    "trigger-list": [file("ci/github/risk-triggers.mjs", "M", [], ['  { id: "sql",']), file("ci/github/required-audits.sh", "M", ['required="prepr-audit:v1"'])],
     "unreadable": [file("apps/main/src/lib/blob.bin", "M", [], [], true), file("apps/main/src/lib/link.ts", "T")],
   };
   assert.deepEqual(Object.keys(cases), TRIGGERS.map((t) => t.id), "every trigger in the list needs a case here");
   for (const [id, hits] of Object.entries(cases)) for (const hit of hits) assert.ok(ids(hit).includes(id), `${id} must fire on ${JSON.stringify(hit)}`);
   // A cron handler is a new route too: both names must show, so the log says why.
   assert.deepEqual(ids(file("apps/main/src/app/api/cron/new/route.ts", "A")), ["new-api-route", "cron-handler"]);
+
+  // Every file in this repository that checks a signature must be one the webhook rule owns:
+  // a guard deleted from it names nothing on the changed line. A new verifying file fails here
+  // until the rule covers it.
+  {
+    const tracked = execFileSync("git", ["ls-files", "-z", "apps", "packages"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+    const verifying = tracked.filter((p) => /\.[cm]?[jt]sx?$/.test(p) && existsSync(path.join(root, p))
+      && readFileSync(path.join(root, p), "utf8").split("\n").some((line) => VERIFIES.test(line)));
+    assert.ok(verifying.length > 10, "the search for verifying files found too few to be trusted");
+    const isTest = (p) => /(^|\/)(tests?|__tests__|e2e)\/|\.(test|spec)\./.test(p);
+    const unowned = verifying.filter((p) => !isTest(p) && !ids(file(p, "M", ["x"])).includes("webhook-verification"));
+    assert.deepEqual(unowned, [], "each of these files checks a signature, so any change to it must ask for the defect review");
+  }
 
   // --- what must NOT fire: each of these would put the review on changes that carry no risk ----
   assert.deepEqual(ids(file("apps/main/src/app/api/bookings/route.ts", "M", ["return ok();"])), [], "editing an existing route is not a new route");
@@ -126,7 +153,7 @@ try {
     mkdirSync(path.dirname(path.join(gateRepo, name)), { recursive: true });
     cpSync(path.join(root, name), path.join(gateRepo, name));
   }
-  put(".gitlab/CODEOWNERS", "/.gitlab/CODEOWNERS @owner\n");
+  put(".gitlab/CODEOWNERS", "/.gitlab/CODEOWNERS @owner\n/ci/github/required-audits.sh @owner\n");
   put("apps/main/src/lib/a.ts", "export const a = 1;\n");
   g("init", "-q", "-b", "feature/gate");
   const base = push("Base");
@@ -166,6 +193,31 @@ try {
     result = await gate(base, migration, [...usual, "defect-audit:v1"]);
     assert.ok(result.ok, `the same migration with the defect review must pass:\n${result.text}`);
 
+    // The document rule lives in the same script (#615): a pull request of documents alone
+    // needs the one audit, and the same pull request with a code edit needs both.
+    g("checkout", "-q", "-b", "feature/docs", base);
+    put(md("docs/runbooks/x"), "Call progressTo( and add a migration.\n");
+    const docsOnly = push("Documents only");
+    result = await gate(base, docsOnly, ["prepr-audit:v1"]);
+    assert.ok(result.ok, `a pull request of documents alone needs only the one audit:\n${result.text}`);
+    put("apps/main/src/lib/a.ts", "export const a = 4;\n");
+    const docsAndCode = push("And a code edit");
+    result = await gate(base, docsAndCode, ["prepr-audit:v1"]);
+    assert.ok(!result.ok, "a code edit beside the documents must bring the second audit back");
+    assert.match(result.text, /missing exact-diff\/head GitLab MR audits: d091-audit:v1/);
+    g("checkout", "-q", "feature/gate");
+
+    // The script that names the required audits runs from the pull request's own head, so it
+    // is operator-protected: a branch that makes it ask for less must not pass unseen.
+    g("checkout", "-q", "-b", "feature/ask-less", migration);
+    put("ci/github/required-audits.sh", "#!/usr/bin/env bash\necho prepr-audit:v1\n");
+    put("apps/main/supabase/migrations/20261231000000_more.sql", "create table v (id int);\n");
+    const askLess = push("Ask for fewer audits and add a migration");
+    result = await gate(migration, askLess, ["prepr-audit:v1"]);
+    assert.ok(!result.ok, "a pull request must not be able to cut its own required audits without the operator");
+    assert.match(result.text, /ci\/github\/required-audits\.sh is operator-protected/);
+    g("checkout", "-q", "feature/gate");
+
     // From here the list exists at the base, and the base copy judges the pull request: a branch
     // that empties its own list must still be held to the old one.
     g("checkout", "-q", "-b", "feature/later");
@@ -196,6 +248,7 @@ try {
     assert.match(text, /required=\$\((?:\S+ )*ci\/github\/required-audits\.sh\)/, `${name} must take the required audits from required-audits.sh`);
     assert.equal(text.match(/check-audit-notes\.mjs .*/g).every((call) => call.includes('"$required"')), true, `${name} must pass that list to the checker`);
   }
+  assert.match(readFileSync(path.join(root, ".gitlab/CODEOWNERS"), "utf8"), /^\/ci\/github\/required-audits\.sh /m, "required-audits.sh must stay operator-protected");
   console.log("OK: risk triggers — one case per trigger, the diff reader, and the gate requiring the defect review.");
 } finally {
   rmSync(tmp, { recursive: true, force: true });

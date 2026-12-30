@@ -35,6 +35,29 @@ const touched = (pattern) => (f) => readsAsCode(f) && [...f.added, ...f.removed]
 const owned = (pattern) => (f) => readsAsCode(f) && pattern.test(f.path);
 const apiRoute = /^apps\/[^/]+\/src\/app\/api\/(.+\/)?route\.[cm]?[jt]sx?$/;
 
+// A line that checks a signature or a signed token. The test reads every code file under apps/
+// and packages/ with this same pattern and fails unless the file is one the webhook rule owns,
+// so a new file that verifies something cannot stay outside the rule.
+export const VERIFIES = /constructEvent|verify\w*(Signature|Jwt)|jwtVerify|createHmac|parseAndVerifyHmac|timingSafe\w*|constantTimeEqual|[\w-]+-signature\b/i;
+// Files that verify and sit outside the webhook and auth folders. A deleted guard in one of
+// them ("if (!validSignature) return …") names nothing on the changed line.
+const VERIFYING_FILES = new Set([
+  "apps/main/src/app/api/groups/invite/[token]/route.ts",
+  "apps/main/src/app/api/groups/invite/[token]/rsvp/route.ts",
+  "apps/main/src/inngest/rag-sync-deliver.ts",
+  "apps/main/src/lib/chat/anon-session-cookie.ts",
+  "apps/main/src/lib/email/send.ts",
+  "apps/main/src/lib/email/unsubscribe-token.ts",
+  "apps/main/src/lib/groups/invitation-token-checks.ts",
+  "apps/main/src/lib/groups/invitation-token.ts",
+  "apps/main/src/lib/rag-sync/publish-chunk-feedback.ts",
+  "apps/rag/src/app/api/feedback/route.ts",
+  "apps/rag/src/app/api/platform-settings-events/route.ts",
+  "apps/rag/src/app/api/tenant-events/route.ts",
+  "apps/rag/src/lib/redis/client.ts",
+  "packages/contracts/src/rag-events.ts",
+]);
+
 // `what` is the wording the runbook cites. `hits` takes one changed file:
 // { path, status: "A" | "M" | "D" | other, binary, added: string[], removed: string[] }.
 export const TRIGGERS = [
@@ -52,9 +75,9 @@ export const TRIGGERS = [
     hits: (f) => (f.status === "A" && /^apps\/[^/]+\/src\/app\/api\/cron\//.test(f.path) && readsAsCode(f))
       || (/(^|\/)vercel\.json$/.test(f.path) && f.added.some((line) => /"schedule"/.test(line))) },
   { id: "webhook-verification",
-    what: "Any change to a webhook route (apps/*/src/app/api/webhooks/) or a webhook library (apps/*/src/lib/webhooks/), or a line that verifies a signature is added or removed: constructEvent, a verify…Signature call, jwtVerify, createHmac, parseAndVerifyHmac, timingSafeEqual, or a …-signature header name.",
-    hits: (f) => owned(/^apps\/[^/]+\/src\/(app\/api|lib)\/webhooks\//)(f)
-      || touched(/constructEvent|verify\w*Signature|jwtVerify|createHmac|parseAndVerifyHmac|timingSafeEqual|[\w-]+-signature\b/i)(f) },
+    what: "Any change to a file that checks a signature or a signed token: a file with webhook in its path, the auth libraries (apps/*/src/lib/auth/, apps/*/src/lib/rag-auth/), or a file listed in VERIFYING_FILES. Also a line, anywhere, that names such a check and is added or removed: constructEvent, a verify…Signature or verify…Jwt call, jwtVerify, createHmac, parseAndVerifyHmac, timingSafe…, constantTimeEqual, or a …-signature header name.",
+    hits: (f) => owned(/webhook/i)(f) || owned(/^apps\/[^/]+\/src\/lib\/(auth|rag-auth)\//)(f)
+      || (readsAsCode(f) && VERIFYING_FILES.has(f.path)) || touched(VERIFIES)(f) },
   { id: "idempotency",
     what: "Any change to an idempotency.ts file, or a line naming idempotency (a key, a row, a column) or the stripe_webhook_events dedup table is added or removed.",
     hits: (f) => owned(/(^|\/)idempotency\.ts$/)(f) || touched(/idempoten|stripe_webhook_events/i)(f) },
@@ -63,11 +86,12 @@ export const TRIGGERS = [
     hits: (f) => owned(/(^|\/)state-machine\.ts$/)(f)
       || touched(/\b(progressTo|revertTo|resolvePendingHostReview|\w*transition\w*)\s*\(|ALLOWED_TRANSITIONS|advance_tenant_\w+_state/i)(f) },
   { id: "service-role",
-    what: "A line is added that makes a client which bypasses row-level security or reads its key: a …ServiceRoleClient call, platformAdminClient, withPlatformAdminAudit, getRagDb, getRagReadClient, or SERVICE_ROLE_KEY.",
-    hits: added(/\b(\w*ServiceRoleClient|platformAdminClient|withPlatformAdminAudit|getRagDb|getRagReadClient)\s*\(|SERVICE_ROLE_KEY/) },
+    what: "Any change to a file under apps/*/src/lib/db/, where the clients that bypass row-level security and the tenant filter are defined, or a line is added that makes such a client or reads its key: a …ServiceRoleClient call, platformAdminClient, withPlatformAdminAudit, getRagDb, getRagReadClient, or SERVICE_ROLE_KEY. tenantClient( is not listed: it applies the tenant filter and most data access goes through it, so naming it would ask for the review on most pull requests.",
+    hits: (f) => owned(/^apps\/[^/]+\/src\/lib\/db\//)(f)
+      || added(/\b(\w*ServiceRoleClient|platformAdminClient|withPlatformAdminAudit|getRagDb|getRagReadClient)\s*\(|SERVICE_ROLE_KEY/)(f) },
   { id: "trigger-list",
-    what: "Any change to this list (ci/github/risk-triggers.mjs). The base copy judges a pull request, so a loosened list would otherwise take effect, unreviewed, for every later one.",
-    hits: (f) => f.path === "ci/github/risk-triggers.mjs" },
+    what: "Any change to this list (ci/github/risk-triggers.mjs) or to the script that turns its answer into the required audits (ci/github/required-audits.sh). The base copy of the list judges a pull request, so a loosened list would otherwise take effect, unreviewed, for every later one.",
+    hits: (f) => f.path === "ci/github/risk-triggers.mjs" || f.path === "ci/github/required-audits.sh" },
   { id: "unreadable",
     what: "A change this script cannot read counts as a trigger: a binary file that is not a known image or font, a change that is neither an add, an edit nor a delete, or a diff that could not be read at all.",
     hits: (f) => !["A", "M", "D"].includes(f.status) || (f.binary && !isAsset(f.path) && !isDocument(f.path)) },
