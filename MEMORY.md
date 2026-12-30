@@ -4,6 +4,31 @@ Newest entries on top.
 
 ---
 
+## D-427 — 2026-12-30 — The signature rule also owns token and secret checks made through a helper (#772)
+
+**Decision.**
+- `webhook-verification` in `ci/github/risk-triggers.mjs` now also fires on a call to one of these helpers: `verify…Token(`, `verify…Session(`, `validateInviteToken…(`, `assertCronAuth(`, `matches…Secret(`, `matches…ApiKey(`, `withServiceAuth(`.
+- It owns the files that call them, so a deleted rejection counts: the cron handlers (`apps/*/src/app/api/cron/`), the group-invite routes (`apps/*/src/app/api/groups/invite/`), every route of the RAG app (`apps/rag/src/app/api/`), the two admin routes that take the admin API key, the chat route, the unsubscribe route, the companion page, `assert-cron-auth.ts` and `apps/main/src/proxy.ts` (the admin API key and the test-bypass bearer).
+- A helper name counts only as a call (the name, an optional type argument, then its bracket), so a comment that mentions one does not make its file a verifying file.
+- Left out on purpose, outside the auth libraries: a user's login or permission check (`verifyIdentity`, `assertPermission`), which nearly every route calls; and an unsigned link token looked up in the database (`isPublicTokenViewable`, the `/q` and `/i` pages), where nothing is verified and the row is the check (#774 asks whether to own those).
+- The rule knows helpers by name. A helper under a new name is not seen until it is listed; the repository search in the test only finds the names in the list.
+- The `service-role` pattern also matches a call written with a type argument (`withPlatformAdminAudit<Row>(`).
+- **This corrects two statements in [[D-426]]:** "every file that checks a signature or a signed token" was true only of files that name a low-level function; and "the test has one case per trigger" is out of date, since the test holds several cases per trigger and a repository search.
+
+**Why.**
+- Round 3 of PR #771 reproduced it: deleting the rejection after `verifyUnsubscribeToken`, `verifyCompanionToken` or `assertCronAuth` reported `risk-triggers: none`. Round 1 of this PR's own reviews then found `matchesAdminApiKey` and `withServiceAuth` missing, with 21 callers; all three reviewers reproduced it.
+- Measured 2026-12-30 on the same first-parent commits of `dev` (tip 17677b32): the list on `dev` flags 7 of the last 60 and 41 of the last 200; this list flags 7 and 47. D-426's "one PR in four or more" stays an expectation for feature work, not a measurement.
+
+**Rejected.**
+- *Owning `apps/main/src/lib/env.ts`.* It only mentions `assertCronAuth` in a comment.
+- *Narrowing D-426's wording instead of widening the rule.* The gap was real: a cron handler without its secret check is an open endpoint.
+
+**Not measured.** The miss rate on real risky changes, as in D-426.
+
+**Related artifacts.** #772, #774, #767, PR #771, PR #773, `ci/github/risk-triggers.mjs`, `ci/github/test-risk-triggers.mjs`, `docs/runbooks/pr-workflow.md` ("Model selection"), `docs/testing-quality-processes.md`, [[D-426]].
+
+---
+
 ## D-426 — 2026-12-29 — The gate requires the defect review on PRs that hit a risk trigger; the trigger list lives in code (#767)
 
 **Decision** (operator-approved 2026-12-29, John, including the gate-script content).
