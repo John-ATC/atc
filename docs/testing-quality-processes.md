@@ -243,15 +243,15 @@ Two-tier: critical CVEs block the PR; high CVEs produce a warning (annotated in 
 **Live gate:** `audit_marker_gate` is a job of the Verify workflow on every pull request. It passes only when the PR's comments contain every marker line the PR needs (one on a doc-only PR, two on any other, three on one that hits a risk trigger), each bound to the current head and diff, with no open must-fix finding. The full rules are in `docs/runbooks/pr-workflow.md`:
 - "The gate": marker format (`diff:`, `head:`, `must-fix:N`), dismissals, the write-access filter, and the docs-only exemption.
 - "Review rounds": the three-round cap.
-- "What stales an audit": any new head or changed diff invalidates both markers.
+- "What stales an audit": any new head or changed diff invalidates every marker.
 
 Summary of the rules that matter here:
-- A PR needs `d091-audit:v1` and `prepr-audit:v1` markers, bound to the exact head SHA and diff hash.
+- A PR needs `d091-audit:v1` and `prepr-audit:v1` markers, plus `defect-audit:v1` when it hits a risk trigger, each bound to the exact head SHA and diff hash.
 - A doc-only PR (D-395) is exempt from `d091-reviewer` only. `pre-pr-reviewer` is always required.
 - Only 🚨 findings count as must-fix (#631). Each one is fixed or dismissed with a reason through `scripts/post-audit-comment.sh --dismiss`.
 - Markers and dismissals are posted from the `John-ATC` account (`scripts/post-audit-comment.sh`), and comments from non-collaborators are dropped.
 
-**Historical (first GitHub era, before the move to GitLab, D-391, 2026-10):** the `pr-audit-section-check` workflow and its Dependabot bot exemption are retired. The workflow lives in `ci/legacy-github-workflows/pr-audit-section-check.yml`, and it is no longer run. Its design had one point that no longer holds: markers carried only `diff:<sha256>`, so an update-branch merge commit never staled an audit. The current gate binds to `head:` as well, so a new head always stales both markers.
+**Historical (first GitHub era, before the move to GitLab, D-391, 2026-10):** the `pr-audit-section-check` workflow and its Dependabot bot exemption are retired. The workflow lives in `ci/legacy-github-workflows/pr-audit-section-check.yml`, and it is no longer run. Its design had one point that no longer holds: markers carried only `diff:<sha256>`, so an update-branch merge commit never staled an audit. The current gate binds to `head:` as well, so a new head always stales every marker.
 
 **Implementation (current):** `ci/github/verify-audit-markers.sh` and `ci/gitlab/check-audit-notes.mjs`, run by the `audit_marker_gate` job.
 

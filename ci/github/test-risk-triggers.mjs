@@ -64,6 +64,17 @@ try {
       file("apps/main/src/app/api/groups/invite/[token]/forum/threads/route.ts", "M", [], ["  if (!check.ok) return check.response;"]),
       file("apps/main/src/app/api/cron/vendor-health-probe/route.ts", "M", [], ["  if (denied) return denied;"]),
       file("apps/main/src/lib/cron/assert-cron-auth.ts", "M", ["  return null;"], ["  return unauthorized();"]),
+      // The admin API key and the RAG service token: the helper call, a call with a type
+      // argument, and the rejection or wrapper deleted from a caller.
+      file("apps/main/src/lib/a.ts", "M", [], ["  if (!matchesAdminApiKey(token)) return unauthorized();"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  const ok = matchesRotatingSecret(token, secrets);"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["export const POST = withServiceAuth(async (req, caller) => {"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  const p = await verifyShareToken<Payload>(token);"]),
+      file("apps/main/src/app/api/admin/tenants/route.ts", "M", [], ["    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });"]),
+      file("apps/main/src/app/api/admin/platform-settings/route.ts", "M", [], ["    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });"]),
+      file("apps/main/src/proxy.ts", "M", ["    return true;"], ["    if (matched) return true;"]),
+      file("apps/rag/src/app/api/retrieve/route.ts", "M", ["export const POST = handler;"]),
+      file("apps/rag/src/app/api/inngest/route.ts", "M", [], ["  signingKey,"]),
     ],
     "idempotency": [
       file("apps/main/src/lib/pay.ts", "M", ["await insertIdempotencyRow(key);"]),
@@ -100,7 +111,7 @@ try {
   };
   assert.deepEqual(Object.keys(cases), TRIGGERS.map((t) => t.id), "every trigger in the list needs a case here");
   for (const [id, hits] of Object.entries(cases)) for (const hit of hits) assert.ok(ids(hit).includes(id), `${id} must fire on ${JSON.stringify(hit)}`);
-  // A cron handler is a new route too: both names must show, so the log says why.
+  // A cron handler is a new route too: every name must show, so the log says why.
   assert.deepEqual(ids(file("apps/main/src/app/api/cron/new/route.ts", "A")), ["new-api-route", "cron-handler", "webhook-verification"]);
 
   // Every file in this repository that checks a signature must be one the webhook rule owns:

@@ -36,20 +36,28 @@ const owned = (pattern) => (f) => readsAsCode(f) && pattern.test(f.path);
 const apiRoute = /^apps\/[^/]+\/src\/app\/api\/(.+\/)?route\.[cm]?[jt]sx?$/;
 
 // A line that checks a signature, a signed token or a shared secret, directly or through one of
-// this repository's helpers (verify…Token, verify…Session, validateInviteToken…, assertCronAuth).
-// A user's login (verifyIdentity, assertPermission) is not listed: nearly every route calls it,
-// and the code that performs it sits in the auth libraries the rule owns. The helper names
-// count only as a call (the name, then its bracket), so a comment that mentions one does not make its file a verifying
-// file. The test reads every code file under apps/
-// and packages/ with this same pattern and fails unless the file is one the webhook rule owns,
-// so a new file that verifies something cannot stay outside the rule.
-export const VERIFIES = /constructEvent|verify\w*(Signature|Jwt)|(verify\w*(Token|Session)|validateInviteToken\w*|assertCronAuth)\(|jwtVerify|createHmac|parseAndVerifyHmac|timingSafe\w*|constantTimeEqual|[\w-]+-signature\b/i;
+// this repository's helpers (verify…Token, verify…Session, validateInviteToken…, assertCronAuth,
+// matches…Secret, matches…ApiKey, withServiceAuth). The helper names count only as a call (the
+// name, then its bracket), so a comment that mentions one does not make its file a verifying
+// file. Two things are left out on purpose. A user's login or permission check (verifyIdentity,
+// assertPermission): nearly every route calls one, and the code that performs it sits in the
+// auth libraries the rule owns. An unsigned link token looked up in the database
+// (isPublicTokenViewable, the /q and /i pages): nothing is verified, the row is the check.
+// The test reads every code file under apps/ and packages/ with this same pattern and fails
+// unless the file is one the webhook rule owns, so a new file that uses one of these names
+// cannot stay outside the rule. A helper under a new name is seen only once it is listed here.
+export const VERIFIES = /constructEvent|verify\w*(Signature|Jwt)|(verify\w*(Token|Session)|validateInviteToken\w*|assertCronAuth|matches\w*(Secret|ApiKey)|withServiceAuth)(<[^()]*>)?\(|jwtVerify|createHmac|parseAndVerifyHmac|timingSafe\w*|constantTimeEqual|[\w-]+-signature\b/i;
 // Folders where every route checks a token or a secret before it does anything: the cron
 // handlers (assertCronAuth) and the group-invite routes (the invitation token).
 const VERIFYING_FOLDERS = /^apps\/[^/]+\/src\/app\/api\/(cron|groups\/invite)\//;
+// Every route of the RAG app sits behind the signed service token (withServiceAuth) or a
+// signature of its own.
+const RAG_API = /^apps\/rag\/src\/app\/api\//;
 // Files that verify and sit outside those folders and the webhook and auth folders. A deleted
 // guard in one of them ("if (!validSignature) return …") names nothing on the changed line.
 const VERIFYING_FILES = new Set([
+  "apps/main/src/app/api/admin/platform-settings/route.ts",
+  "apps/main/src/app/api/admin/tenants/route.ts",
   "apps/main/src/app/api/chat/route.ts",
   "apps/main/src/app/api/email/unsubscribe/route.ts",
   "apps/main/src/app/companion/[token]/page.tsx",
@@ -61,6 +69,7 @@ const VERIFYING_FILES = new Set([
   "apps/main/src/lib/groups/invitation-token-checks.ts",
   "apps/main/src/lib/groups/invitation-token.ts",
   "apps/main/src/lib/rag-sync/publish-chunk-feedback.ts",
+  "apps/main/src/proxy.ts",
   "apps/rag/src/app/api/feedback/route.ts",
   "apps/rag/src/app/api/platform-settings-events/route.ts",
   "apps/rag/src/app/api/tenant-events/route.ts",
@@ -85,8 +94,8 @@ export const TRIGGERS = [
     hits: (f) => (f.status === "A" && /^apps\/[^/]+\/src\/app\/api\/cron\//.test(f.path) && readsAsCode(f))
       || (/(^|\/)vercel\.json$/.test(f.path) && f.added.some((line) => /"schedule"/.test(line))) },
   { id: "webhook-verification",
-    what: "Any change to a file that checks a signature, a signed token or a shared secret, whether directly or through a helper: a file with webhook in its path, the auth libraries (apps/*/src/lib/auth/, apps/*/src/lib/rag-auth/), the cron handlers (apps/*/src/app/api/cron/), the group-invite routes (apps/*/src/app/api/groups/invite/), or a file listed in VERIFYING_FILES. Also a line, anywhere, that names such a check and is added or removed: constructEvent, a verify…Signature, verify…Jwt, verify…Token or verify…Session call, validateInviteToken…, assertCronAuth, jwtVerify, createHmac, parseAndVerifyHmac, timingSafe…, constantTimeEqual, or a …-signature header name. A user's login check (verifyIdentity, assertPermission) is not a trigger outside the auth libraries: nearly every route calls one.",
-    hits: (f) => owned(/webhook/i)(f) || owned(/^apps\/[^/]+\/src\/lib\/(auth|rag-auth)\//)(f) || owned(VERIFYING_FOLDERS)(f)
+    what: "Any change to a file that checks a signature, a signed token or a shared secret, whether directly or through a helper: a file with webhook in its path, the auth libraries (apps/*/src/lib/auth/, apps/*/src/lib/rag-auth/), the cron handlers (apps/*/src/app/api/cron/), the group-invite routes (apps/*/src/app/api/groups/invite/), every route of the RAG app (apps/rag/src/app/api/), or a file listed in VERIFYING_FILES. Also a line, anywhere, that names such a check and is added or removed: constructEvent, a verify…Signature, verify…Jwt, verify…Token or verify…Session call, validateInviteToken…, assertCronAuth, matches…Secret, matches…ApiKey, withServiceAuth, jwtVerify, createHmac, parseAndVerifyHmac, timingSafe…, constantTimeEqual, or a …-signature header name. Two checks are not triggers outside the auth libraries: a user's login or permission check (verifyIdentity, assertPermission), which nearly every route calls, and an unsigned link token looked up in the database. A helper under a name not listed here is not seen.",
+    hits: (f) => owned(/webhook/i)(f) || owned(/^apps\/[^/]+\/src\/lib\/(auth|rag-auth)\//)(f) || owned(VERIFYING_FOLDERS)(f) || owned(RAG_API)(f)
       || (readsAsCode(f) && VERIFYING_FILES.has(f.path)) || touched(VERIFIES)(f) },
   { id: "idempotency",
     what: "Any change to an idempotency.ts file, or a line naming idempotency (a key, a row, a column) or the stripe_webhook_events dedup table is added or removed.",
