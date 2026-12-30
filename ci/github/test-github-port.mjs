@@ -414,6 +414,7 @@ try {
     }
   }
   await import("./test-release.mjs");
+  await import("./test-risk-triggers.mjs");
   console.log("OK: GitHub port — classifier, required-check wiring, comment author filter, context mapping, the integration and scheduled workflows, and the scheduled-failure reporter.");
 } finally {
   rmSync(tmp, { recursive: true, force: true });

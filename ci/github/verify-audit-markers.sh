@@ -35,22 +35,9 @@ fi
 protected_status=0
 bash "$checker" || protected_status=$?
 
-# The classifier is cut out of the GitLab gate rather than copied, so "what is a document" has
-# one definition (ci/gitlab/test-docs-only-classification.mjs polices that file).
-git diff --no-renames --name-only -z "$CI_MERGE_REQUEST_DIFF_BASE_SHA...$CI_COMMIT_SHA" >"$tmp/paths"
-node -e '
-  const fs=require("node:fs"), shell=fs.readFileSync("ci/gitlab/verify-audit-markers.sh","utf8");
-  const m=shell.match(/non_doc=\$\(node -e \x27\n([\s\S]*?)\n\x27 "\$tmp\/paths"\)/);
-  if(!m) throw new Error("Could not locate the document classifier in ci/gitlab/verify-audit-markers.sh");
-  fs.writeFileSync(process.argv[1], m[1]);
-' "$tmp/classifier.js"
-# Run through -e, as the GitLab gate does: the snippet reads its path list from argv[1].
-non_doc=$(node -e "$(cat "$tmp/classifier.js")" "$tmp/paths")
-case "$non_doc" in
-  no) required="prepr-audit:v1" ;;
-  yes) required="d091-audit:v1,prepr-audit:v1" ;;
-  *) echo "ERROR: document classifier returned neither yes nor no." >&2; exit 1 ;;
-esac
+# Which audits this pull request needs: the document classifier and the risk-trigger list
+# (#767). The publisher's --check runs the same script, so the two cannot disagree.
+required=$(ci/github/required-audits.sh)
 
 diff_hash=$(ci/gitlab/audit-diff-hash.sh)
 ci/github/pr-notes.sh "$GITHUB_API_URL" "$GITHUB_REPOSITORY" "$CI_MERGE_REQUEST_IID" "$tmp/notes.ndjson"

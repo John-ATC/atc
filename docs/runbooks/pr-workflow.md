@@ -6,7 +6,7 @@ ATC moved from GitLab to GitHub in 2026-12 (D-411). The gate's rules did not cha
 
 ## The gate
 
-`audit_marker_gate` is a job of the Verify workflow and runs on every pull request (`ci/github/verify-audit-markers.sh`, which fetches the PR's comments and hands them to the same checker GitLab used, `ci/gitlab/check-audit-notes.mjs`). It refuses to pass unless the PR's comments contain BOTH marker lines bound to the exact current diff and head:
+`audit_marker_gate` is a job of the Verify workflow and runs on every pull request (`ci/github/verify-audit-markers.sh`, which fetches the PR's comments and hands them to the same checker GitLab used, `ci/gitlab/check-audit-notes.mjs`). It refuses to pass unless the PR's comments contain every marker line it requires, bound to the exact current diff and head. `ci/github/required-audits.sh` decides which: `prepr-audit:v1` alone on a doc-only PR, the two below on any other, plus `defect-audit:v1` on a PR that hits a risk trigger ("Defect review"):
 
 - `<!-- d091-audit:v1 diff:<sha256> head:<head-sha> must-fix:<N> -->`
 - `<!-- prepr-audit:v1 diff:<sha256> head:<head-sha> must-fix:<N> -->`
@@ -48,8 +48,8 @@ The comments are **summaries** (scope, finding one-liners, standalone `Status` l
 
 ## What stales an audit (and what doesn't)
 
-- **Any changed source head or diff invalidates every audit** (both required ones, and `defect-reviewer`'s once it has run on the PR) — including a rebase or merge-from-dev whose effective diff is unchanged, because the markers bind the head SHA. Re-run both agents after any new commit on the branch.
-- **Check before you re-dispatch:** `scripts/post-audit-comment.sh --check "$PR_URL"` runs the gate's own check against the PR's current revision without posting. It prints the required markers that are missing, meaning absent or bound to an older revision, plus every open must-fix finding, or else a pass line. Dispatch fresh agents only when a marker is missing. An open must-fix finding is cleared by a fix commit, which needs a new round anyway, or by `--dismiss`, never by re-running the agents at the same head. (`--check` still demands both markers on a doc-only PR, #630.)
+- **Any changed source head or diff invalidates every audit** (both required ones, and `defect-reviewer`'s on a PR that hits a risk trigger or where it has already run) — including a rebase or merge-from-dev whose effective diff is unchanged, because the markers bind the head SHA. Re-run both agents after any new commit on the branch.
+- **Check before you re-dispatch:** `scripts/post-audit-comment.sh --check "$PR_URL"` runs the gate's own check against the PR's current revision without posting. It prints the required markers that are missing, meaning absent or bound to an older revision, plus every open must-fix finding, or else a pass line. Dispatch fresh agents only when a marker is missing. An open must-fix finding is cleared by a fix commit, which needs a new round anyway, or by `--dismiss`, never by re-running the agents at the same head. `--check` takes its required list from the same script as the gate (`ci/github/required-audits.sh`), so it applies the doc-only exemption and the risk-trigger rule exactly as the gate does (#615, #630, #767).
 - **Re-runs after small fix-commits are "rebind re-audits":** the agents re-review the delta since their last audit, sanity-check it against the full PR, apply the no-repeat rule in "Review rounds", and re-post. Use the `sonnet` tier for re-runs (see Model selection).
 
 ## Operator-protected paths (#632)
@@ -59,7 +59,7 @@ The comments are **summaries** (scope, finding one-liners, standalone `Status` l
 - the env schemas and `.env.example` files (the §28.22 `NEXT_PUBLIC_*` discipline);
 - `scripts/staging-fixups.sql`;
 - the secret-rotation and Stripe price runbooks;
-- the list itself, the checker, and the gate scripts that enforce it: `ci/github/verify-audit-markers.sh`, the comment-author filter `ci/github/pr-notes.sh`, the publisher `ci/github/post-audit-comment.sh`, and `ci/gitlab/verify-audit-markers.sh`, which the GitHub gate still takes its document classifier from;
+- the list itself, the checker, and the gate scripts that enforce it: `ci/github/verify-audit-markers.sh`, the comment-author filter `ci/github/pr-notes.sh`, the publisher `ci/github/post-audit-comment.sh`, `ci/github/required-audits.sh` (which names the audits a PR needs, and runs from the PR's own head), and `ci/gitlab/verify-audit-markers.sh`, which the GitHub gate still takes its document classifier from;
 - two inputs the gate trusts: `scripts/post-audit-comment.sh` (routes a publish to the publisher) and `ci/github/classify.mjs` (decides which jobs run). The other inputs (`ci/github/env.sh`, `ci/github/before.sh`, `ci/gitlab/audit-diff-hash.sh`, `ci/gitlab/check-audit-notes.mjs`) were left off on purpose to keep the list short (#679).
 
 The list stays at `.gitlab/CODEOWNERS`, a path GitHub does not read, on purpose: the operator and the agents share one account, so a code-owner review could never be an independent approval. Enforcement is `ci/gitlab/check-protected-paths.sh`, which `audit_marker_gate` runs on every PR.
@@ -89,7 +89,12 @@ The list stays at `.gitlab/CODEOWNERS`, a path GitHub does not read, on purpose:
 It runs in two passes. It hunts for candidates first, then tries to disprove each one, reproducing it in a scratch copy where a cheap command or targeted test can settle it. Only confirmed findings are reported, each with file:line. A defect the PR did not introduce is labelled pre-existing and is not must-fix.
 
 - **When:** on every PR that hits a risk trigger (see "Model selection"), alongside the other two, at the `opus` tier.
-- **What it posts:** a `defect-audit:v1` marker. `audit_marker_gate` does not require it on a PR where it never ran. **Once any `defect-audit:v1` comment exists on the PR, the gate requires one at every later head**, rebases included. Otherwise a new commit would silently drop its open blockers instead of carrying them forward. Its 🚨 findings count like any other auditor's: fix or dismiss.
+- **What it posts:** a `defect-audit:v1` marker. Its 🚨 findings count like any other auditor's: fix or dismiss.
+- **When the gate requires it (#767).** `audit_marker_gate` runs `ci/github/risk-triggers.mjs` on the PR's diff and requires a current `defect-audit:v1` marker whenever it reports a trigger. The job log prints each trigger hit with the first file that hit it, then `risk-triggers: hit` or `risk-triggers: none`.
+  - The script errs towards asking: it matches text and file names, so a hit is not proof of a risky change, and a change it cannot read counts as a trigger. A false hit costs one review; there is no waiver.
+  - A change to the list itself, or to `ci/github/required-audits.sh`, is a trigger, so loosening it gets the defect review before it can judge later PRs.
+  - The **base** revision's copy of the script judges each PR, so a PR cannot loosen the list that judges it. Only the PR that introduced the script used its own copy. `ci/github/required-audits.sh`, which runs that copy and names the required audits, runs from the PR's head and is operator-protected instead.
+  - **Once any `defect-audit:v1` comment exists on the PR, the gate requires one at every later head**, rebases included, whether or not that head still hits a trigger. Otherwise a new commit would silently drop its open blockers instead of carrying them forward.
 - **Markers count only on a comment's first line**, where the publisher writes them. The publisher also refuses a report containing a marker-shaped line, so a report that quotes another auditor's marker can never stand in for that audit.
 - **Residual: deletion.** Deleting every `defect-audit:v1` comment on a PR removes the requirement along with its blockers, and the comments API shows no trace of it. The "never edit or delete an audit comment" rule is the only guard.
 - **Why a third agent rather than a section of an existing one.** This is partly measured and partly judgment. The measurement is the 2026-11-17 blind replay of `scripts/reviewer-cases.json`. The judgment is needed because the defect reviewer ran on opus and the others on sonnet, so the replay cannot separate the profile from the model tier. No opus d091, and no defect section inside d091, was scored.
@@ -185,10 +190,7 @@ Default is the stable `sonnet` tier for both agents. The `opus` tier overrides i
 
 **Risk triggers → `opus` for BOTH agents, plus `defect-reviewer` (see "Defect review").** On these diffs both reviewers' judgment-heavy checks (d091's blast radius, pre-pr's tests-for-intent and honesty-about-uncertainty) earn the stronger profile — the agents are the only review bench, so don't thin it where the risk lives:
 
-- Diff includes a SQL migration (new tables, RLS policies, grants, column add/drop).
-- Diff adds a net-new API route under `apps/*/src/app/api/`, a new Inngest function, or a cron handler.
-- Diff includes webhook signature verification, idempotency rows, or state-machine transitions (`progressTo`, `transitionTo`, etc.).
-- Diff adds a new service-role code path (page or route using the service-role client).
+The list is `TRIGGERS` in `ci/github/risk-triggers.mjs`, the same list the gate enforces ("Defect review"). Print it with `node ci/github/risk-triggers.mjs --list`, and check a branch before opening its PR with `node ci/github/risk-triggers.mjs "$(git merge-base origin/dev HEAD)" "$(git rev-parse HEAD)"`. In short: a SQL file, a new API route, a new Inngest function or cron handler, webhook routes and signature verification, idempotency or state-machine code, a new client that bypasses row-level security, a change to the list itself, or a change the script cannot read.
 
 **Size-only trigger → `opus` for d091-reviewer only** (pre-pr stays `sonnet` — its checks don't scale with diff size the way blast-radius tracking does):
 

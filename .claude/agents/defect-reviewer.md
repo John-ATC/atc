@@ -68,7 +68,7 @@ bash scripts/post-audit-comment.sh "$PR_URL" defect-audit:v1 "$SUMMARY_FILE"
 
 The repository is public, and so is anything you post: never put a secret, customer data, or the exploit detail of an unfixed vulnerability in the summary. Name the file, line and defect class there; the reproduction detail goes in the report you return.
 
-`audit_marker_gate` does not require this marker on a PR where you never ran, but once you have posted one it is required at every later head, so the supervisor must re-run you after each new commit or rebase. Your 🚨 findings count like any other auditor's: each must be fixed or dismissed. On a re-run, follow "Re-runs on the same PR" in `pre-pr-reviewer.md`: read your earlier comments and the dismissals, do not repeat findings, carry an open blocker forward.
+`audit_marker_gate` requires this marker on every PR that hits a risk trigger (`ci/github/risk-triggers.mjs`, #767), and once you have posted one it is required at every later head whether or not that head still hits one, so the supervisor must re-run you after each new commit or rebase. Your 🚨 findings count like any other auditor's: each must be fixed or dismissed. On a re-run, follow "Re-runs on the same PR" in `pre-pr-reviewer.md`: read your earlier comments and the dismissals, do not repeat findings, carry an open blocker forward.
 
 ## Boundaries
 

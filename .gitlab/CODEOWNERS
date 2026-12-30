@@ -22,6 +22,9 @@
 /ci/github/verify-audit-markers.sh @jharvieux
 /ci/github/pr-notes.sh @jharvieux
 /ci/github/post-audit-comment.sh @jharvieux
+# The script those two ask which audits a pull request needs (#767). It runs from the pull
+# request's own head, so without this entry a branch could ask for fewer audits unseen.
+/ci/github/required-audits.sh @jharvieux
 # Two inputs the gate trusts (#679): the entry point that routes a publish to the script above,
 # and the classifier whose wrong "false" skips the heavy jobs.
 /scripts/post-audit-comment.sh @jharvieux

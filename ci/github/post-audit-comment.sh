@@ -73,7 +73,9 @@ git update-ref -d refs/atc-audit/target
 hash=$(CI_MERGE_REQUEST_DIFF_BASE_SHA="$base" CI_COMMIT_SHA="$head" ci/gitlab/audit-diff-hash.sh)
 if [[ "$mode" == check ]]; then
   GH_TOKEN=$(gh auth token) ci/github/pr-notes.sh https://api.github.com "$repo" "$number" "$tmp/notes.ndjson"
-  node ci/gitlab/check-audit-notes.mjs "$tmp/notes.ndjson" "$hash" "$head"
+  # The same list the gate requires, from the same script, so a pass here is a pass there.
+  required=$(CI_MERGE_REQUEST_DIFF_BASE_SHA="$base" CI_COMMIT_SHA="$head" ci/github/required-audits.sh)
+  node ci/gitlab/check-audit-notes.mjs "$tmp/notes.ndjson" "$hash" "$head" "$required"
   exit
 fi
 if [[ "$mode" == dismiss ]]; then
