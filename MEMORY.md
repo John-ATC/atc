@@ -4,6 +4,31 @@ Newest entries on top.
 
 ---
 
+## D-428 — 2026-12-30 — An hourly workflow watches `dev`'s head and raises one issue when it is red (#769)
+
+**Decision** (operator, John, 2026-12-30: alarm by issue; cover Integration as well as Verify).
+- `.github/workflows/dev-head-watch.yaml` runs hourly. For `dev`'s head commit it reads the newest Verify and Integration run of event `push` or `workflow_dispatch`.
+- Red means the run ended failure, timed out, startup failure or cancelled. The watch then opens the issue `The default branch is red` (label `default-branch-red`), or comments on it while it is open, and fails its own run.
+- It closes the issue itself once Verify has passed on the head and Integration is neither red nor unfinished.
+- A head with no Verify run 15 minutes after its commit gets one started. `verify.yaml` takes `workflow_dispatch` for this and runs every job, as on a push.
+- A missing Integration run is printed and not started: `integration.yaml` reads Environment secrets and keeps no manual trigger.
+- No checkout and no secret. The script is inline in the workflow; the job token has `actions: write`, `contents: read` and `issues: write`.
+
+**Why.**
+- The rule "read the Verify run on `dev` after each merge" needs a session. A Dependabot merge has none (#666), and a commit pushed with a workflow's own token starts no push run.
+- Integration runs only after a merge, so no pull request ever shows it red.
+- An issue is where a session looks; a failed run alone is seen only by someone who opens the Actions page. The scheduled jobs already report this way (#666).
+
+**Rejected.**
+- *A script file under `ci/github/`.* It needs a checkout, and this job's token can start workflows and write issues.
+- *Starting a missing Integration run.* That needs a manual trigger on a workflow that reads stored secrets.
+
+**Not measured.** The first scheduled run and a Verify run started by `workflow_dispatch`: both can only happen once the workflow is on `dev`. The script is tested against a recorded `gh` only.
+
+**Related artifacts.** #769, #666, `.github/workflows/dev-head-watch.yaml`, `.github/workflows/verify.yaml`, `ci/github/test-github-port.mjs`, `docs/runbooks/pr-workflow.md` ("Merge queues"), `docs/cicd/github-actions-port.md`, [[D-415]].
+
+---
+
 ## D-427 — 2026-12-30 — The signature rule also owns token and secret checks made through a helper (#772)
 
 **Decision.**

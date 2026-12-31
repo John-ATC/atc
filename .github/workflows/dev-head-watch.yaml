@@ -1,0 +1,94 @@
+# Watches the default branch when no session does (#769). After a merge the supervisor reads the
+# Verify and Integration runs on `dev`; a merge nobody supervises (a Dependabot one, #666) has no
+# reader, and a commit pushed with a workflow's own token starts no push run at all (GitHub's
+# "Triggering a workflow" reference: events the workflow token causes start no run,
+# workflow_dispatch excepted). So, hourly, for the branch's head commit:
+#   - no Verify run and the commit is older than 15 minutes (a merge's push run registers well
+#     inside that): start one with workflow_dispatch;
+#   - the newest Verify or Integration run ended failure, timed_out, startup_failure or cancelled:
+#     open the issue "The default branch is red", or comment on it while it stays open, and fail;
+#   - neither is red and Verify succeeded: close that issue if it is open.
+# A missing Integration run is printed, not started: integration.yaml has no manual trigger,
+# because its jobs read Environment secrets.
+#
+# No checkout and no secret: the script is in this file, and the job's own token reads commits
+# and runs, starts verify.yaml, and writes the one issue. This repository is public, so the issue
+# carries the commit and the runs' addresses and nothing a job printed.
+# ci/github/test-github-port.mjs pins the shape of this file and runs the script.
+name: Dev head watch
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dev-head-watch
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  dev_head_watch:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ATC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          node <<'WATCH'
+          const { execFileSync } = require("node:child_process");
+          const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" });
+          const repo = process.env.GH_REPO ?? "", branch = process.env.ATC_DEFAULT_BRANCH ?? "";
+          if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^[A-Za-z0-9_.\/-]+$/.test(branch)) throw new Error("the repository or the branch is missing or malformed");
+          const label = "default-branch-red", title = "The default branch is red";
+          const red = ["failure", "timed_out", "startup_failure", "cancelled"];
+
+          const commit = JSON.parse(gh("api", `repos/${repo}/commits/${encodeURIComponent(branch)}`));
+          const head = commit.sha, age = Math.floor((Date.now() - Date.parse(commit.commit.committer.date)) / 1000);
+          if (!/^[0-9a-f]{40}$/.test(head) || !Number.isFinite(age)) throw new Error("the head commit could not be read");
+          // Newest first, as the API lists them. A pull request's run of the same commit is not the branch's.
+          const newest = file => JSON.parse(gh("api", `repos/${repo}/actions/workflows/${file}/runs?branch=${encodeURIComponent(branch)}&head_sha=${head}&per_page=20`))
+            .workflow_runs.filter(run => run.event === "push" || run.event === "workflow_dispatch")[0];
+          const runs = { Verify: newest("verify.yaml"), Integration: newest("integration.yaml") };
+          for (const [name, run] of Object.entries(runs)) {
+            console.log(run ? `${name}: ${run.html_url} is ${run.status}, conclusion ${run.conclusion ?? "none"}.` : `${name}: no run for ${head}.`);
+            if (run && !/^https:\/\/[a-z0-9.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[1-9][0-9]*$/.test(run.html_url)) throw new Error("a run's address is malformed");
+          }
+          if (!runs.Verify) {
+            if (age < 900) console.log(`${branch}'s head is ${age}s old; its push run may still be registering, so the next hour reads it.`);
+            else {
+              gh("workflow", "run", "verify.yaml", "--ref", branch);
+              console.log(`${branch}'s head had no Verify run ${age}s after its commit; started one.`);
+            }
+          }
+
+          const failed = Object.entries(runs).filter(([, run]) => run && red.includes(run.conclusion));
+          const open = JSON.parse(gh("issue", "list", "--state", "open", "--label", label, "--limit", "100", "--json", "number,title")).find(issue => issue.title === title);
+          if (failed.length) {
+            const text = `\`${branch}\` is red at ${head}:\n\n${failed.map(([name, run]) => `- ${name} ended ${run.conclusion}: ${run.html_url}`).join("\n")}`;
+            if (open) gh("issue", "comment", String(open.number), "--body", text);
+            else {
+              gh("label", "create", label, "--color", "B60205", "--description", "The default branch's Verify or Integration run is red", "--force");
+              gh("issue", "create", "--title", title, "--label", label, "--body",
+                `${text}\n\nStop merging until it is green (docs/runbooks/pr-workflow.md, "Merge queues"). The runs' logs say which step failed; nothing a job printed is copied here, because issues in this repository are public. This issue is commented on each hour the branch stays red and is closed by the watch once Verify has passed on the branch's head.`);
+            }
+            console.log(`${branch} is red: ${failed.map(([name]) => name).join(" and ")}. ${open ? `Commented on #${open.number}` : "Opened an issue"}.`);
+            process.exit(1);
+          }
+          if (open && runs.Verify?.conclusion === "success" && (!runs.Integration || runs.Integration.conclusion === "success")) {
+            gh("issue", "close", String(open.number), "--comment", `\`${branch}\` is green again at ${head}: ${runs.Verify.html_url}`);
+            console.log(`Closed #${open.number}.`);
+          }
+          WATCH

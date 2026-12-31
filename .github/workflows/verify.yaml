@@ -13,6 +13,9 @@ on:
     branches:
       - dev
       - "release/[0-9]+.[0-9]+.[0-9]+"
+  # dev-head-watch.yaml starts a run this way for a head commit that has none (#769). It runs as a
+  # push does: every job, on the branch it was started from.
+  workflow_dispatch:
 
 permissions:
   contents: read
