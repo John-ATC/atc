@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { TRIGGERS, VERIFIES, readChange, riskTriggers } from "./risk-triggers.mjs";
+import { LOOKS_UP_TOKEN, TRIGGERS, VERIFIES, readChange, riskTriggers } from "./risk-triggers.mjs";
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "../..");
@@ -76,6 +76,37 @@ try {
       file("apps/rag/src/app/api/retrieve/route.ts", "M", ["export const POST = handler;"]),
       file("apps/rag/src/app/api/inngest/route.ts", "M", [], ["  signingKey,"]),
     ],
+    // Holding the link is the only check (#774). First, the rejection weakened or deleted in each
+    // file that has one: most of these lines name no token, so the file itself must be owned.
+    "link-token": [
+      file("apps/main/src/app/api/public/chat/[token]/route.ts", "M", [], ['    return Response.json({ error: "resource_unavailable" }, { status: 410 });']),
+      file("apps/main/src/lib/chat/public-token-resolver.ts", "M", ["  return true;"], ['  return resolved.status === "sent";']),
+      file("apps/main/src/app/api/public/quote/[token]/select/route.ts", "M", [], ['  if (quote.status !== "sent" && quote.status !== "viewed") {']),
+      file("apps/main/src/app/q/[token]/page.tsx", "M", [], ['  if (quote.status === "draft") notFound();']),
+      file("apps/main/src/app/i/[token]/page.tsx", "M", [], ['    .neq("status", "draft")']),
+      // A link page nobody has listed, and a lookup or a helper call outside the owned files.
+      file("apps/main/src/app/r/[token]/page.tsx", "A", ["export default function Page() {"]),
+      file("apps/main/src/app/r/[...token]/page.tsx", "M", [], ["  if (!row) notFound();"]),
+      file("apps/main/src/app/r/[[...token]]/page.tsx", "M", [], ["  if (!row) notFound();"]),
+      file("apps/main/src/lib/a.ts", "M", ['    .eq("access_token", token)']),
+      file("apps/main/src/app/r/[shareTokenId]/page.tsx", "M", [], ["  if (!row) notFound();"]),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .eq("share_token_hash", hash)']),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .eq( 'access_token', token)"]),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .eq("accessToken", token)']),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .filter("access_token", "eq", token)']),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .in("access_token", tokens)']),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ share_token: token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ tenant_id: t, access_token: token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .match( { "share_token_hash": hash })']),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ tenant_id: t, token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ token, tenant_id: t })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ 'token': t })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .or(`access_token.eq.${token},id.eq.${id}`)"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .or(`id.eq.${id},share_token_hash.in.(${hashes})`)"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  const row = await resolveShareToken<Row>(token);"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  if (!isPublicTokenViewable(resolved)) return gone();"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  const resolved = await resolvePublicToken(svc, token);"]),
+    ],
     "idempotency": [
       file("apps/main/src/lib/pay.ts", "M", ["await insertIdempotencyRow(key);"]),
       file("apps/main/src/lib/pay.ts", "M", [], ["  idempotency_key: key,"]),
@@ -114,17 +145,37 @@ try {
   // A cron handler is a new route too: every name must show, so the log says why.
   assert.deepEqual(ids(file("apps/main/src/app/api/cron/new/route.ts", "A")), ["new-api-route", "cron-handler", "webhook-verification"]);
 
+  const tracked = execFileSync("git", ["ls-files", "-z", "apps", "packages"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+  const isTest = (p) => /(^|\/)(tests?|__tests__|e2e)\/|\.(test|spec)\./.test(p);
+  const codeNaming = (pattern) => tracked.filter((p) => /\.[cm]?[jt]sx?$/.test(p) && !isTest(p) && existsSync(path.join(root, p))
+    && readFileSync(path.join(root, p), "utf8").split("\n").some((line) => pattern.test(line)));
+
   // Every file in this repository that checks a signature must be one the webhook rule owns:
   // a guard deleted from it names nothing on the changed line. A new verifying file fails here
   // until the rule covers it.
   {
-    const tracked = execFileSync("git", ["ls-files", "-z", "apps", "packages"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
-    const verifying = tracked.filter((p) => /\.[cm]?[jt]sx?$/.test(p) && existsSync(path.join(root, p))
-      && readFileSync(path.join(root, p), "utf8").split("\n").some((line) => VERIFIES.test(line)));
+    const verifying = codeNaming(VERIFIES);
     assert.ok(verifying.length > 10, "the search for verifying files found too few to be trusted");
-    const isTest = (p) => /(^|\/)(tests?|__tests__|e2e)\/|\.(test|spec)\./.test(p);
-    const unowned = verifying.filter((p) => !isTest(p) && !ids(file(p, "M", ["x"])).includes("webhook-verification"));
+    const unowned = verifying.filter((p) => !ids(file(p, "M", ["x"])).includes("webhook-verification"));
     assert.deepEqual(unowned, [], "each of these files checks a signature, so any change to it must ask for the defect review");
+  }
+
+  // The same for unsigned link tokens (#774), searched two ways: every file that looks a token up
+  // by its value, and every file under a [token] route segment. A new one that neither rule owns
+  // fails here until it is owned or listed below with a reason.
+  {
+    const RENDERS_ONLY = new Map([
+      ["apps/main/src/app/group/invite/[token]/page.tsx", "fetches the group-invite API, which verifies the signed token"],
+      ["apps/main/src/app/group/invite/[token]/chat/page.tsx", "fetches the group-invite API, which verifies the signed token"],
+    ]);
+    const owners = (p) => ids(file(p, "M", ["x"])).filter((id) => id === "link-token" || id === "webhook-verification");
+    const lookups = codeNaming(LOOKS_UP_TOKEN);
+    const segments = tracked.filter((p) => /\/\[[^/\]]*token[^/\]]*\]{1,2}\//i.test(p) && !isTest(p));
+    assert.ok(lookups.length >= 5 && segments.length >= 5, "the search for link-token files found too few to be trusted");
+    // A page excused for only rendering loses the excuse the moment it does a lookup of its own.
+    const unowned = [...lookups, ...segments.filter((p) => !RENDERS_ONLY.has(p))].filter((p) => !owners(p).length);
+    assert.deepEqual(unowned, [], "each of these files lets a link holder in, so any change to it must ask for the defect review");
+    assert.deepEqual([...RENDERS_ONLY.keys()].filter((p) => !segments.includes(p) || owners(p).length), [], "an exclusion must name a file that exists and that no rule owns");
   }
 
   // --- what must NOT fire: each of these would put the review on changes that carry no risk ----
@@ -137,6 +188,8 @@ try {
   assert.deepEqual(ids(file("docs/design/flow.pdf", "A", [], [], true), file("docs/notes.txt", "M", ["Idempotency and progressTo( explained."])), [], "files the gate counts as documents are not code");
   assert.deepEqual(ids(file("apps/main/src/app/api/bookings/route.ts", "M", ["  const identity = await verifyIdentity(supabase);", "  await assertPermission(ctx, 'bookings.read');"])), [], "a login or permission check is on nearly every route and is not a trigger there");
   assert.deepEqual(ids(file("apps/main/src/lib/env.ts", "M", ["  // assertCronAuth additionally accepts the previous secret.", "  // fail-closed via assertCronAuth (Bearer token)."])), [], "a comment naming a helper is not a call to it");
+  assert.deepEqual(ids(file("apps/main/src/app/group/invite/[token]/page.tsx", "M", ["  const title = 'Trip';"])), [], "a page that only renders the group-invite API's answer decides nothing");
+  assert.deepEqual(ids(file("apps/main/src/app/api/itineraries/[id]/route.ts", "M", ["      access_token: string;", '    .is("token_revoked_at", null)', '    .or("token_revoked_at.is.null")', "    .match({ id: token })", "  const cap = args.max_tokens;"])), [], "naming a token column is not looking a token up by its value");
   assert.deepEqual(ids(file("apps/main/test/webhooks/state-machine.ts", "M", ["x"])), [], "a test helper that shares an owned file's name is still a test");
 
   // --- readChange: the lines the triggers read must be the real ones ----
