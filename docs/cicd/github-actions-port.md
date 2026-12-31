@@ -415,10 +415,12 @@ workflow. Nothing checks that yet.
    reads the newest Verify and Integration run of `dev`'s head commit. A red one (failure,
    timed out, startup failure or cancelled) opens the issue `The default branch is red`, labelled
    `default-branch-red`, or comments on it while it is open, and fails the watch's own run. The
-   watch closes the issue once Verify and Integration have both passed on the head, so a head
-   with no Integration run leaves it open (#775). A head with no Verify run 15 minutes after its commit gets one started
-   (`verify.yaml` takes `workflow_dispatch` for this); a missing Integration run is only printed,
-   because `integration.yaml` reads Environment secrets and has no manual trigger. The job has no
+   watch closes the issue once Verify and Integration have both passed on the head. A head with no
+   Verify run 15 minutes after its commit gets one started (`verify.yaml` takes
+   `workflow_dispatch` for this). A head with no Integration run 2 hours after its commit raises the
+   same issue and fails the watch (#775), so that a person starts one by merging or pushing to
+   `dev`: `integration.yaml` reads Environment secrets and has no manual trigger, so the watch
+   cannot start it. Before that a missing Integration run is only printed. The job has no
    checkout and no secret: its script is in the workflow file, and its token has `actions: write`,
    `contents: read` and `issues: write`. Not yet proven on GitHub: the first scheduled run, and a
    Verify run started by `workflow_dispatch`, can only happen after the workflow is on `dev`.

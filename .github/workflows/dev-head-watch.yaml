@@ -7,9 +7,10 @@
 #     inside that): start one with workflow_dispatch;
 #   - the newest Verify or Integration run ended failure, timed_out, startup_failure or cancelled:
 #     open the issue "The default branch is red", or comment on it while it stays open, and fail;
+#   - no Integration run and the commit is older than 2 hours: raise the same issue and fail, so
+#     that a person starts one with a merge (#775). The watch cannot: integration.yaml has no manual
+#     trigger, because its jobs read Environment secrets;
 #   - both succeeded: close that issue if it is open.
-# A missing Integration run is printed, not started: integration.yaml has no manual trigger,
-# because its jobs read Environment secrets. Such a head never closes the issue (#775).
 #
 # No checkout and no secret: the script is in this file, and the job's own token reads commits
 # and runs, starts verify.yaml, and writes the one issue. This repository is public, so the issue
@@ -54,6 +55,7 @@ jobs:
           if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^[A-Za-z0-9_.\/-]+$/.test(branch)) throw new Error("the repository or the branch is missing or malformed");
           const label = "default-branch-red", title = "The default branch is red";
           const red = ["failure", "timed_out", "startup_failure", "cancelled"];
+          const integrationGrace = 7200;
 
           // The branch, not the commit: a commit's own response carries every file's patch.
           const { commit } = JSON.parse(gh("api", `repos/${repo}/branches/${encodeURIComponent(branch)}`));
@@ -68,16 +70,20 @@ jobs:
             if (run && !/^https:\/\/[a-z0-9.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[1-9][0-9]*$/.test(run.html_url)) throw new Error("a run's address is malformed");
           }
           const failed = Object.entries(runs).filter(([, run]) => run && red.includes(run.conclusion));
+          const missing = !runs.Integration && age >= integrationGrace;
           const open = JSON.parse(gh("issue", "list", "--state", "open", "--label", label, "--limit", "100", "--json", "number,title")).find(issue => issue.title === title);
-          if (failed.length) {
-            const text = `\`${branch}\` is red at ${head}:\n\n${failed.map(([name, run]) => `- ${name} ended ${run.conclusion}: ${run.html_url}`).join("\n")}`;
+          if (failed.length || missing) {
+            const text = [
+              failed.length && `\`${branch}\` is red at ${head}:\n\n${failed.map(([name, run]) => `- ${name} ended ${run.conclusion}: ${run.html_url}`).join("\n")}`,
+              missing && `\`${branch}\`'s head ${head} has no Integration run, ${integrationGrace / 3600} hours or more after its commit. A person should start one by merging or pushing to \`${branch}\`: Integration runs only on a push, so the watch cannot start it. ${runs.Verify ? `This head's Verify run: ${runs.Verify.html_url}` : "This head has no Verify run either."}`,
+            ].filter(Boolean).join("\n\n");
             if (open) gh("issue", "comment", String(open.number), "--body", text);
             else {
-              gh("label", "create", label, "--color", "B60205", "--description", "The default branch's Verify or Integration run is red", "--force");
+              gh("label", "create", label, "--color", "B60205", "--description", "The default branch's Verify or Integration run is red, or Integration never ran", "--force");
               gh("issue", "create", "--title", title, "--label", label, "--body",
-                `${text}\n\nStop merging until it is green (docs/runbooks/pr-workflow.md, "Merge queues"). The runs' logs say which step failed; nothing a job printed is copied here, because issues in this repository are public. This issue is commented on each hour the branch stays red and is closed by the watch once Verify and Integration have both passed on the branch's head.`);
+                `${text}\n\n${failed.length ? "Stop merging until it is green (docs/runbooks/pr-workflow.md, \"Merge queues\"). The runs' logs say which step failed; nothing a job printed is copied here, because issues in this repository are public. " : ""}This issue is commented on each hour the branch stays ${failed.length ? "red" : "without one"} and is closed by the watch once Verify and Integration have both passed on the branch's head.`);
             }
-            console.log(`${branch} is red: ${failed.map(([name]) => name).join(" and ")}. ${open ? `Commented on #${open.number}` : "Opened an issue"}.`);
+            console.log(`${failed.length ? `${branch} is red: ${failed.map(([name]) => name).join(" and ")}. ` : ""}${missing ? `${branch}'s head has no Integration run ${age}s after its commit. ` : ""}${open ? `Commented on #${open.number}` : "Opened an issue"}.`);
             process.exitCode = 1;
           } else if (open && runs.Verify?.conclusion === "success" && runs.Integration?.conclusion === "success") {
             gh("issue", "close", String(open.number), "--comment", `\`${branch}\` is green again at ${head}: ${runs.Verify.html_url} and ${runs.Integration.html_url}`);
