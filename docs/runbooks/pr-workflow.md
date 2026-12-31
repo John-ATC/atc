@@ -103,6 +103,10 @@ It runs in two passes. It hunts for candidates first, then tries to disprove eac
   - Cost per run: about 125k tokens and 4.7 minutes, against about 60k tokens and 1 minute for each sonnet reviewer. Limiting it to risk-trigger PRs keeps that cost where the risk is.
   - The judgment part: a section inside `d091-reviewer` would run in a context framed by its pattern list. The escapes it did catch (B, C) it reached through blast-radius reasoning, not a listed pattern, and it rated the sibling-caller defect (A) only a warning.
 
+## Acceptance gate (#770)
+
+`acceptance_gate` fails unless the PR's `## Issues` section has one line for every acceptance criterion of each issue it references. The forms are in `.github/pull_request_template.md`; the rules are in `docs/cicd/github-actions-port.md`, stage 6. It checks that each criterion is accounted for, not that the evidence is true: `acceptance-verifier` still does that. After editing the description, re-run the job as in "Re-triggering the gate", with the name `acceptance_gate`. Before merging, check that the description has not changed since the job passed.
+
 ## Acceptance check before closing an issue (#633)
 
 Before closing any issue a PR addresses, sweep or not, dispatch `acceptance-verifier` with the issue bodies, the PR and the claimed evidence. It must be a fresh agent, never the one that did the work.
@@ -151,7 +155,7 @@ gh api -X POST "repos/John-ATC/atc/actions/jobs/<job-id>/rerun"
 
 Re-running the job also re-runs `verify`, the job that depends on it and the one required status check. (Expect to re-run it: the gate job starts at once and finishes in under a minute, before any agent has posted.)
 
-**What runs on a pull request.** The `classify` job (`ci/github/classify.mjs`) sorts the changed paths with the same allowlists GitLab used, read from `.gitlab-ci.yml` (`.code_change_rules`, D-397). The heavy jobs run only when the diff touches a code path. `unit_tests` also runs, on a rule of its own, for a change under `.claude/**`, `.codex/**` or `.agents/**`, because tests read `.claude/agents` and `.claude/hooks`. Those three globs are **not** in the shared code list, so a PR that touches only the agent trees runs `unit_tests` and no other heavy job: keeping them out of the shared list narrows what runs (the other heavy jobs stop), it does not add coverage. Those trees remain code for the audit markers, so both markers stay required. `secret_scan`, `audit_marker_gate` and `classification_guard` always run, and `memory_guard` runs when the MEMORY files change. A skipped job counts as passed in `verify`; a failed or cancelled one does not, and if `classify` itself fails every job runs. On a push to `dev` or a release branch everything runs.
+**What runs on a pull request.** The `classify` job (`ci/github/classify.mjs`) sorts the changed paths with the same allowlists GitLab used, read from `.gitlab-ci.yml` (`.code_change_rules`, D-397). The heavy jobs run only when the diff touches a code path. `unit_tests` also runs, on a rule of its own, for a change under `.claude/**`, `.codex/**` or `.agents/**`, because tests read `.claude/agents` and `.claude/hooks`. Those three globs are **not** in the shared code list, so a PR that touches only the agent trees runs `unit_tests` and no other heavy job: keeping them out of the shared list narrows what runs (the other heavy jobs stop), it does not add coverage. Those trees remain code for the audit markers, so both markers stay required. `secret_scan`, `audit_marker_gate`, `acceptance_gate` and `classification_guard` always run, and `memory_guard` runs when the MEMORY files change. A skipped job counts as passed in `verify`; a failed or cancelled one does not, and if `classify` itself fails every job runs. On a push to `dev` or a release branch everything runs.
 
 ## The reviewed-contract trap (most common PR failure)
 
@@ -168,7 +172,7 @@ Related fixture trap: `ci/gitlab/test-comparison-base.mjs` replays the default `
 
 ## Issue closes on multi-issue PRs: manual, with evidence
 
-**Never write a closing keyword.** On GitHub `Closes #N`, `Fixes #N` or `Resolves #N` in a PR description or a commit message closes the issue the moment the PR merges, before anyone has checked its acceptance criteria. The parser is also negation-blind ("does not close #N" closes #N) and reads the squash commit's autofilled message. `pre-pr-reviewer` flags any closing keyword. Consequences:
+**Never write a closing keyword.** On GitHub `Closes #N`, `Fixes #N` or `Resolves #N` in a PR description or a commit message closes the issue the moment the PR merges, before anyone has checked its acceptance criteria. The parser is also negation-blind ("does not close #N" closes #N) and reads the squash commit's autofilled message. `acceptance_gate` and `pre-pr-reviewer` refuse any closing keyword. Consequences:
 
 - Reference issues keyword-free (`refs #N`, `part of #N`).
 - After the squash-merge, close each COMPLETED issue yourself: verify every acceptance criterion against the merged diff, post an evidence comment (merge commit SHA + file:line or test names), then close. **Completed means every criterion met** — "mostly done" is not completed.

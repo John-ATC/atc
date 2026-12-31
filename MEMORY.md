@@ -4,6 +4,20 @@ Newest entries on top.
 
 ---
 
+## D-431 — 2026-12-31 — A PR must account for every acceptance criterion, as a required check (#770)
+
+**Decision** (operator, 2026-12-31: required from day one; Dependabot's own PRs exempt). `acceptance_gate` in `.github/workflows/verify.yaml` runs `ci/github/acceptance-gate.mjs` from the default branch with a read-only token and no secret. The PR's `## Issues` section carries one line per acceptance criterion of each referenced issue: met with evidence, split to an open issue, a question, or (with `part of`) not in this PR. It fails on a skipped or invented criterion, a cited issue that is not open, and a closing keyword in the title, description or commit messages. `verify` needs it, so branch protection is unchanged. A PR whose API author is `dependabot[bot]` of type `Bot` is exempt, closing keywords included.
+
+**Why.** The acceptance check before closing an issue was procedure only.
+
+**Rejected.** *A report-only period:* the operator chose required. *Running on `edited`:* it would restart all of Verify; the job is re-run by hand and reads the live description. *Parsing raw Markdown:* it miscounts hidden and nested bullets.
+
+**Limits.** It checks that each criterion is accounted for, not that the evidence is true. An edit to the description after a green run is not re-checked until the next push or re-run. The workflow file is still the PR's own (#669). The exemption follows the PR's author, so it holds if someone with write access pushes to a Dependabot branch.
+
+**Related artifacts.** #770, #633, #669, `ci/github/test-acceptance-gate.mjs`, `docs/runbooks/pr-workflow.md` ("Acceptance gate").
+
+---
+
 ## D-430 — 2026-12-31 — The dev head watch raises the alarm for a head with no Integration run after 2 hours (#775)
 
 **Decision** (operator, 2026-12-31: third option of #775). `integration.yaml` keeps its push-only trigger. `.github/workflows/dev-head-watch.yaml` opens or comments on `The default branch is red` and fails its own run when `dev`'s head has no Integration run 7200 s after its commit; inside that time it only prints. When that is the only problem, one ready PR may merge, because its push starts Integration on the new head (`docs/runbooks/pr-workflow.md`, "Merge queues"). This supersedes D-428's "A missing Integration run is printed and not started", which now holds only for the first 2 hours.

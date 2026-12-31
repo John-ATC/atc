@@ -17,6 +17,7 @@ session; keep it lean.
 
 ## Entries
 
+- D-431 — 2026-12-31 — **A PR must account for every acceptance criterion, as a required check** (#770): `acceptance_gate` reads the `## Issues` section against each referenced issue; fails on a skipped or invented criterion, a cited issue that is not open, a closing keyword; Dependabot's own PRs exempt.
 - D-430 — 2026-12-31 — **The dev head watch alarms on a head with no Integration run after 2 hours** (#775): `integration.yaml` stays push-only; when a missing Integration run is the only problem, one ready PR may merge to start it.
 - D-429 — 2026-12-31 — **Unsigned link-token checks get the defect review** (#774): trigger `link-token` in `ci/github/risk-triggers.mjs` owns unsigned `[token]` routes and `public-token-resolver.ts`; reverses D-427's exclusion.
 - D-428 — 2026-12-30 — **An hourly workflow watches `dev`'s head** (#769): `.github/workflows/dev-head-watch.yaml` reads the head's newest Verify and Integration run; a red one opens or comments on the issue `The default branch is red` (label `default-branch-red`) and fails the watch; it closes the issue itself once both runs passed on the head; a head with no Verify run after 15 minutes gets one started (`verify.yaml` takes `workflow_dispatch`). Check that label before merging.

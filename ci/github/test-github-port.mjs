@@ -542,6 +542,7 @@ process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
   }
   await import("./test-release.mjs");
   await import("./test-risk-triggers.mjs");
+  await import("./test-acceptance-gate.mjs");
   console.log("OK: GitHub port — classifier, required-check wiring, comment author filter, context mapping, the integration and scheduled workflows, the scheduled-failure reporter, and the dev head watch.");
 } finally {
   rmSync(tmp, { recursive: true, force: true });

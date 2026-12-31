@@ -40,7 +40,7 @@ workflow. Nothing checks that yet.
 ## Stages
 
 1. **Verify stage** — built: thirteen jobs ported from GitLab, plus `classify`,
-   `github_port_tests` and the `verify` gate. Observed on hosted runners in
+   `github_port_tests`, `acceptance_gate` (stage 6) and the `verify` gate. Observed on hosted runners in
    `John-ATC/atc-ci-sandbox` (a private scratch repository, so the links work only for its owner):
    - push run 48225444770: every job that runs on a push passed.
    - pull request #1 (documents only), run 48224155347: heavy jobs skipped; `audit_marker_gate`
@@ -425,10 +425,72 @@ workflow. Nothing checks that yet.
    `contents: read` and `issues: write`. Not yet proven on GitHub: the first scheduled run, and a
    Verify run started by `workflow_dispatch`, can only happen after the workflow is on `dev`.
 
+6. **Acceptance gate** — job `acceptance_gate` of `verify.yaml` (#770), GitHub-only and required
+   from its first day (operator decision, 2026-12-31): `verify` needs it, so branch protection did
+   not change. `ci/github/acceptance-gate.mjs` reads the live pull request, its commit messages and
+   the issues it references through the API, and fails unless every acceptance criterion has one
+   line in the description's `## Issues` section. `.github/pull_request_template.md` has the line
+   forms.
+
+   - **References.** `refs #N` (or `Refs: #N`, `Implements #N`, or the sweep executor's
+     `Completed: #N`) means this pull request finishes the issue; `part of #N` means the issue stays open, and only then may a criterion be
+     `not in this PR`. Any other `#N` in the section fails, so `refs #1, #2` cannot hide the second
+     issue, and so does a `refs` or `part of` elsewhere in the description that the section does
+     not repeat. With no reference the section must say `None`, which is refused beside a reference
+     and when the title or a commit message has one. A referenced number that is a pull
+     request has nothing to account for.
+   - **Criteria** are the top-level list items (bullets, numbers or task-list items) that GitHub
+     renders under a heading, or a bold or `Acceptance:` label, starting with "Acceptance". A
+     nested item belongs to its parent. A headed section ends at the next heading of its level or
+     higher, a labelled one at the next heading. Several sections are numbered on, those inside a
+     code block last (issues imported from the old account keep their original text in one). A
+     section that is one paragraph is one criterion, `#N.1`. An issue with no section needs the
+     line `#N: no acceptance section — <what was checked>`. Only the issue's description counts, not
+     its comments.
+   - **Criteria that cannot be counted** fail the gate until the issue is edited so that each is a
+     top-level bullet under an `## Acceptance` heading: criteria numbered inside a paragraph
+     ("(1) …; (2) …"), several paragraphs and no list, a bold paragraph or another label's list
+     after a labelled section, and an issue with no section whose text has the word "acceptance"
+     anywhere. A labelled paragraph after a labelled section ("Why deferred: …") is taken to be
+     something else, not a criterion. On 2026-12-31 this refused 10 of 134 open issues (#784).
+   - **Evidence, question and reason texts** need 10 visible characters: spaces, zero-width and
+     other invisible characters do not count.
+   - **Issues cited as holding work** (`split →`, `not in this PR →`, `remainder:`, and every `#N`
+     in the follow-ups section) must exist, be open and not be a pull request.
+   - **Closing keywords** are refused in the title, the description and every commit message (the
+     squash commit is filled from those). Until this job only `pre-pr-reviewer` looked for them.
+     The match is as blind as GitHub's: "does not close" is refused too, and so is a keyword quoted
+     in backticks. A line ending in "fixed" or "closed" just above a `#N.k:` line is refused as
+     well, because GitHub links that `#N`: end it with a full stop.
+   - **250 commits** or more fail the gate, because GitHub lists no more of a pull request's
+     commits and a later message would go unread: move the change to a new branch
+     with fewer commits.
+   - **A revert pull request** needs its Issues section written by hand: GitHub's default
+     description ("Reverts …") has none, so it fails.
+   - **Exempt:** a pull request opened by Dependabot itself (operator decision, 2026-12-31): the API
+     gives its author as login `dependabot[bot]`, type `Bot`. The exemption covers every rule above,
+     closing keywords included, because its descriptions quote upstream changelogs. The audit gate
+     still exempts nobody.
+   - **What it does not judge:** whether the evidence is true. That stays with
+     `acceptance-verifier`.
+   - **Trust.** The job checks out the default branch and runs its copy of the script. No file of
+     the pull request runs in it, except in the one that introduces the script. The token can only
+     read, there is no secret, and the texts reach the script as API data. No message quotes them,
+     because the log is public and the runner acts on some log text. The workflow file itself is
+     still the pull request's ("What the gate does not cover").
+   - **After editing the description:** an edit starts no run. Re-run the job, which reads the live
+     text and re-runs `verify` with it: `docs/runbooks/pr-workflow.md`, "Re-triggering the gate",
+     with the job name `acceptance_gate`. The opposite also holds: an edit made after a green run is
+     not checked again until the next push or re-run.
+   - Observed on pull request 783: the job ran the introducing branch's copy, refused a closing
+     keyword in the description and turned `verify` red. Not yet observed: a run of the default
+     branch's copy, which needs this on `dev`, and a pull request from a fork.
+
 ## What the gate does not cover
 
 On a pull request GitHub runs the workflow, and every script it calls, from the pull request
-itself. Only `check-protected-paths.sh` is taken from the base revision. So a pull request can
+itself. Only `check-protected-paths.sh`, `risk-triggers.mjs` (both from the base revision) and
+`acceptance-gate.mjs` (from the default branch) are not. So a pull request can
 rewrite its own `verify` job or delete the author filter and still show a green check. GitLab had
 the same residual (D-409), but there every merge request came from the one member; a public
 repository accepts pull requests from anyone. What stands in for a technical control:
@@ -529,7 +591,9 @@ the event mapping in `env.sh`. It also pins the two workflows that read stored s
 `integration.yaml` and `scheduled.yaml` (triggers, default-branch condition, Environments, which
 secret reaches which step, the `ATC_SCHEDULED_JOBS` gate, token permissions), and tests the
 scheduled-failure reporter against a recorded `gh`. It pins `dev-head-watch.yaml` the same way and runs
-its inline script against a recorded `gh` (green, red, no run, green again). Everything else the jobs run is a `ci/gitlab/*` helper with its own
+its inline script against a recorded `gh` (green, red, no run, green again). It also loads
+`test-release.mjs`, `test-risk-triggers.mjs` and `test-acceptance-gate.mjs`; the last runs the acceptance
+gate against a recorded API, one case per refusal, and pins its job's token and checkouts. Everything else the jobs run is a `ci/gitlab/*` helper with its own
 tests. The publisher (`post-audit-comment.sh`) and the gate script (`verify-audit-markers.sh`) have no
 unit test: the sandbox runs above are their only proof.
 

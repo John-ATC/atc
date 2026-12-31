@@ -440,6 +440,36 @@ jobs:
           if-no-files-found: ignore
           include-hidden-files: true
 
+  # GitHub-only (#770): the description accounts for every acceptance criterion of the issues it
+  # references. The script comes from the default branch and nothing here runs a file of the pull
+  # request, so a branch cannot loosen the check that judges it; the description and the issues
+  # reach the script through the API only, as data. This workflow does not run when a description
+  # is edited: fix it, then re-run this job, which reads the live text.
+  acceptance_gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+      # Only for the pull request that introduces the script, which the default branch lacks.
+      - uses: actions/checkout@v7
+        if: hashFiles('ci/github/acceptance-gate.mjs') == ''
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Script
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/github/acceptance-gate.mjs
+
   # GitHub-only: the pieces under ci/github/ have no GitLab namesake to inherit tests from.
   github_port_tests:
     needs: classify
@@ -477,6 +507,7 @@ jobs:
       - classification_guard
       - memory_guard
       - audit_marker_gate
+      - acceptance_gate
       - gitlab_migration_validation
       - semgrep_source_analysis
       - github_port_tests
