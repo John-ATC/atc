@@ -46,42 +46,57 @@ function visibleLines(html) {
  * account keeps its whole original body, Acceptance section included, in one. */
 function markdownLines(text) {
   let fenced = false;
-  return text.split("\n").flatMap((raw) => {
+  const lines = text.split("\n").flatMap((raw) => {
     if (/^\s*(?:```|~~~)/.test(raw)) { fenced = !fenced; return []; }
     const [, indent, mark, rest] = raw.match(/^(\s*)(#{1,6}\s|[-*+]\s|\d+[.)]\s)?\s*(.*)$/);
     if (fenced || !rest) return [];
     const heading = mark?.[0] === "#" ? mark.trim().length : 0, item = Boolean(mark) && !heading;
     return { text: rest.replace(/^\*\*/, ""), item, depth: item ? (indent.length < 2 ? 1 : 2) : 0, heading, code: false, bold: rest.startsWith("**") };
   });
+  // A fence left open would hide everything after it.
+  return fenced ? markdownLines(text.replace(/^\s*(?:```|~~~).*$/gm, "")) : lines;
 }
+
+const ENUMERATED = /(?<![\w.])1(?:\)|\.\s)[\s\S]*?(?<![\w.])2(?:\)|\.\s)/;
 
 /** How many criteria an issue states: the top-level list items of its Acceptance sections, counted
- * on from one section to the next, those in code blocks last. A section with text and no list is
- * one criterion. */
-export function countCriteria(html) {
+ * on from one section to the next, those in code blocks last. A section that is one paragraph is
+ * one criterion. `unclear` says why the count cannot be trusted: a criterion missed here is one
+ * nobody is asked about, so the gate refuses rather than guess. */
+export function readCriteria(html) {
   const lines = visibleLines(html);
-  return [lines, ...lines.filter((line) => line.code).map((line) => markdownLines(line.text))].reduce((sum, part) => sum + countIn(part), 0);
-}
-
-function countIn(lines) {
-  let count = 0, level = 0, items = 0, text = false;
-  const end = () => { if (level) count += items || Number(text); level = 0; };
-  for (const line of lines) {
-    // A bold label ("**Acceptance:** …") ranks below every heading, so it cannot cut a headed section short.
-    const label = !line.code && !line.depth && !line.heading;
-    const rank = line.heading || (label && line.bold ? 7 : 0);
-    if (rank && rank <= level) end();
-    if (level) {
-      if (line.item && line.depth === 1) items++;
-      else text = true;
-    } else if (/^acceptance\b/i.test(line.text) && (rank || (label && /^[^.]*:/.test(line.text)))) {
-      level = rank || 7;
-      items = 0;
-      text = !line.heading;
+  let count = 0, unclear = "";
+  for (const part of [lines, ...lines.filter((line) => line.code).map((line) => markdownLines(line.text))]) {
+    // level: 0 outside a section, 1-6 under a heading, 7 under a label ("**Acceptance:** …").
+    let level = 0, items = 0, prose = [], otherLabel = false;
+    const end = () => {
+      if (level && ENUMERATED.test(prose.join(" "))) unclear = "they are numbered inside a paragraph";
+      else if (level && !items && prose.length > 1) unclear = "the section has several paragraphs and no list";
+      if (level) count += items || Number(prose.length > 0);
+      level = 0;
+    };
+    for (const line of part) {
+      const paragraph = !line.code && !line.depth && !line.heading;
+      const starts = /^acceptance\b/i.test(line.text) && (line.heading || (paragraph && (line.bold || /^[^.]*:/.test(line.text))));
+      if (line.heading ? line.heading <= level : starts && level === 7) end();
+      if (!level) {
+        if (!starts) continue;
+        const rest = line.heading ? "" : line.text.replace(/^[^.:]*[.:]?\**:?\s*/, "");
+        [level, items, prose, otherLabel] = [line.heading || 7, 0, rest ? [rest] : [], false];
+      } else if (line.item && line.depth === 1) {
+        items++;
+        if (otherLabel) unclear = "another label follows them, and a list follows that";
+      } else if (!line.depth) {
+        // Under a label, a later "Why deferred: …" paragraph is not a criterion; other bold text may be one.
+        if (level === 7 && /^[^.:]{1,60}:/.test(line.text)) otherLabel = true;
+        else if (level === 7 && line.bold && !otherLabel) unclear = "a bold paragraph follows them, which may be one more or the end of them";
+        else if (!otherLabel) prose.push(line.text);
+      }
     }
+    end();
   }
-  end();
-  return count;
+  if (!count && lines.some((line) => /acceptance/i.test(line.text))) unclear = "its text mentions acceptance, but no Acceptance section states any";
+  return { count, unclear };
 }
 
 function section(lines, title) {
@@ -95,10 +110,12 @@ function section(lines, title) {
   });
 }
 
-// GitHub acts on these whatever surrounds them: "does not close #5" closes #5.
-const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:(?:[\w.-]+\/[\w.-]+)?#|gh-|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/)\d/i;
+// GitHub acts on these whatever surrounds them: "does not close #5" closes #5. The last group is
+// the rest of a disposition line, whose #N GitHub links as well.
+const CLOSING = /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:(?:[\w.-]+\/[\w.-]+)?#|gh-|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/)(\d+)(\.\d+\s*:)?/gi;
 // `Completed: #N` is the line .claude/agents/sweep-executor.md writes for an issue the change finishes.
-const REFERENCE = /\b(refs|part of|completed:) #(\d+)/gi;
+const REFERENCE = /\b(refs:?|part of:?|completed:|implements:?)\s*#(\d+)/gi;
+const INVISIBLE = /[\s\p{C}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 const REMAINDER = /\bremainder: #(\d+)/gi;
 const DISPOSITION = /^#(\d+)(?:\.(\d+))?: (?:(met|question|no acceptance section) (?:—|–|--?) (.+)|(split|not in this PR) (?:→|->) (#\d.*))$/i;
 const numbers = (text) => [...text.matchAll(/(?<![\w/-])#(\d+)/g)].map((m) => Number(m[1]));
@@ -144,7 +161,11 @@ export async function check({ api, repo, number, token }) {
   if (commits.length >= 250) problems.push("GitHub lists at most 250 commits of a pull request, so their messages cannot all be read.");
   const texts = [["The title", pr.title], ["The description", [pr.body, ...lines.map((line) => line.text)].join("\n")], ...commits.map((c) => [`Commit ${c.sha.slice(0, 8)}`, c.commit.message])];
   for (const [where, text] of texts) {
-    if (CLOSING.test(text)) problems.push(`${where} has a closing keyword before an issue number. GitHub would close the issue on merge, even from "does not close": write \`refs #N\` or \`part of #N\`.`);
+    for (const [, keyword, n, disposition] of text.matchAll(CLOSING)) {
+      problems.push(`${where} has the closing keyword "${keyword.toLowerCase()}" before #${n}. ${disposition
+        ? `The text before a \`#${n}.k:\` line ends in that word, and GitHub links the #${n} in the line, so it may close the issue on merge: end that text with another word or a full stop.`
+        : "GitHub may close the issue on merge, even from \"does not close\" (and this check does not exempt backticks): write `refs #N` or `part of #N`."}`);
+    }
   }
 
   // The Issues section: references, one disposition per criterion, and prose that names no issue.
@@ -161,7 +182,7 @@ export async function check({ api, repo, number, token }) {
       const key = k ? `${Number(n)}.${Number(k)}` : `${Number(n)}`;
       if (given.has(key)) problems.push(`#${key} has more than one line.`);
       given.set(key, { word, issue: Number(n), criterion: Number(k ?? 0) });
-      if (detail && detail.replace(/\s/g, "").length < 10) problems.push(`#${key}: "${word}" needs its evidence, question or reason (10 or more characters).`);
+      if (detail && [...detail.replace(INVISIBLE, "")].length < 10) problems.push(`#${key}: "${word}" needs its evidence, question or reason (10 or more visible characters).`);
       for (const m of targets ? numbers(targets) : []) {
         if (word === "split" && m === Number(n)) problems.push(`#${key} is split to its own issue.`);
         else await mustBeOpen(`#${key}`, m);
@@ -169,7 +190,7 @@ export async function check({ api, repo, number, token }) {
       continue;
     }
     for (const [, kind, n] of text.matchAll(REFERENCE)) {
-      const part = kind.toLowerCase() === "part of";
+      const part = /^part/i.test(kind);
       if (partial.has(Number(n)) && partial.get(Number(n)) !== part) problems.push(`#${n} is referenced both as finished (\`refs\`) and as \`part of\`: choose one.`);
       partial.set(Number(n), part);
     }
@@ -177,7 +198,12 @@ export async function check({ api, repo, number, token }) {
     const stray = text.replace(REFERENCE, "").replace(REMAINDER, "").match(/#\d+/);
     if (stray) problems.push(`The Issues section names ${stray[0]} without \`refs\` or \`part of\` in front of it. Write one for each issue; an issue named only for context belongs in another section.`);
   }
-  if (!partial.size && !issues.some((line) => /^none\b/i.test(line.text))) problems.push('The "## Issues" section must reference an issue (`refs #N`, `part of #N`) or say `None`.');
+  const none = issues.some((line) => /^none\b/i.test(line.text));
+  if (none && partial.size) problems.push("The Issues section says `None` and references an issue: remove one of them.");
+  for (const [where, text] of none ? texts.filter(([where]) => where !== "The description") : []) {
+    for (const [, , n] of text.matchAll(REFERENCE)) problems.push(`The Issues section says \`None\`, but ${where[0].toLowerCase()}${where.slice(1)} references #${n}: reference it in the section.`);
+  }
+  if (!partial.size && !none) problems.push('The "## Issues" section must reference an issue (`refs #N`, `part of #N`) or say `None`.');
   for (const [, , n] of lines.filter((line) => !line.code && !issues.includes(line)).flatMap((line) => [...line.text.matchAll(REFERENCE)])) {
     if (!partial.has(Number(n))) problems.push(`#${n} is referenced outside the Issues section only: list it there too.`);
   }
@@ -185,7 +211,11 @@ export async function check({ api, repo, number, token }) {
   for (const [n, part] of partial) {
     const found = await issue(n);
     if (!found) { problems.push(`The Issues section references #${n}, which does not exist.`); continue; }
-    const count = found.pull_request ? 0 : countCriteria(found.body_html);
+    const { count, unclear } = found.pull_request ? { count: 0, unclear: "" } : readCriteria(found.body_html);
+    if (unclear) {
+      problems.push(`The acceptance criteria of #${n} cannot be counted: ${unclear}. Edit that issue so that each criterion is a top-level bullet under a "## Acceptance" heading, then re-run this job.`);
+      continue;
+    }
     if (found.pull_request) notes.push(`#${n} is a pull request: it has no criteria to account for.`);
     else if (count) notes.push(`#${n}: ${count} acceptance criteria.`);
     else {

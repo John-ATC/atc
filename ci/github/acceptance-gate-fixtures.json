@@ -24,8 +24,36 @@
     "html": "\n<div class=\"highlight highlight-text-md\" dir=\"auto\"><pre class=\"notranslate\"><span class=\"pl-mh\">## <span class=\"pl-en\">Acceptance criteria</span></span>\n\n<span class=\"pl-v\">-</span> the first\n  <span class=\"pl-v\">-</span> nested\n<span class=\"pl-v\">-</span> the second\n\n<span class=\"pl-s\">```</span><span class=\"pl-en\">bash</span>\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> not a heading</span>\n- not a bullet\n<span class=\"pl-s\">```</span>\n<span class=\"pl-v\">-</span> the third\n\n<span class=\"pl-mh\">## <span class=\"pl-en\">Why</span></span>\n\n<span class=\"pl-v\">-</span> not a criterion</pre></div>"
   },
   "none": {
-    "markdown": "Nothing here says how it is judged.\n\n- a bullet\n\nThe acceptance check is procedure only.",
-    "html": "<p dir=\"auto\">Nothing here says how it is judged.</p>\n<ul dir=\"auto\">\n<li>a bullet</li>\n</ul>\n<p dir=\"auto\">The acceptance check is procedure only.</p>"
+    "markdown": "Nothing here says how it is judged.\n\n- a bullet",
+    "html": "<p dir=\"auto\">Nothing here says how it is judged.</p>\n<ul dir=\"auto\">\n<li>a bullet</li>\n</ul>"
+  },
+  "labelled": {
+    "markdown": "**Acceptance**: the export opens in Excel.\n\n**Why deferred:** it needs (1) a sample and (2) a licence.\n\nRelated: #640",
+    "html": "<p dir=\"auto\"><strong>Acceptance</strong>: the export opens in Excel.</p>\n<p dir=\"auto\"><strong>Why deferred:</strong> it needs (1) a sample and (2) a licence.</p>\n<p dir=\"auto\">Related: <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"6888323852\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/640\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/640/hovercard\" href=\"https://github.com/John-ATC/atc/issues/640\">#640</a></p>"
+  },
+  "boldItem": {
+    "markdown": "**Acceptance:**\n\n- the first\n\n**This one matters most.**\n\n- the second",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\"><strong>This one matters most.</strong></p>\n<ul dir=\"auto\">\n<li>the second</li>\n</ul>"
+  },
+  "otherList": {
+    "markdown": "**Acceptance:**\n\n- the first\n\n**Notes:**\n\n- not clear whether this is one",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\"><strong>Notes:</strong></p>\n<ul dir=\"auto\">\n<li>not clear whether this is one</li>\n</ul>"
+  },
+  "enumerated": {
+    "markdown": "**Acceptance:** (1) the export opens; (2) the import works; (3) both are logged.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong> (1) the export opens; (2) the import works; (3) both are logged.</p>"
+  },
+  "paragraphs": {
+    "markdown": "## Acceptance\n\nThe export opens in Excel.\n\nThe import works.",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<p dir=\"auto\">The export opens in Excel.</p>\n<p dir=\"auto\">The import works.</p>"
+  },
+  "bullet": {
+    "markdown": "- **Task:** do it\n- **Acceptance:** the export opens",
+    "html": "<ul dir=\"auto\">\n<li><strong>Task:</strong> do it</li>\n<li><strong>Acceptance:</strong> the export opens</li>\n</ul>"
+  },
+  "mentions": {
+    "markdown": "Nothing here says how it is judged.\n\nThe acceptance check is procedure only.",
+    "html": "<p dir=\"auto\">Nothing here says how it is judged.</p>\n<p dir=\"auto\">The acceptance check is procedure only.</p>"
   },
   "pull": {
     "markdown": "## What changed\r\n\r\nA `<br>` & more: see #640.\r\n\r\n## Issues\r\n\r\n<!-- #770.1: met — hidden, so it must not count\r\n     refs #651 -->\r\n\r\nrefs #770, part of #769\r\n\r\n#770.1: met — `pnpm verify` (exit 0), \"quoted\"\r\n#770.2: split → #751\r\n- #770.3: question - should this run on forks?\r\n- #769.1: not in this PR -> #769\r\n\r\n```\r\n#769.2: met — inside a code block, so it must not count\r\n```\r\n\r\n## Follow-ups / not in scope\r\n\r\n- #752: the rest.",

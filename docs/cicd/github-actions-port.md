@@ -432,25 +432,41 @@ workflow. Nothing checks that yet.
    line in the description's `## Issues` section. `.github/pull_request_template.md` has the line
    forms.
 
-   - **References.** `refs #N` (or the sweep executor's `Completed: #N`) means this pull request
-     finishes the issue; `part of #N` means the issue stays open, and only then may a criterion be
+   - **References.** `refs #N` (or `Refs: #N`, `Implements #N`, or the sweep executor's
+     `Completed: #N`) means this pull request finishes the issue; `part of #N` means the issue stays open, and only then may a criterion be
      `not in this PR`. Any other `#N` in the section fails, so `refs #1, #2` cannot hide the second
      issue, and so does a `refs` or `part of` elsewhere in the description that the section does
-     not repeat. With no reference the section must say `None`. A referenced number that is a pull
+     not repeat. With no reference the section must say `None`, which is refused beside a reference
+     and when the title or a commit message has one. A referenced number that is a pull
      request has nothing to account for.
    - **Criteria** are the top-level list items (bullets, numbers or task-list items) that GitHub
      renders under a heading, or a bold or `Acceptance:` label, starting with "Acceptance". A
      nested item belongs to its parent. A headed section ends at the next heading of its level or
-     higher, a labelled one at the next heading or bold label. Several sections are numbered on,
-     those inside a code block last (issues imported from the old account keep their original text
-     in one). A section with text and no list is one criterion, `#N.1`. An issue with no section
-     needs the line `#N: no acceptance section — <what was checked>`. Only the issue's description
-     counts, not its comments. If the count looks wrong, the issue's formatting is what to fix.
+     higher, a labelled one at the next heading. Several sections are numbered on, those inside a
+     code block last (issues imported from the old account keep their original text in one). A
+     section that is one paragraph is one criterion, `#N.1`. An issue with no section needs the
+     line `#N: no acceptance section — <what was checked>`. Only the issue's description counts, not
+     its comments.
+   - **Criteria that cannot be counted** fail the gate until the issue is edited so that each is a
+     top-level bullet under an `## Acceptance` heading: criteria numbered inside a paragraph
+     ("(1) …; (2) …"), several paragraphs and no list, a bold paragraph or another label's list
+     after a labelled section, and an issue with no section whose text has the word "acceptance"
+     anywhere. A labelled paragraph after a labelled section ("Why deferred: …") is taken to be
+     something else, not a criterion. On 2026-12-31 this refused 10 of 134 open issues (#784).
+   - **Evidence, question and reason texts** need 10 visible characters: spaces, zero-width and
+     other invisible characters do not count.
    - **Issues cited as holding work** (`split →`, `not in this PR →`, `remainder:`, and every `#N`
      in the follow-ups section) must exist, be open and not be a pull request.
    - **Closing keywords** are refused in the title, the description and every commit message (the
      squash commit is filled from those). Until this job only `pre-pr-reviewer` looked for them.
-     The match is as blind as GitHub's: "does not close" is refused too.
+     The match is as blind as GitHub's: "does not close" is refused too, and so is a keyword quoted
+     in backticks. A line ending in "fixed" or "closed" just above a `#N.k:` line is refused as
+     well, because GitHub links that `#N`: end it with a full stop.
+   - **250 commits** or more fail the gate, because GitHub lists no more of a pull request's
+     commits and a later message would go unread: move the change to a new branch
+     with fewer commits.
+   - **A revert pull request** needs its Issues section written by hand: GitHub's default
+     description ("Reverts …") has none, so it fails.
    - **Exempt:** a pull request opened by Dependabot itself (operator decision, 2026-12-31): the API
      gives its author as login `dependabot[bot]`, type `Bot`. The exemption covers every rule above,
      closing keywords included, because its descriptions quote upstream changelogs. The audit gate
@@ -466,8 +482,9 @@ workflow. Nothing checks that yet.
      text and re-runs `verify` with it: `docs/runbooks/pr-workflow.md`, "Re-triggering the gate",
      with the job name `acceptance_gate`. The opposite also holds: an edit made after a green run is
      not checked again until the next push or re-run.
-   - Not yet observed on GitHub: the job itself. The script was run by hand against real pull
-     requests and all issues of this repository.
+   - Observed on pull request 783: the job ran the introducing branch's copy, refused a closing
+     keyword in the description and turned `verify` red. Not yet observed: a run of the default
+     branch's copy, which needs this on `dev`, and a pull request from a fork.
 
 ## What the gate does not cover
 
