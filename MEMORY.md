@@ -6,7 +6,7 @@ Newest entries on top.
 
 ## D-430 — 2026-12-31 — The dev head watch raises the alarm for a head with no Integration run after 2 hours (#775)
 
-**Decision** (operator, 2026-12-31: third option of #775). `integration.yaml` keeps its push-only trigger. `.github/workflows/dev-head-watch.yaml` opens or comments on `The default branch is red` and fails its own run when `dev`'s head has no Integration run 7200 s after its commit; inside that time it only prints. When that is the only problem, one ready PR may merge, because its push starts Integration on the new head (`docs/runbooks/pr-workflow.md`, "Merge queues"). This replaces the last sentence of D-428's close rule.
+**Decision** (operator, 2026-12-31: third option of #775). `integration.yaml` keeps its push-only trigger. `.github/workflows/dev-head-watch.yaml` opens or comments on `The default branch is red` and fails its own run when `dev`'s head has no Integration run 7200 s after its commit; inside that time it only prints. When that is the only problem, one ready PR may merge, because its push starts Integration on the new head (`docs/runbooks/pr-workflow.md`, "Merge queues"). This supersedes D-428's "A missing Integration run is printed and not started", which now holds only for the first 2 hours.
 
 **Why.** A commit pushed with a workflow's own token starts no push run, so such a head would have stayed green with no Integration run.
 
