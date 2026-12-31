@@ -126,6 +126,12 @@ export async function check({ api, repo, number, token }) {
 
   const pr = await issue(number);
   if (!pr?.pull_request) throw new Error(`#${number} is not a pull request`);
+  // Operator decision, 2026-12-31. Only GitHub sets these two fields. Everything else that says
+  // Dependabot (branch, title, description, commit author) is the contributor's to write. The
+  // closing-keyword check is waived too: the description quotes upstream changelogs ("fixes #123").
+  if (pr.user?.login === "dependabot[bot]" && pr.user.type === "Bot") {
+    return { problems, notes: ["Exempt: GitHub reports this pull request's author as the bot dependabot[bot], which references no issue here."] };
+  }
   const lines = visibleLines(pr.body_html);
 
   // The squash commit carries every branch commit's message onto the default branch.

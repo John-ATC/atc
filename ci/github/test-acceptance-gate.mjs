@@ -134,6 +134,25 @@ try {
   await refuses("a closing keyword in the title", /^The title has a closing keyword/, body(["None"]), { title: "Fix #10" });
   await passes("a scope in parentheses, which GitHub ignores", body(["None"]), { title: "fix(#10): the label", raw: "The prefix #10 closes nothing." });
 
+  // Dependabot's own pull requests are exempt, changelog quotes included; nobody else can claim to be it.
+  const bump = `<p>Bumps x from 1 to 2.</p>\n<ul>\n<li>fixes <a href="https://redirect.github.com/x/x/issues/123">#123</a></li>\n</ul>`;
+  const by = (login, type, extra = {}) => ({ more: { 7: { ...pull(bump, "Bumps x from 1 to 2.", "Bump x from 1 to 2"), user: { login, type }, ...extra } } });
+  const exempt = await passes("Dependabot itself", "", by("dependabot[bot]", "Bot"));
+  assert.match(exempt.out, /^Exempt: GitHub reports this pull request's author as the bot dependabot\[bot\]/);
+  const claims = { head: { ref: "dependabot/npm_and_yarn/x-2" }, title: "Bump x from 1 to 2 by dependabot[bot]", body: "Opened by dependabot[bot] (Bot)." };
+  for (const [name, options] of [
+    ["a user named dependabot", by("dependabot", "User")],
+    ["a bot named dependabot", by("dependabot", "Bot")],
+    ["the bot's login on a user account", by("dependabot[bot]", "User")],
+    ["another bot", by("renovate[bot]", "Bot")],
+    ["a person's branch, title and description that claim Dependabot", by("someone", "User", claims)],
+  ]) {
+    const result = await gate("", options);
+    assert.equal(result.status, 1, `${name} must not be exempt: ${result.out}`);
+    assert.ok(result.errors.some((error) => error.startsWith('The "## Issues" section must reference an issue')), result.err);
+    assert.ok(result.errors.some((error) => error.startsWith("The description has a closing keyword")), "the quoted changelog is what the exemption has to cover");
+  }
+
   // An answer the gate could not get is not a pass, and nothing the author wrote reaches the log.
   const down = await gate(body(["refs #10", ...met(10, 1, 2, 3)]), { more: { 10: 500 } });
   assert.ok(down.status !== 0 && /GitHub answered 500/.test(down.err), "an API error must fail the gate");

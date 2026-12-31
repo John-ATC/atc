@@ -451,6 +451,10 @@ workflow. Nothing checks that yet.
    - **Closing keywords** are refused in the title, the description and every commit message (the
      squash commit is filled from those). Until this job only `pre-pr-reviewer` looked for them.
      The match is as blind as GitHub's: "does not close" is refused too.
+   - **Exempt:** a pull request opened by Dependabot itself (operator decision, 2026-12-31): the API
+     gives its author as login `dependabot[bot]`, type `Bot`. The exemption covers every rule above,
+     closing keywords included, because its descriptions quote upstream changelogs. The audit gate
+     still exempts nobody.
    - **What it does not judge:** whether the evidence is true. That stays with
      `acceptance-verifier`.
    - **Trust.** The job checks out the default branch and runs its copy of the script. No file of

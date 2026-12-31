@@ -35,6 +35,7 @@
      #N.4: not in this PR → #M        (only with `part of #N`; M: an open issue, #N itself allowed)
      #N: no acceptance section — <what was checked instead>     (only when the issue has none)
 
+     Only a pull request opened by Dependabot itself is exempt from that check.
      Name no other issue here. After editing this text, re-run the `acceptance_gate` job. -->
 
 ## Follow-ups / not in scope
