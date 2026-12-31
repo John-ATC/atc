@@ -411,6 +411,18 @@ workflow. Nothing checks that yet.
      - `codeql.yml` (weekly and on pull requests): not ported. Verify runs Semgrep
        (`semgrep_source_analysis`) instead.
 
+5. **Dev head watch** — `.github/workflows/dev-head-watch.yaml` (#769), GitHub-only. Every hour it
+   reads the newest Verify and Integration run of `dev`'s head commit. A red one (failure,
+   timed out, startup failure or cancelled) opens the issue `The default branch is red`, labelled
+   `default-branch-red`, or comments on it while it is open, and fails the watch's own run. The
+   watch closes the issue once Verify and Integration have both passed on the head, so a head
+   with no Integration run leaves it open (#775). A head with no Verify run 15 minutes after its commit gets one started
+   (`verify.yaml` takes `workflow_dispatch` for this); a missing Integration run is only printed,
+   because `integration.yaml` reads Environment secrets and has no manual trigger. The job has no
+   checkout and no secret: its script is in the workflow file, and its token has `actions: write`,
+   `contents: read` and `issues: write`. Not yet proven on GitHub: the first scheduled run, and a
+   Verify run started by `workflow_dispatch`, can only happen after the workflow is on `dev`.
+
 ## What the gate does not cover
 
 On a pull request GitHub runs the workflow, and every script it calls, from the pull request
@@ -514,7 +526,8 @@ inherit tests from: the change classifier, the comment-author filter in front of
 the event mapping in `env.sh`. It also pins the two workflows that read stored secrets,
 `integration.yaml` and `scheduled.yaml` (triggers, default-branch condition, Environments, which
 secret reaches which step, the `ATC_SCHEDULED_JOBS` gate, token permissions), and tests the
-scheduled-failure reporter against a recorded `gh`. Everything else the jobs run is a `ci/gitlab/*` helper with its own
+scheduled-failure reporter against a recorded `gh`. It pins `dev-head-watch.yaml` the same way and runs
+its inline script against a recorded `gh` (green, red, no run, green again). Everything else the jobs run is a `ci/gitlab/*` helper with its own
 tests. The publisher (`post-audit-comment.sh`) and the gate script (`verify-audit-markers.sh`) have no
 unit test: the sandbox runs above are their only proof.
 

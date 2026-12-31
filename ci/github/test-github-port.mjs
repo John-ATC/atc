@@ -405,6 +405,108 @@ try {
       assert.equal(none.calls.length, 0);
     }
   }
+  // dev-head-watch.yaml (#769): the hourly reader of the default branch's head. Its token can start
+  // a workflow and write issues, so it runs no code but its own inline script: no checkout, no
+  // secret, no trigger a pull request can reach.
+  {
+    const file = readFileSync(path.join(root, ".github/workflows/dev-head-watch.yaml"), "utf8");
+    const workflow = file.split("\n").filter(line => !/^\s*#/.test(line)).join("\n");
+    assert.equal(workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:")), `\non:\n  schedule:\n    - cron: "23 * * * *"\n  workflow_dispatch:\n`);
+    assert.match(workflow, /\npermissions: \{\}\n/, "the workflow's own token has no permission");
+    assert.deepEqual(workflow.match(/^ +permissions:\n(?: {6}.+\n)+/gm), ["    permissions:\n      actions: write\n      contents: read\n      issues: write\n"], "the one job reads commits, starts Verify and writes the issue, nothing more");
+    assert.doesNotMatch(workflow.slice(0, workflow.indexOf("node <<'WATCH'")), /pull_request|workflow_run|issue_comment|\bpush:/, "no trigger a pull request can reach");
+    assert.doesNotMatch(workflow, /uses:|secrets\.|environment:/, "no checkout, no action, no secret");
+    assert.ok(workflow.includes("\n    if: github.ref_name == github.event.repository.default_branch\n"), "a manual run from another branch does nothing");
+    assert.ok(workflow.includes("concurrency:\n  group: dev-head-watch\n  cancel-in-progress: false\n"), "two watches at once would each open the issue");
+    assert.equal(workflow.match(/\$\{\{[^}]*\}\}/g).join(" "), "${{ github.token }} ${{ github.repository }} ${{ github.event.repository.default_branch }}", "nothing is interpolated into the script itself");
+    // What the watch starts must exist: verify.yaml takes a manual run, integration.yaml (secrets) does not.
+    assert.match(readFileSync(path.join(root, ".github/workflows/verify.yaml"), "utf8"), /\n  workflow_dispatch:\n\npermissions:/);
+    assert.doesNotMatch(readFileSync(path.join(root, ".github/workflows/integration.yaml"), "utf8"), /workflow_dispatch/);
+
+    // The script itself, against a recorded `gh`.
+    const script = file.slice(file.indexOf("          node <<'WATCH'\n") + "          node <<'WATCH'\n".length, file.indexOf("\n          WATCH\n")).replace(/^ {10}/gm, "");
+    assert.ok(script.startsWith("const { execFileSync }") && script.length > 1000, "expected the inline script");
+    const bin = path.join(tmp, "watch-bin"), state = path.join(tmp, "watch-state.json"), calls = path.join(tmp, "watch-calls.ndjson");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "gh"), `#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require("node:fs");
+const args = process.argv.slice(2), state = JSON.parse(readFileSync(process.env.WATCH_STATE, "utf8"));
+appendFileSync(process.env.WATCH_CALLS, JSON.stringify(args) + "\\n");
+const out = args[0] === "api" ? (args[1].includes("/branches/") ? { commit: state.commit } : args[1].includes("/commits/") ? "x".repeat(2 ** 21) : { workflow_runs: state[args[1].includes("/verify.yaml/") ? "verify" : args[1].includes("/integration.yaml/") ? "integration" : "unknown"] })
+  : args[0] === "issue" && args[1] === "list" ? state.issues : "";
+process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
+`, { mode: 0o755 });
+    const sha = "d".repeat(40), url = id => `https://github.com/o/r/actions/runs/${id}`;
+    const runOf = (id, conclusion, event = "push") => ({ event, status: conclusion ? "completed" : "in_progress", conclusion, html_url: url(id) });
+    const watch = ({ verify = [], integration = [], issues = [], age = 3600, env = {} }) => {
+      writeFileSync(state, JSON.stringify({ commit: { sha, commit: { committer: { date: new Date(Date.now() - age * 1000).toISOString() } } }, verify, integration, issues }));
+      writeFileSync(calls, "");
+      const result = spawnSync(process.execPath, ["-"], { input: script, encoding: "utf8", env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, GH_REPO: "o/r", ATC_DEFAULT_BRANCH: "dev", WATCH_STATE: state, WATCH_CALLS: calls, ...env } });
+      const made = readFileSync(calls, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+      return { status: result.status, out: result.stdout, err: result.stderr, calls: made, writes: made.filter(args => !(args[0] === "api" || (args[0] === "issue" && args[1] === "list"))) };
+    };
+    const mine = { number: 9, title: "The default branch is red" };
+
+    // Green: passes, and writes nothing.
+    const green = watch({ verify: [runOf(1, "success")], integration: [runOf(2, "success")] });
+    assert.equal(green.status, 0, green.err);
+    assert.deepEqual(green.writes, []);
+    assert.deepEqual(green.calls.slice(0, 3).map(args => args[1]), ["repos/o/r/branches/dev", `repos/o/r/actions/workflows/verify.yaml/runs?branch=dev&head_sha=${sha}&per_page=20`, `repos/o/r/actions/workflows/integration.yaml/runs?branch=dev&head_sha=${sha}&per_page=20`]);
+    assert.deepEqual(green.calls[3], ["issue", "list", "--state", "open", "--label", "default-branch-red", "--limit", "100", "--json", "number,title"]);
+    assert.equal(watch({ verify: [runOf(1, null)], integration: [] }).status, 0, "a run still going is not red");
+
+    // Red: fails, names the run, and opens the one issue; an open one is commented on instead.
+    for (const conclusion of ["failure", "timed_out", "startup_failure", "cancelled"]) {
+      const redRun = watch({ verify: [runOf(3, conclusion)], integration: [runOf(4, "success")] });
+      assert.equal(redRun.status, 1, `a Verify run that ended ${conclusion} must fail the watch`);
+      assert.ok(redRun.out.includes("dev is red: Verify. Opened an issue."));
+      assert.deepEqual(redRun.writes.map(args => args.slice(0, 2).join(" ")), ["label create", "issue create"]);
+      const created = redRun.writes[1];
+      assert.deepEqual(created.slice(0, 6), ["issue", "create", "--title", mine.title, "--label", "default-branch-red"]);
+      assert.ok(created.at(-1).startsWith(`\`dev\` is red at ${sha}:\n\n- Verify ended ${conclusion}: ${url(3)}\n\n`));
+      assert.ok(!created.at(-1).includes(url(4)), "a green run is not listed as red");
+    }
+    // Integration alone red counts, and so does a red rerun started by hand; a stranger's look-alike issue is not ours.
+    const both = watch({ verify: [runOf(5, "failure", "workflow_dispatch"), runOf(1, "success")], integration: [runOf(6, "failure")], issues: [{ number: 8, title: `${mine.title} (copy)` }, mine] });
+    assert.equal(both.status, 1);
+    assert.deepEqual(both.writes, [["issue", "comment", "9", "--body", `\`dev\` is red at ${sha}:\n\n- Verify ended failure: ${url(5)}\n- Integration ended failure: ${url(6)}`]]);
+    const integrationOnly = watch({ verify: [runOf(1, "success")], integration: [runOf(6, "failure")], issues: [mine] });
+    assert.equal(integrationOnly.status, 1, "a red Integration run must fail the watch");
+    assert.ok(integrationOnly.out.includes("dev is red: Integration. Commented on #9."));
+    // The newest run decides: an older red one, and a pull request's run of the same commit, do not.
+    const rerun = watch({ verify: [runOf(7, "failure", "pull_request"), runOf(8, "success"), runOf(3, "failure")], integration: [runOf(2, "success")] });
+    assert.equal(rerun.status, 0, rerun.err);
+    assert.deepEqual(rerun.writes, []);
+
+    // No run: started once the commit is past the grace period, and only Verify.
+    const none = watch({ age: 901 });
+    assert.equal(none.status, 0, none.err);
+    assert.deepEqual(none.writes, [["workflow", "run", "verify.yaml", "--ref", "dev"]]);
+    assert.ok(none.out.includes("Integration: no run for"));
+    assert.deepEqual(watch({ age: 899 }).writes, [], "a commit inside the grace period may still be getting its push run");
+    assert.deepEqual(watch({ verify: [runOf(7, "success", "pull_request")], age: 901 }).writes, [["workflow", "run", "verify.yaml", "--ref", "dev"]], "a pull request's run is not the branch's");
+    assert.deepEqual(watch({ verify: [runOf(1, "success")], age: 901 }).writes, [], "a missing Integration run is reported, never started");
+
+    // Green again: the open issue is closed, but not while a run is unfinished or Verify has not passed.
+    assert.deepEqual(watch({ verify: [runOf(1, "success")], integration: [runOf(2, "success")], issues: [mine] }).writes, [["issue", "close", "9", "--comment", `\`dev\` is green again at ${sha}: ${url(1)} and ${url(2)}`]]);
+    // A head with no Integration run (#775) has not shown the red Integration run fixed.
+    for (const pending of [{ verify: [runOf(1, null)], integration: [runOf(2, "success")] }, { verify: [runOf(1, "success")], integration: [runOf(2, null)] }, { verify: [runOf(1, "success")] }, { age: 100 },
+      { verify: [runOf(1, "skipped")], integration: [runOf(2, "success")] }, { verify: [runOf(1, "success")], integration: [runOf(2, "skipped")] }]) {
+      const kept = watch({ ...pending, issues: [mine] });
+      assert.equal(kept.status, 0, kept.err);
+      assert.deepEqual(kept.writes.filter(args => args[0] === "issue"), [], "the issue stays open until both runs passed on the head");
+    }
+    // Red and no Verify run at once: the issue is written before the start is tried, and the watch still fails.
+    const redFirst = watch({ integration: [runOf(6, "failure")], age: 901 });
+    assert.equal(redFirst.status, 1);
+    assert.deepEqual(redFirst.writes.map(args => args.slice(0, 2).join(" ")), ["label create", "issue create", "workflow run"]);
+
+    // Anything unreadable stops the watch before it writes.
+    for (const bad of [{ env: { GH_REPO: "" } }, { env: { ATC_DEFAULT_BRANCH: "dev --repo x" } }, { verify: [{ ...runOf(3, "failure"), html_url: "https://evil.example/x" }] }]) {
+      const stopped = watch(bad);
+      assert.ok(stopped.status !== 0 && stopped.writes.length === 0, `must stop: ${JSON.stringify(bad)}`);
+    }
+  }
   // A plain YAML value cannot hold ": ". GitHub rejects the whole file, and on push it records a
   // failed run with no jobs, so the mistake shows only when the workflow is next needed.
   for (const file of readdirSync(path.join(root, ".github/workflows")).filter(name => name.endsWith(".yaml"))) {
@@ -415,7 +517,7 @@ try {
   }
   await import("./test-release.mjs");
   await import("./test-risk-triggers.mjs");
-  console.log("OK: GitHub port — classifier, required-check wiring, comment author filter, context mapping, the integration and scheduled workflows, and the scheduled-failure reporter.");
+  console.log("OK: GitHub port — classifier, required-check wiring, comment author filter, context mapping, the integration and scheduled workflows, the scheduled-failure reporter, and the dev head watch.");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
