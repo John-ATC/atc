@@ -485,7 +485,32 @@ process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
     assert.ok(none.out.includes("Integration: no run for"));
     assert.deepEqual(watch({ age: 899 }).writes, [], "a commit inside the grace period may still be getting its push run");
     assert.deepEqual(watch({ verify: [runOf(7, "success", "pull_request")], age: 901 }).writes, [["workflow", "run", "verify.yaml", "--ref", "dev"]], "a pull request's run is not the branch's");
-    assert.deepEqual(watch({ verify: [runOf(1, "success")], age: 901 }).writes, [], "a missing Integration run is reported, never started");
+    assert.deepEqual(watch({ verify: [runOf(1, "success")], age: 901 }).writes, [], "Verify's grace period is not Integration's");
+
+    // No Integration run (#775): only printed inside its own, longer grace period; after it, a person
+    // is asked for one on the same issue, which must not claim that a run was red.
+    const early = watch({ verify: [runOf(1, "success")], age: 7100 });
+    assert.equal(early.status, 0, early.err);
+    assert.deepEqual(early.writes, [], "Integration may still be getting its push run");
+    assert.ok(early.out.includes(`Integration: no run for ${sha}.`));
+    const asked = `\`dev\`'s head ${sha} has no Integration run, 2 hours or more after its commit. A person should start one by merging or pushing to \`dev\`: Integration runs only on a push, so the watch cannot start it. `;
+    const missing = watch({ verify: [runOf(1, "success")], age: 7201 });
+    assert.equal(missing.status, 1, "a head that never got an Integration run must fail the watch");
+    assert.deepEqual(missing.writes.map(args => args.slice(0, 2).join(" ")), ["label create", "issue create"], "and Integration is never started");
+    assert.deepEqual(missing.writes[1].slice(0, 6), ["issue", "create", "--title", mine.title, "--label", "default-branch-red"]);
+    assert.ok(missing.writes[1].at(-1).startsWith(`${asked}This head's Verify run: ${url(1)}\n\n`));
+    assert.doesNotMatch(missing.writes[1].at(-1) + missing.out, /\bred\b|Stop merging/, "no run was red, and a merge is what starts one");
+    const missingAgain = watch({ verify: [runOf(1, "success")], issues: [mine], age: 7201 });
+    assert.equal(missingAgain.status, 1);
+    assert.deepEqual(missingAgain.writes, [["issue", "comment", "9", "--body", `${asked}This head's Verify run: ${url(1)}`]]);
+    assert.equal(watch({ verify: [runOf(1, "success")], integration: [runOf(2, null)], age: 7201 }).status, 0, "a run still going is not missing");
+    // Neither run: the issue is written before the Verify start is tried.
+    const neither = watch({ age: 7201 });
+    assert.equal(neither.status, 1);
+    assert.deepEqual(neither.writes.map(args => args.slice(0, 2).join(" ")), ["label create", "issue create", "workflow run"]);
+    assert.ok(neither.writes[1].at(-1).startsWith(`${asked}This head has no Verify run either.\n\n`));
+    // A red Verify run and no Integration run are both named.
+    assert.deepEqual(watch({ verify: [runOf(3, "failure")], issues: [mine], age: 7201 }).writes, [["issue", "comment", "9", "--body", `\`dev\` is red at ${sha}:\n\n- Verify ended failure: ${url(3)}\n\n${asked}This head's Verify run: ${url(3)}`]]);
 
     // Green again: the open issue is closed, but not while a run is unfinished or Verify has not passed.
     assert.deepEqual(watch({ verify: [runOf(1, "success")], integration: [runOf(2, "success")], issues: [mine] }).writes, [["issue", "close", "9", "--comment", `\`dev\` is green again at ${sha}: ${url(1)} and ${url(2)}`]]);
