@@ -41,8 +41,8 @@ const apiRoute = /^apps\/[^/]+\/src\/app\/api\/(.+\/)?route\.[cm]?[jt]sx?$/;
 // name, then its bracket), so a comment that mentions one does not make its file a verifying
 // file. Two things are left out on purpose. A user's login or permission check (verifyIdentity,
 // assertPermission): nearly every route calls one, and the code that performs it sits in the
-// auth libraries the rule owns. An unsigned link token looked up in the database
-// (isPublicTokenViewable, the /q and /i pages): nothing is verified, the row is the check.
+// auth libraries the rule owns. An unsigned link token looked up in the database: nothing is
+// verified, the row is the check, and the link-token rule below owns those files.
 // The test reads every code file under apps/ and packages/ with this same pattern and fails
 // unless the file is one the webhook rule owns, so a new file that uses one of these names
 // cannot stay outside the rule. A helper under a new name is seen only once it is listed here.
@@ -77,6 +77,18 @@ const VERIFYING_FILES = new Set([
   "packages/contracts/src/rag-events.ts",
 ]);
 
+// A line that looks a token up in the database by its value, or calls one of the helpers that do
+// it for the public chat (resolvePublicToken, isPublicTokenViewable). The row found is the whole
+// check: whoever holds the link is let in (#774). The test reads every code file with this
+// pattern and fails unless the link-token or the webhook rule owns the file.
+export const LOOKS_UP_TOKEN = /\.(eq|filter|match)\(\s*[{"'`\s]*\w*token(_hash)?["'`]?\s*[,:}]|\b(resolve\w*Token|is\w*TokenViewable)(<[^()]*>)?\(/i;
+// Everything under a [token] route segment, so a new link page or route is owned from its first
+// commit, and the resolver the public chat route calls.
+const LINK_TOKEN_FILES = /^apps\/[^/]+\/src\/app\/(.+\/)?\[[^/\]]*token[^/\]]*\]\/|\/public-token-resolver\.ts$/i;
+// The [token] files whose token is signed. The companion page and the group-invite API verify it
+// and belong to the webhook rule; the two group-invite pages only render what that API answers.
+const SIGNED_TOKEN_FILES = /^apps\/main\/src\/app\/(api\/groups\/invite\/|(companion\/\[token\]|group\/invite\/\[token\](\/chat)?)\/page\.tsx$)/;
+
 // `what` is the wording the runbook cites. `hits` takes one changed file:
 // { path, status: "A" | "M" | "D" | other, binary, added: string[], removed: string[] }.
 export const TRIGGERS = [
@@ -94,9 +106,12 @@ export const TRIGGERS = [
     hits: (f) => (f.status === "A" && /^apps\/[^/]+\/src\/app\/api\/cron\//.test(f.path) && readsAsCode(f))
       || (/(^|\/)vercel\.json$/.test(f.path) && f.added.some((line) => /"schedule"/.test(line))) },
   { id: "webhook-verification",
-    what: "Any change to a file that checks a signature, a signed token or a shared secret, whether directly or through a helper: a file with webhook in its path, the auth libraries (apps/*/src/lib/auth/, apps/*/src/lib/rag-auth/), the cron handlers (apps/*/src/app/api/cron/), the group-invite routes (apps/*/src/app/api/groups/invite/), every route of the RAG app (apps/rag/src/app/api/), or a file listed in VERIFYING_FILES. Also a line, anywhere, that names such a check and is added or removed: constructEvent, a verify…Signature, verify…Jwt, verify…Token or verify…Session call, validateInviteToken…, assertCronAuth, matches…Secret, matches…ApiKey, withServiceAuth, jwtVerify, createHmac, parseAndVerifyHmac, timingSafe…, constantTimeEqual, or a …-signature header name. Two checks are not triggers outside the auth libraries: a user's login or permission check (verifyIdentity, assertPermission), which nearly every route calls, and an unsigned link token looked up in the database. A helper under a name not listed here is not seen.",
+    what: "Any change to a file that checks a signature, a signed token or a shared secret, whether directly or through a helper: a file with webhook in its path, the auth libraries (apps/*/src/lib/auth/, apps/*/src/lib/rag-auth/), the cron handlers (apps/*/src/app/api/cron/), the group-invite routes (apps/*/src/app/api/groups/invite/), every route of the RAG app (apps/rag/src/app/api/), or a file listed in VERIFYING_FILES. Also a line, anywhere, that names such a check and is added or removed: constructEvent, a verify…Signature, verify…Jwt, verify…Token or verify…Session call, validateInviteToken…, assertCronAuth, matches…Secret, matches…ApiKey, withServiceAuth, jwtVerify, createHmac, parseAndVerifyHmac, timingSafe…, constantTimeEqual, or a …-signature header name. Two checks are not triggers outside the auth libraries: a user's login or permission check (verifyIdentity, assertPermission), which nearly every route calls, and an unsigned link token looked up in the database, which is the link-token trigger. A helper under a name not listed here is not seen.",
     hits: (f) => owned(/webhook/i)(f) || owned(/^apps\/[^/]+\/src\/lib\/(auth|rag-auth)\//)(f) || owned(VERIFYING_FOLDERS)(f) || owned(RAG_API)(f)
       || (readsAsCode(f) && VERIFYING_FILES.has(f.path)) || touched(VERIFIES)(f) },
+  { id: "link-token",
+    what: "Any change to a file that grants access on an unsigned link token, where holding the link is the whole check: every file under a [token] route segment in apps/*/src/app/ (the public chat and quote-select routes, the /q and /i pages, and any new one), and public-token-resolver.ts. Also a line, anywhere, that looks a token up in the database by its value (.eq, .filter or .match on a …token or …token_hash column) or calls resolve…Token or is…TokenViewable, and is added or removed. The [token] files whose token is signed are not included: the companion page and the group-invite API belong to webhook-verification, and the two group-invite pages only render that API's answer.",
+    hits: (f) => (owned(LINK_TOKEN_FILES)(f) && !SIGNED_TOKEN_FILES.test(f.path)) || touched(LOOKS_UP_TOKEN)(f) },
   { id: "idempotency",
     what: "Any change to an idempotency.ts file, or a line naming idempotency (a key, a row, a column) or the stripe_webhook_events dedup table is added or removed.",
     hits: (f) => owned(/(^|\/)idempotency\.ts$/)(f) || touched(/idempoten|stripe_webhook_events/i)(f) },
