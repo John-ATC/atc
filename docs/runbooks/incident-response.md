@@ -60,15 +60,17 @@ Declare via the API (`POST /api/admin/security-incident/declare`) if **any** of:
 
 Declaration writes a `security_incidents` row AND captures a forensics snapshot of audit_log around the incident window. The incident commander coordinates from there.
 
-## Oncall rotation (operator-filled template)
+## Oncall rotation
+
+ATC has one operator and no rotation (operator answer 2026-12-31, #651). The operator is on call every week and there is no backup. "Page primary oncall" in the steps above means contacting the operator directly; there is no paging service.
 
 | Week | Primary | Backup |
 |---|---|---|
-| _example_ | _name_ | _name_ |
+| Every week | The operator | None |
 
-## Contact list (operator-filled)
+## Contact list
 
-See `docs/runbooks/breach-response.md` for the canonical list (counsel, oncall engineer, executive escalation, California AG).
+The operator is the only contact for an incident. For outside contacts (counsel, executive escalation, California AG) see `docs/runbooks/breach-response.md`.
 
 ## Related materials
 
