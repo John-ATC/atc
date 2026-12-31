@@ -9,7 +9,7 @@ Newest entries on top.
 **Decision** (operator, John, 2026-12-30: alarm by issue; cover Integration as well as Verify).
 - `.github/workflows/dev-head-watch.yaml` runs hourly. For `dev`'s head commit it reads the newest Verify and Integration run of event `push` or `workflow_dispatch`.
 - Red means the run ended failure, timed out, startup failure or cancelled. The watch then opens the issue `The default branch is red` (label `default-branch-red`), or comments on it while it is open, and fails its own run.
-- It closes the issue itself once Verify has passed on the head and Integration is neither red nor unfinished.
+- It closes the issue itself once Verify and Integration have both passed on the head. A head with no Integration run leaves it open (#775).
 - A head with no Verify run 15 minutes after its commit gets one started. `verify.yaml` takes `workflow_dispatch` for this and runs every job, as on a push.
 - A missing Integration run is printed and not started: `integration.yaml` reads Environment secrets and keeps no manual trigger.
 - No checkout and no secret. The script is inline in the workflow; the job token has `actions: write`, `contents: read` and `issues: write`.
@@ -25,7 +25,7 @@ Newest entries on top.
 
 **Not measured.** The first scheduled run and a Verify run started by `workflow_dispatch`: both can only happen once the workflow is on `dev`. The script is tested against a recorded `gh` only.
 
-**Related artifacts.** #769, #666, `.github/workflows/dev-head-watch.yaml`, `.github/workflows/verify.yaml`, `ci/github/test-github-port.mjs`, `docs/runbooks/pr-workflow.md` ("Merge queues"), `docs/cicd/github-actions-port.md`, [[D-415]].
+**Related artifacts.** #769, #775, #666, `.github/workflows/dev-head-watch.yaml`, `.github/workflows/verify.yaml`, `ci/github/test-github-port.mjs`, `docs/runbooks/pr-workflow.md` ("Merge queues"), `docs/cicd/github-actions-port.md`, [[D-415]].
 
 ---
 

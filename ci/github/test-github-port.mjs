@@ -488,11 +488,18 @@ process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
     assert.deepEqual(watch({ verify: [runOf(1, "success")], age: 901 }).writes, [], "a missing Integration run is reported, never started");
 
     // Green again: the open issue is closed, but not while a run is unfinished or Verify has not passed.
-    assert.deepEqual(watch({ verify: [runOf(1, "success")], integration: [runOf(2, "success")], issues: [mine] }).writes, [["issue", "close", "9", "--comment", `\`dev\` is green again at ${sha}: ${url(1)}`]]);
-    assert.deepEqual(watch({ verify: [runOf(1, "success")], issues: [mine] }).writes, [["issue", "close", "9", "--comment", `\`dev\` is green again at ${sha}: ${url(1)}`]]);
-    for (const pending of [{ verify: [runOf(1, null)] }, { verify: [runOf(1, "success")], integration: [runOf(2, null)] }, { age: 100 }, { verify: [runOf(1, "skipped")] }]) {
-      assert.deepEqual(watch({ ...pending, issues: [mine] }).writes.filter(args => args[0] === "issue"), [], "the issue stays open until the head is known green");
+    assert.deepEqual(watch({ verify: [runOf(1, "success")], integration: [runOf(2, "success")], issues: [mine] }).writes, [["issue", "close", "9", "--comment", `\`dev\` is green again at ${sha}: ${url(1)} and ${url(2)}`]]);
+    // A head with no Integration run (#775) has not shown the red Integration run fixed.
+    for (const pending of [{ verify: [runOf(1, null)], integration: [runOf(2, "success")] }, { verify: [runOf(1, "success")], integration: [runOf(2, null)] }, { verify: [runOf(1, "success")] }, { age: 100 },
+      { verify: [runOf(1, "skipped")], integration: [runOf(2, "success")] }, { verify: [runOf(1, "success")], integration: [runOf(2, "skipped")] }]) {
+      const kept = watch({ ...pending, issues: [mine] });
+      assert.equal(kept.status, 0, kept.err);
+      assert.deepEqual(kept.writes.filter(args => args[0] === "issue"), [], "the issue stays open until both runs passed on the head");
     }
+    // Red and no Verify run at once: the issue is written before the start is tried, and the watch still fails.
+    const redFirst = watch({ integration: [runOf(6, "failure")], age: 901 });
+    assert.equal(redFirst.status, 1);
+    assert.deepEqual(redFirst.writes.map(args => args.slice(0, 2).join(" ")), ["label create", "issue create", "workflow run"]);
 
     // Anything unreadable stops the watch before it writes.
     for (const bad of [{ env: { GH_REPO: "" } }, { env: { ATC_DEFAULT_BRANCH: "dev --repo x" } }, { verify: [{ ...runOf(3, "failure"), html_url: "https://evil.example/x" }] }]) {

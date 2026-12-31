@@ -415,8 +415,8 @@ workflow. Nothing checks that yet.
    reads the newest Verify and Integration run of `dev`'s head commit. A red one (failure,
    timed out, startup failure or cancelled) opens the issue `The default branch is red`, labelled
    `default-branch-red`, or comments on it while it is open, and fails the watch's own run. The
-   watch closes the issue once Verify has passed on the head and Integration is neither red nor
-   unfinished. A head with no Verify run 15 minutes after its commit gets one started
+   watch closes the issue once Verify and Integration have both passed on the head, so a head
+   with no Integration run leaves it open (#775). A head with no Verify run 15 minutes after its commit gets one started
    (`verify.yaml` takes `workflow_dispatch` for this); a missing Integration run is only printed,
    because `integration.yaml` reads Environment secrets and has no manual trigger. The job has no
    checkout and no secret: its script is in the workflow file, and its token has `actions: write`,

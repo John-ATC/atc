@@ -7,9 +7,9 @@
 #     inside that): start one with workflow_dispatch;
 #   - the newest Verify or Integration run ended failure, timed_out, startup_failure or cancelled:
 #     open the issue "The default branch is red", or comment on it while it stays open, and fail;
-#   - neither is red and Verify succeeded: close that issue if it is open.
+#   - both succeeded: close that issue if it is open.
 # A missing Integration run is printed, not started: integration.yaml has no manual trigger,
-# because its jobs read Environment secrets.
+# because its jobs read Environment secrets. Such a head never closes the issue (#775).
 #
 # No checkout and no secret: the script is in this file, and the job's own token reads commits
 # and runs, starts verify.yaml, and writes the one issue. This repository is public, so the issue
@@ -66,14 +66,6 @@ jobs:
             console.log(run ? `${name}: ${run.html_url} is ${run.status}, conclusion ${run.conclusion ?? "none"}.` : `${name}: no run for ${head}.`);
             if (run && !/^https:\/\/[a-z0-9.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[1-9][0-9]*$/.test(run.html_url)) throw new Error("a run's address is malformed");
           }
-          if (!runs.Verify) {
-            if (age < 900) console.log(`${branch}'s head is ${age}s old; its push run may still be registering, so the next hour reads it.`);
-            else {
-              gh("workflow", "run", "verify.yaml", "--ref", branch);
-              console.log(`${branch}'s head had no Verify run ${age}s after its commit; started one.`);
-            }
-          }
-
           const failed = Object.entries(runs).filter(([, run]) => run && red.includes(run.conclusion));
           const open = JSON.parse(gh("issue", "list", "--state", "open", "--label", label, "--limit", "100", "--json", "number,title")).find(issue => issue.title === title);
           if (failed.length) {
@@ -82,13 +74,20 @@ jobs:
             else {
               gh("label", "create", label, "--color", "B60205", "--description", "The default branch's Verify or Integration run is red", "--force");
               gh("issue", "create", "--title", title, "--label", label, "--body",
-                `${text}\n\nStop merging until it is green (docs/runbooks/pr-workflow.md, "Merge queues"). The runs' logs say which step failed; nothing a job printed is copied here, because issues in this repository are public. This issue is commented on each hour the branch stays red and is closed by the watch once Verify has passed on the branch's head.`);
+                `${text}\n\nStop merging until it is green (docs/runbooks/pr-workflow.md, "Merge queues"). The runs' logs say which step failed; nothing a job printed is copied here, because issues in this repository are public. This issue is commented on each hour the branch stays red and is closed by the watch once Verify and Integration have both passed on the branch's head.`);
             }
             console.log(`${branch} is red: ${failed.map(([name]) => name).join(" and ")}. ${open ? `Commented on #${open.number}` : "Opened an issue"}.`);
-            process.exit(1);
-          }
-          if (open && runs.Verify?.conclusion === "success" && (!runs.Integration || runs.Integration.conclusion === "success")) {
-            gh("issue", "close", String(open.number), "--comment", `\`${branch}\` is green again at ${head}: ${runs.Verify.html_url}`);
+            process.exitCode = 1;
+          } else if (open && runs.Verify?.conclusion === "success" && runs.Integration?.conclusion === "success") {
+            gh("issue", "close", String(open.number), "--comment", `\`${branch}\` is green again at ${head}: ${runs.Verify.html_url} and ${runs.Integration.html_url}`);
             console.log(`Closed #${open.number}.`);
+          }
+          // Last, so that a refused start cannot keep a red run from being reported.
+          if (!runs.Verify) {
+            if (age < 900) console.log(`${branch}'s head is ${age}s old; its push run may still be registering, so the next hour reads it.`);
+            else {
+              gh("workflow", "run", "verify.yaml", "--ref", branch);
+              console.log(`${branch}'s head had no Verify run ${age}s after its commit; started one.`);
+            }
           }
           WATCH
