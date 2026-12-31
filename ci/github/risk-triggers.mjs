@@ -81,10 +81,15 @@ const VERIFYING_FILES = new Set([
 // it for the public chat (resolvePublicToken, isPublicTokenViewable). The row found is the whole
 // check: whoever holds the link is let in (#774). The test reads every code file with this
 // pattern and fails unless the link-token or the webhook rule owns the file.
-export const LOOKS_UP_TOKEN = /\.(eq|filter|match)\(\s*[{"'`\s]*\w*token(_hash)?["'`]?\s*[,:}]|\b(resolve\w*Token|is\w*TokenViewable)(<[^()]*>)?\(/i;
-// Everything under a [token] route segment, so a new link page or route is owned from its first
+export const LOOKS_UP_TOKEN = new RegExp([
+  /\.(eq|filter|in)\(\s{0,9}["']\w*token(_hash)?["']/, // .eq("access_token", token)
+  /\.match\(\s{0,9}\{([^}]{0,400},)?\s{0,9}["']?\w*token(_hash)?["']?\s{0,9}[,:}]/, // .match({ tenant_id: t, access_token: token })
+  /\.or\(.{0,400}token(_hash)?\.(eq|in)\./, // .or(`access_token.eq.${token},…`)
+  /\b(resolve\w*Token|is\w*TokenViewable)(<[^()]*>)?\(/,
+].map((r) => r.source).join("|"), "i");
+// Everything under a [token] route segment, catch-all forms included, so a new link page or route is owned from its first
 // commit, and the resolver the public chat route calls.
-const LINK_TOKEN_FILES = /^apps\/[^/]+\/src\/app\/(.+\/)?\[[^/\]]*token[^/\]]*\]\/|\/public-token-resolver\.ts$/i;
+const LINK_TOKEN_FILES = /^apps\/[^/]+\/src\/app\/(.+\/)?\[[^/\]]*token[^/\]]*\]{1,2}\/|\/public-token-resolver\.ts$/i;
 // The [token] files whose token is signed. The companion page and the group-invite API verify it
 // and belong to the webhook rule; the two group-invite pages only render what that API answers.
 const SIGNED_TOKEN_FILES = /^apps\/main\/src\/app\/(api\/groups\/invite\/|(companion\/\[token\]|group\/invite\/\[token\](\/chat)?)\/page\.tsx$)/;
@@ -110,7 +115,7 @@ export const TRIGGERS = [
     hits: (f) => owned(/webhook/i)(f) || owned(/^apps\/[^/]+\/src\/lib\/(auth|rag-auth)\//)(f) || owned(VERIFYING_FOLDERS)(f) || owned(RAG_API)(f)
       || (readsAsCode(f) && VERIFYING_FILES.has(f.path)) || touched(VERIFIES)(f) },
   { id: "link-token",
-    what: "Any change to a file that grants access on an unsigned link token, where holding the link is the whole check: every file under a [token] route segment in apps/*/src/app/ (the public chat and quote-select routes, the /q and /i pages, and any new one), and public-token-resolver.ts. Also a line, anywhere, that looks a token up in the database by its value (.eq, .filter or .match on a …token or …token_hash column) or calls resolve…Token or is…TokenViewable, and is added or removed. The [token] files whose token is signed are not included: the companion page and the group-invite API belong to webhook-verification, and the two group-invite pages only render that API's answer.",
+    what: "Any change to a file that grants access on an unsigned link token, where holding the link is the whole check: every file under a [token], [...token] or [[...token]] route segment in apps/*/src/app/ (the public chat and quote-select routes, the /q and /i pages, and any new one), and public-token-resolver.ts. Also a line, anywhere, that looks a token up in the database by its value (.eq, .filter, .in, .match or .or on a …token or …token_hash column) or calls resolve…Token or is…TokenViewable, and is added or removed. Outside the owned files, a lookup whose column name is written on the line after the call is not seen, and neither is a column with another kind of name. The [token] files whose token is signed are not included: the companion page and the group-invite API belong to webhook-verification, and the two group-invite pages only render that API's answer.",
     hits: (f) => (owned(LINK_TOKEN_FILES)(f) && !SIGNED_TOKEN_FILES.test(f.path)) || touched(LOOKS_UP_TOKEN)(f) },
   { id: "idempotency",
     what: "Any change to an idempotency.ts file, or a line naming idempotency (a key, a row, a column) or the stripe_webhook_events dedup table is added or removed.",

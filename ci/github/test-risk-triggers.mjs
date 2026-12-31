@@ -86,8 +86,24 @@ try {
       file("apps/main/src/app/i/[token]/page.tsx", "M", [], ['    .neq("status", "draft")']),
       // A link page nobody has listed, and a lookup or a helper call outside the owned files.
       file("apps/main/src/app/r/[token]/page.tsx", "A", ["export default function Page() {"]),
+      file("apps/main/src/app/r/[...token]/page.tsx", "M", [], ["  if (!row) notFound();"]),
+      file("apps/main/src/app/r/[[...token]]/page.tsx", "M", [], ["  if (!row) notFound();"]),
       file("apps/main/src/lib/a.ts", "M", ['    .eq("access_token", token)']),
+      file("apps/main/src/app/r/[shareTokenId]/page.tsx", "M", [], ["  if (!row) notFound();"]),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .eq("share_token_hash", hash)']),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .eq( 'access_token', token)"]),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .eq("accessToken", token)']),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .filter("access_token", "eq", token)']),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .in("access_token", tokens)']),
       file("apps/main/src/lib/a.ts", "M", [], ["    .match({ share_token: token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ tenant_id: t, access_token: token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .match( { "share_token_hash": hash })']),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ tenant_id: t, token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ token, tenant_id: t })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ 'token': t })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .or(`access_token.eq.${token},id.eq.${id}`)"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .or(`id.eq.${id},share_token_hash.in.(${hashes})`)"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["  const row = await resolveShareToken<Row>(token);"]),
       file("apps/main/src/lib/a.ts", "M", [], ["  if (!isPublicTokenViewable(resolved)) return gone();"]),
       file("apps/main/src/lib/a.ts", "M", [], ["  const resolved = await resolvePublicToken(svc, token);"]),
     ],
@@ -154,9 +170,11 @@ try {
     ]);
     const owners = (p) => ids(file(p, "M", ["x"])).filter((id) => id === "link-token" || id === "webhook-verification");
     const lookups = codeNaming(LOOKS_UP_TOKEN);
-    const segments = tracked.filter((p) => /\/\[[^/\]]*token[^/\]]*\]\//i.test(p) && !isTest(p));
+    const segments = tracked.filter((p) => /\/\[[^/\]]*token[^/\]]*\]{1,2}\//i.test(p) && !isTest(p));
     assert.ok(lookups.length >= 5 && segments.length >= 5, "the search for link-token files found too few to be trusted");
-    assert.deepEqual([...new Set([...lookups, ...segments])].filter((p) => !owners(p).length && !RENDERS_ONLY.has(p)), [], "each of these files lets a link holder in, so any change to it must ask for the defect review");
+    // A page excused for only rendering loses the excuse the moment it does a lookup of its own.
+    const unowned = [...lookups, ...segments.filter((p) => !RENDERS_ONLY.has(p))].filter((p) => !owners(p).length);
+    assert.deepEqual(unowned, [], "each of these files lets a link holder in, so any change to it must ask for the defect review");
     assert.deepEqual([...RENDERS_ONLY.keys()].filter((p) => !segments.includes(p) || owners(p).length), [], "an exclusion must name a file that exists and that no rule owns");
   }
 
@@ -171,7 +189,7 @@ try {
   assert.deepEqual(ids(file("apps/main/src/app/api/bookings/route.ts", "M", ["  const identity = await verifyIdentity(supabase);", "  await assertPermission(ctx, 'bookings.read');"])), [], "a login or permission check is on nearly every route and is not a trigger there");
   assert.deepEqual(ids(file("apps/main/src/lib/env.ts", "M", ["  // assertCronAuth additionally accepts the previous secret.", "  // fail-closed via assertCronAuth (Bearer token)."])), [], "a comment naming a helper is not a call to it");
   assert.deepEqual(ids(file("apps/main/src/app/group/invite/[token]/page.tsx", "M", ["  const title = 'Trip';"])), [], "a page that only renders the group-invite API's answer decides nothing");
-  assert.deepEqual(ids(file("apps/main/src/app/api/itineraries/[id]/route.ts", "M", ["      access_token: string;", '    .is("token_revoked_at", null)', "  const cap = args.max_tokens;"])), [], "naming a token column is not looking a token up by its value");
+  assert.deepEqual(ids(file("apps/main/src/app/api/itineraries/[id]/route.ts", "M", ["      access_token: string;", '    .is("token_revoked_at", null)', '    .or("token_revoked_at.is.null")', "    .match({ id: token })", "  const cap = args.max_tokens;"])), [], "naming a token column is not looking a token up by its value");
   assert.deepEqual(ids(file("apps/main/test/webhooks/state-machine.ts", "M", ["x"])), [], "a test helper that shares an owned file's name is still a test");
 
   // --- readChange: the lines the triggers read must be the real ones ----
