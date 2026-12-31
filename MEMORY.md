@@ -4,6 +4,34 @@ Newest entries on top.
 
 ---
 
+## D-430 — 2026-12-31 — The dev head watch raises the alarm for a head with no Integration run after 2 hours (#775)
+
+**Decision** (operator, 2026-12-31: third option of #775). `integration.yaml` keeps its push-only trigger. `.github/workflows/dev-head-watch.yaml` opens or comments on `The default branch is red` and fails its own run when `dev`'s head has no Integration run 7200 s after its commit; inside that time it only prints. When that is the only problem, one ready PR may merge, because its push starts Integration on the new head (`docs/runbooks/pr-workflow.md`, "Merge queues"). This replaces the last sentence of D-428's close rule.
+
+**Why.** A commit pushed with a workflow's own token starts no push run, so such a head would have stayed green with no Integration run.
+
+**Rejected.** *A manual trigger on `integration.yaml`:* its jobs read Environment secrets and a push-only workflow can hand them to nothing else. *A token that starts push runs:* a new credential to hold, for a case that does not occur until unattended merges are on (#666).
+
+**Not measured.** The alarm for a missing Integration run has not fired on the real repository.
+
+**Related artifacts.** #775, #769, [[D-428]], `ci/github/test-github-port.mjs`.
+
+---
+
+## D-429 — 2026-12-31 — Unsigned link-token checks get the defect review through their own trigger (#774)
+
+**Decision** (operator, 2026-12-31). `link-token` in `ci/github/risk-triggers.mjs` owns every file under a `[token]` route segment whose token is not signed, plus `public-token-resolver.ts`, and fires on a line that looks a token up by its value. This reverses D-427's exclusion of unsigned link tokens.
+
+**Why.** The row found is the whole check; deleting the rejection reported `risk-triggers: none`. Measured at 268329cb: 8 of 60 and 47 of 200, before and after; no owned file changed in that window.
+
+**Rejected.** *A file list:* a new link page would be missed. *Owning the code that mints tokens:* it decides no access.
+
+**Not covered.** A link route under another segment name whose column does not end in `token` or `token_hash`.
+
+**Related artifacts.** #774, #772, #777, [[D-427]], `ci/github/test-risk-triggers.mjs`.
+
+---
+
 ## D-428 — 2026-12-30 — An hourly workflow watches `dev`'s head and raises one issue when it is red (#769)
 
 **Decision** (operator, John, 2026-12-30: alarm by issue; cover Integration as well as Verify).
