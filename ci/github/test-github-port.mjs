@@ -432,7 +432,7 @@ try {
 const { appendFileSync, readFileSync } = require("node:fs");
 const args = process.argv.slice(2), state = JSON.parse(readFileSync(process.env.WATCH_STATE, "utf8"));
 appendFileSync(process.env.WATCH_CALLS, JSON.stringify(args) + "\\n");
-const out = args[0] === "api" ? (args[1].includes("/commits/") ? state.commit : { workflow_runs: state[args[1].includes("/verify.yaml/") ? "verify" : args[1].includes("/integration.yaml/") ? "integration" : "unknown"] })
+const out = args[0] === "api" ? (args[1].includes("/branches/") ? { commit: state.commit } : args[1].includes("/commits/") ? "x".repeat(2 ** 21) : { workflow_runs: state[args[1].includes("/verify.yaml/") ? "verify" : args[1].includes("/integration.yaml/") ? "integration" : "unknown"] })
   : args[0] === "issue" && args[1] === "list" ? state.issues : "";
 process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
 `, { mode: 0o755 });
@@ -451,7 +451,7 @@ process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
     const green = watch({ verify: [runOf(1, "success")], integration: [runOf(2, "success")] });
     assert.equal(green.status, 0, green.err);
     assert.deepEqual(green.writes, []);
-    assert.deepEqual(green.calls.slice(0, 3).map(args => args[1]), ["repos/o/r/commits/dev", `repos/o/r/actions/workflows/verify.yaml/runs?branch=dev&head_sha=${sha}&per_page=20`, `repos/o/r/actions/workflows/integration.yaml/runs?branch=dev&head_sha=${sha}&per_page=20`]);
+    assert.deepEqual(green.calls.slice(0, 3).map(args => args[1]), ["repos/o/r/branches/dev", `repos/o/r/actions/workflows/verify.yaml/runs?branch=dev&head_sha=${sha}&per_page=20`, `repos/o/r/actions/workflows/integration.yaml/runs?branch=dev&head_sha=${sha}&per_page=20`]);
     assert.deepEqual(green.calls[3], ["issue", "list", "--state", "open", "--label", "default-branch-red", "--limit", "100", "--json", "number,title"]);
     assert.equal(watch({ verify: [runOf(1, null)], integration: [] }).status, 0, "a run still going is not red");
 

@@ -49,13 +49,14 @@ jobs:
         run: |
           node <<'WATCH'
           const { execFileSync } = require("node:child_process");
-          const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" });
+          const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
           const repo = process.env.GH_REPO ?? "", branch = process.env.ATC_DEFAULT_BRANCH ?? "";
           if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^[A-Za-z0-9_.\/-]+$/.test(branch)) throw new Error("the repository or the branch is missing or malformed");
           const label = "default-branch-red", title = "The default branch is red";
           const red = ["failure", "timed_out", "startup_failure", "cancelled"];
 
-          const commit = JSON.parse(gh("api", `repos/${repo}/commits/${encodeURIComponent(branch)}`));
+          // The branch, not the commit: a commit's own response carries every file's patch.
+          const { commit } = JSON.parse(gh("api", `repos/${repo}/branches/${encodeURIComponent(branch)}`));
           const head = commit.sha, age = Math.floor((Date.now() - Date.parse(commit.commit.committer.date)) / 1000);
           if (!/^[0-9a-f]{40}$/.test(head) || !Number.isFinite(age)) throw new Error("the head commit could not be read");
           // Newest first, as the API lists them. A pull request's run of the same commit is not the branch's.
