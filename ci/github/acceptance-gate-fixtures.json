@@ -67,21 +67,29 @@
     "markdown": "## Acceptance\n\n- Criteria: (a) the export opens; (b) the import works.\n- the help page says so",
     "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>Criteria: (a) the export opens; (b) the import works.</li>\n<li>the help page says so</li>\n</ul>"
   },
+  "looseBullet": {
+    "markdown": "## Acceptance\n\n- the help page says so\n\n- (1) the export opens; (2) the import works.",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>\n<p dir=\"auto\">the help page says so</p>\n</li>\n<li>\n<p dir=\"auto\">(1) the export opens; (2) the import works.</p>\n</li>\n</ul>"
+  },
+  "looseLetters": {
+    "markdown": "## Acceptance\n\n- [ ] the help page says so\n\n- [ ] **Both:** (a) the export opens; (b) the import works.",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item\">\n<p dir=\"auto\"><input type=\"checkbox\" id=\"\" disabled=\"\" class=\"task-list-item-checkbox\" aria-label=\"Incomplete task\"> the help page says so</p>\n</li>\n<li class=\"task-list-item\">\n<p dir=\"auto\"><input type=\"checkbox\" id=\"\" disabled=\"\" class=\"task-list-item-checkbox\" aria-label=\"Incomplete task\"> <strong>Both:</strong> (a) the export opens; (b) the import works.</p>\n</li>\n</ul>"
+  },
+  "wrappedImport": {
+    "markdown": "````markdown\n## Acceptance criteria\n\n- (1) the export opens;\n  (2) the import works.\n````",
+    "html": "<div class=\"highlight highlight-text-md\" dir=\"auto\"><pre class=\"notranslate\"><span class=\"pl-mh\">## <span class=\"pl-en\">Acceptance criteria</span></span>\n\n<span class=\"pl-v\">-</span> (1) the export opens;\n  (2) the import works.</pre></div>"
+  },
+  "openFence": {
+    "markdown": "````markdown\n## Acceptance criteria\n\n- the first\n\n```\nan example that is never closed\n\n- the second\n\n```bash\n# a comment\n```\n\n- the third\n````",
+    "html": "<div class=\"highlight highlight-text-md\" dir=\"auto\"><pre class=\"notranslate\"><span class=\"pl-mh\">## <span class=\"pl-en\">Acceptance criteria</span></span>\n\n<span class=\"pl-v\">-</span> the first\n\n<span class=\"pl-s\">```</span><span class=\"pl-c1\"></span>\n<span class=\"pl-c1\">an example that is never closed</span>\n<span class=\"pl-c1\"></span>\n<span class=\"pl-c1\">- the second</span>\n<span class=\"pl-c1\"></span>\n<span class=\"pl-c1\">```bash</span>\n<span class=\"pl-c1\"># a comment</span>\n<span class=\"pl-c1\"></span><span class=\"pl-s\">```</span>\n\n<span class=\"pl-v\">-</span> the third</pre></div>"
+  },
   "detail": {
     "markdown": "## Acceptance\n\n- The preflight rejects bad input. It covers: (a) no name; (b) a long name.\n- Either (a) the job is ported or (b) the decision is written down.",
     "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>The preflight rejects bad input. It covers: (a) no name; (b) a long name.</li>\n<li>Either (a) the job is ported or (b) the decision is written down.</li>\n</ul>"
   },
-  "either": {
-    "markdown": "**Acceptance:** either (a) the check exists, or (b) no path needs it.",
-    "html": "<p dir=\"auto\"><strong>Acceptance:</strong> either (a) the check exists, or (b) no path needs it.</p>"
-  },
   "note": {
     "markdown": "## Acceptance\n\n- the first\n- the second\n\n**Note:** the run needs (1) a sample and (2) a licence.",
     "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>the first</li>\n<li>the second</li>\n</ul>\n<p dir=\"auto\"><strong>Note:</strong> the run needs (1) a sample and (2) a licence.</p>"
-  },
-  "unmarkedNote": {
-    "markdown": "## Acceptance\n\n- the first\n- the second\n\nThe run needs (1) a sample and (2) a licence.",
-    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>the first</li>\n<li>the second</li>\n</ul>\n<p dir=\"auto\">The run needs (1) a sample and (2) a licence.</p>"
   },
   "noCriteria": {
     "markdown": "No acceptance criteria.",
@@ -90,22 +98,6 @@
   "evidence": {
     "markdown": "**Acceptance:**\n\n- the first\n- the second\n\n**Acceptance evidence:** the run linked below.",
     "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n<li>the second</li>\n</ul>\n<p dir=\"auto\"><strong>Acceptance evidence:</strong> the run linked below.</p>"
-  },
-  "openFence": {
-    "markdown": "````markdown\n## Acceptance criteria\n\n- the first\n\n```\nan example that is never closed\n\n- the second\n\n```bash\n# a comment\n```\n\n- the third\n````",
-    "html": "<div class=\"highlight highlight-text-md\" dir=\"auto\"><pre class=\"notranslate\"><span class=\"pl-mh\">## <span class=\"pl-en\">Acceptance criteria</span></span>\n\n<span class=\"pl-v\">-</span> the first\n\n<span class=\"pl-s\">```</span><span class=\"pl-c1\"></span>\n<span class=\"pl-c1\">an example that is never closed</span>\n<span class=\"pl-c1\"></span>\n<span class=\"pl-c1\">- the second</span>\n<span class=\"pl-c1\"></span>\n<span class=\"pl-c1\">```bash</span>\n<span class=\"pl-c1\"># a comment</span>\n<span class=\"pl-c1\"></span><span class=\"pl-s\">```</span>\n\n<span class=\"pl-v\">-</span> the third</pre></div>"
-  },
-  "wrappedImport": {
-    "markdown": "````markdown\n## Acceptance criteria\n\n- (1) the export opens;\n  (2) the import works.\n````",
-    "html": "<div class=\"highlight highlight-text-md\" dir=\"auto\"><pre class=\"notranslate\"><span class=\"pl-mh\">## <span class=\"pl-en\">Acceptance criteria</span></span>\n\n<span class=\"pl-v\">-</span> (1) the export opens;\n  (2) the import works.</pre></div>"
-  },
-  "looseBullet": {
-    "markdown": "## Acceptance\n\n- the help page says so\n\n- (1) the export opens; (2) the import works.",
-    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>\n<p dir=\"auto\">the help page says so</p>\n</li>\n<li>\n<p dir=\"auto\">(1) the export opens; (2) the import works.</p>\n</li>\n</ul>"
-  },
-  "looseLetters": {
-    "markdown": "## Acceptance\n\n- [ ] the help page says so\n\n- [ ] **Both:** (a) the export opens; (b) the import works.",
-    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item\">\n<p dir=\"auto\"><input type=\"checkbox\" id=\"\" disabled=\"\" class=\"task-list-item-checkbox\" aria-label=\"Incomplete task\"> the help page says so</p>\n</li>\n<li class=\"task-list-item\">\n<p dir=\"auto\"><input type=\"checkbox\" id=\"\" disabled=\"\" class=\"task-list-item-checkbox\" aria-label=\"Incomplete task\"> <strong>Both:</strong> (a) the export opens; (b) the import works.</p>\n</li>\n</ul>"
   },
   "evidenceHeading": {
     "markdown": "## Acceptance\n\n- the first\n\n## Acceptance evidence\n\n- the second\n- the third",
@@ -131,9 +123,33 @@
     "markdown": "**Acceptance:**\n\n- the first\n\nWhy deferred: no time.\n\n**Acceptance evidence:** (1) export: it opens;\n(2) import: it works.",
     "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\">Why deferred: no time.</p>\n<p dir=\"auto\"><strong>Acceptance evidence:</strong> (1) export: it opens;<br>\n(2) import: it works.</p>"
   },
-  "nearNote": {
-    "markdown": "## Acceptance\n\n- the first\n\nNotes can be (1) created offline and (2) synced later.",
-    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\">Notes can be (1) created offline and (2) synced later.</p>"
+  "letteredLabel": {
+    "markdown": "**Acceptance:** The export opens.\n\n(b) The import accepts:\n\n- a CSV file\n- a JSON file",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong> The export opens.</p>\n<p dir=\"auto\">(b) The import accepts:</p>\n<ul dir=\"auto\">\n<li>a CSV file</li>\n<li>a JSON file</li>\n</ul>"
+  },
+  "letteredLine": {
+    "markdown": "**Acceptance:** (a) the export opens;\n(b) import: it works.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong> (a) the export opens;<br>\n(b) import: it works.</p>"
+  },
+  "evidenceWord": {
+    "markdown": "**Acceptance:**\n\n- the first\n\n**Acceptance evidence:** (1) the export opens;\nand (2) import: it works.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\"><strong>Acceptance evidence:</strong> (1) the export opens;<br>\nand (2) import: it works.</p>"
+  },
+  "evidenceImport": {
+    "markdown": "````markdown\n**Acceptance:**\n\n- The export opens.\n- The import also works.\n**Acceptance evidence:** (1) the export opens; (2) the import works.\n````",
+    "html": "<div class=\"highlight highlight-text-md\" dir=\"auto\"><pre class=\"notranslate\"><span class=\"pl-s\">**</span>Acceptance:<span class=\"pl-s\">**</span>\n\n<span class=\"pl-v\">-</span> The export opens.\n<span class=\"pl-v\">-</span> The import also works.\n<span class=\"pl-s\">**</span>Acceptance evidence:<span class=\"pl-s\">**</span> (1) the export opens; (2) the import works.</pre></div>"
+  },
+  "markerLine": {
+    "markdown": "## Acceptance\n\n1) the export opens; 2) the import works.",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ol dir=\"auto\">\n<li>the export opens; 2) the import works.</li>\n</ol>"
+  },
+  "markerBullet": {
+    "markdown": "## Acceptance\n\n- 1. the export opens. 2. the import works.",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>\n<ol dir=\"auto\">\n<li>the export opens. 2. the import works.</li>\n</ol>\n</li>\n</ul>"
+  },
+  "otherMark": {
+    "markdown": "**Acceptance:** the export opens.\n\n(QA) owner: the release lead.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong> the export opens.</p>\n<p dir=\"auto\">(QA) owner: the release lead.</p>"
   },
   "pull": {
     "markdown": "## What changed\r\n\r\nA `<br>` & more: see #640.\r\n\r\n## Issues\r\n\r\n<!-- #770.1: met — hidden, so it must not count\r\n     refs #651 -->\r\n\r\nrefs #770, part of #769\r\n\r\n#770.1: met — `pnpm verify` (exit 0), \"quoted\"\r\n#770.2: split → #751\r\n- #770.3: question - should this run on forks?\r\n- #769.1: not in this PR -> #769\r\n\r\n```\r\n#769.2: met — inside a code block, so it must not count\r\n```\r\n\r\n## Follow-ups / not in scope\r\n\r\n- #752: the rest.",

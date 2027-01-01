@@ -16,15 +16,11 @@ const root = path.resolve(import.meta.dirname, "../..");
 const fixtures = JSON.parse(readFileSync(path.join(import.meta.dirname, "acceptance-gate-fixtures.json"), "utf8"));
 
 // --- what counts as a criterion: one missed here is a criterion nobody is asked about -----------
-// Each refusal's whole text, because each ends with its own remedy.
-const EDIT = 'Edit that issue so that each criterion is a top-level bullet under a "## Acceptance" heading';
-const PARAGRAPH = `a paragraph numbers or letters them. ${EDIT}. A note goes after the list and starts with "Note:"; alternatives are written "either (a) … or (b) …", with "either" directly before the first mark`;
-const BULLET = "one bullet numbers or letters several. Edit that issue to give each its own bullet, or reword that bullet";
-const BOLD = `a bold paragraph follows them, which may be one more or the end of them. ${EDIT}`;
-const SEVERAL = `the section has several paragraphs and no list. ${EDIT}`;
-const LABEL = `another label follows them, and a list follows that. ${EDIT}, and the other list is under a heading of its own`;
-const FENCE = "a code fence inside its code block is never closed. Edit that issue to close it";
-const MENTION = 'its text mentions acceptance, but no Acceptance section states any. If it has none, take the word out of its text; otherwise edit it so that each criterion is a top-level bullet under a "## Acceptance" heading';
+const SERIES = 'a paragraph or bullet has a mark such as "2." or "(b)" in it, so it may state several (leave such marks out of a note, and of choices or details within one criterion)';
+const LABEL = "another label follows them, and a list follows that";
+const BOLD = "a bold paragraph follows them, which may be one more or the end of them";
+const FENCE = "a code fence inside its code block is not closed by the marks that opened it (close it)";
+const MENTION = "its text mentions acceptance, but no Acceptance section states any (if it has none, take the word out of its text)";
 const read = (html) => { const { count, unclear } = readCriteria(html); return unclear || count; };
 assert.deepEqual(Object.fromEntries(Object.entries(fixtures).map(([name, { html }]) => [name, read(html)])), {
   list: 3, // not the bullets of other sections, nor one in an HTML comment
@@ -35,63 +31,73 @@ assert.deepEqual(Object.fromEntries(Object.entries(fixtures).map(([name, { html 
   imported: 3, // an issue imported from the old account keeps its original text in a code block
   none: 0,
   pull: 0,
-  detail: 2, // "(a) …; (b) …" inside one of several bullets is that bullet's detail, like a nested list
-  either: 1, // "either (a) … or (b) …" is one criterion
-  note: 2, // a numbered note after the list adds nothing and hides nothing
-  evidence: 2, // an "Acceptance evidence: …" paragraph after a labelled list is not one more criterion
-  evidenceHeading: 3, // but a heading of that name starts a section, whose bullets count
+  evidence: 3, // an "Acceptance evidence: …" paragraph counts as one: safe, if not wanted
+  evidenceHeading: 3, // a heading of that name starts a section, whose bullets count
   evidenceList: 2, // and so does a list under that label
+  otherMark: 1, // "(QA) owner: …" after a labelled criterion is another label, not the next of a series
   // Shapes that could hold more criteria than would be counted: refused, never guessed.
   label: LABEL,
   otherList: LABEL,
   boldItem: BOLD,
-  enumerated: PARAGRAPH,
-  lettered: PARAGRAPH,
-  unmarkedNote: PARAGRAPH,
-  nearNote: PARAGRAPH, // a sentence that only starts with "Notes" is no note
-  evidenceNumbered: PARAGRAPH,
-  evidenceLines: PARAGRAPH, // nor when the second number is on the next line
-  evidenceParagraphs: PARAGRAPH, // or in the next paragraph
-  evidenceAfterLabel: PARAGRAPH, // or is followed by a colon, after another labelled paragraph
-  numberedBullet: BULLET,
-  leadingBullet: BULLET,
-  looseBullet: BULLET, // blank lines between bullets make GitHub wrap each one's text in a paragraph
-  looseLetters: BULLET,
-  wrappedImport: BULLET,
+  enumerated: SERIES,
+  lettered: SERIES,
+  letteredLine: SERIES, // "(b) import: …" is the next of a series, not another label to skip
+  letteredLabel: SERIES, // nor do the bullets under "(b) The import accepts:" hide the first criterion
+  note: SERIES,
+  numberedBullet: SERIES,
+  leadingBullet: SERIES,
+  looseBullet: SERIES, // blank lines between bullets make GitHub wrap each one's text in a paragraph
+  looseLetters: SERIES,
+  detail: SERIES,
+  markerLine: SERIES, // GitHub takes "1)" for a list marker, so only "2)" is left in the text
+  markerBullet: SERIES,
+  wrappedImport: SERIES,
+  evidenceNumbered: SERIES,
+  evidenceLines: SERIES,
+  evidenceParagraphs: SERIES,
+  evidenceAfterLabel: SERIES,
+  evidenceWord: SERIES,
+  evidenceImport: SERIES,
   openFence: FENCE,
-  paragraphs: SEVERAL,
+  paragraphs: "the section has several paragraphs and no list",
   bullet: MENTION,
   mentions: MENTION,
   noCriteria: MENTION,
 });
 assert.equal(read(null), 0, "an issue with no body");
 assert.equal(read(fixtures.list.html + fixtures.inline.html), 4, "a second section is counted on from the first");
-assert.match(read("<pre>## Acceptance\n- a\n```\n- b</pre>"), /never closed/, "a fence left open must not hide a criterion");
-assert.match(read("<pre>## Acceptance\n- a\n```\nopen\n```bash\n# b\n```\n- c\n```js\nopen</pre>"), /never closed/, "two open fences do not pair up");
-assert.equal(read("<pre>## Acceptance\n- a\n```\n~~~\n# b\n```\n- c</pre>"), 2, "a fence closes only with its own marks");
-assert.equal(read("<pre>```\nnever closed</pre>"), 0, "a code block that cannot hold an Acceptance section is not judged");
-// In an imported issue, which lines after a bullet are still that bullet's text, as GitHub would render them.
-const imported = (...lines) => read(`<pre>${lines.join("\n")}</pre>`);
-for (const [name, between] of [["a blank line", [""]], ["a fenced block", ["```", "x", "```"]], ["a fenced block inside the bullet", ["  ```", "  x", "  ```"]], ["a rule", ["---"]], ["a rule of spaced dashes", ["- - -"]], ["a rule of spaced stars", ["* * *"]], ["a quote", ["> x"]]]) {
-  assert.equal(imported("## Acceptance", "- a", "- b", ...between, "(1) c; (2) d"), PARAGRAPH, `a numbered paragraph after ${name} is not the last bullet's`);
-  assert.equal(imported("**Acceptance:**", "- a", "- b", ...between, "**c must hold**"), BOLD, `a bold paragraph after ${name} is not the last bullet's`);
+assert.equal(read("<h2>Acceptance</h2><p>I. the export opens; II. the import works</p>"), SERIES, "Roman numerals and capitals are a series too");
+
+// An imported issue's code block, read as Markdown.
+const imported = (...lines) => `<pre>${lines.join("\n")}</pre>`;
+const AFTER_LIST = [["a blank line", [""]], ["a fenced block", ["```", "x", "```"]], ["a rule", ["---"]], ["a rule of spaced dashes", ["- - -"]], ["a rule of spaced stars", ["* * *"]]];
+for (const [name, between] of AFTER_LIST) {
+  assert.equal(read(imported("## Acceptance", "- a", "- b", ...between, "(1) c; (2) d")), SERIES, `a numbered paragraph after ${name}`);
+  assert.equal(read(imported("**Acceptance:**", "- a", "- b", ...between, "**c must hold**")), BOLD, `a bold paragraph after ${name}`);
 }
-assert.equal(imported("## Acceptance", "1. a", "2. b", "", "  (1) c; (2) d"), PARAGRAPH, "a numbered item's text starts at the third column");
-assert.equal(imported("## Acceptance", "- a", "- b", "```", "x", "```", "  (1) c; (2) d"), PARAGRAPH, "a fenced block left of the bullet's text ends it");
-assert.equal(imported("## Acceptance", "- a", "- b", "", "  which covers (1) c; (2) d"), 2, "an indented paragraph after a blank line is still the bullet's detail");
-assert.equal(imported("## Acceptance", "- a", "- b covers", "(1) c; (2) d"), 2, "so is a line the bullet wraps onto");
-for (const start of ["[ ] ", "[x] **", "**Both:** "]) assert.equal(imported("## Acceptance", "- a", `- ${start}(1) c; (2) d`), BULLET, `"${start}" does not hide the numbering that starts a bullet`);
-assert.equal(imported("**Acceptance:**", "- a", "- Acceptance evidence: the run is linked"), 2, "a bullet is a criterion whatever it starts with");
-assert.equal(imported("## Acceptance", "", "- a", "- b covers", "(1) c; (2) d"), 2, "a blank line before the list does not end its last bullet");
-assert.equal(imported("**Acceptance:**", "- a", "**Acceptance evidence:** the run"), 1, "evidence the bullet wraps onto is not one more criterion");
-assert.equal(imported("**Acceptance:**", "- a", "**Acceptance evidence:** (1) c;", "(2) d"), BULLET, "nor does it hide its numbering");
-assert.equal(imported("## Acceptance", "- a", "- b", "", "**Note**: (1) c; (2) d"), 2, "a note's colon may follow the bold marks");
-// Only after a list are evidence and a note something other than criteria.
-assert.equal(read("<p><strong>Acceptance:</strong> the export opens.</p><p><strong>Acceptance evidence:</strong> the run.</p>"), 2, "with no list, an evidence paragraph counts");
-assert.equal(read("<h2>Acceptance</h2><ul><li>a</li></ul><h2>Other</h2><p><strong>Acceptance evidence:</strong> b</p>"), 2, "so does one after another heading has ended the list's section");
-assert.equal(read("<h2>Acceptance</h2><p>The export opens.</p><p>Note: the import works too.</p>"), SEVERAL, "with no list, a note may be a criterion");
-assert.equal(read("<h2>Acceptance</h2><p>i. the export opens; ii. the import works</p>"), PARAGRAPH, "Roman numerals count as well");
-assert.equal(read("<h2>Acceptance</h2><ul><li>call f(a), then f(b)</li></ul>"), 1, "two calls are not two criteria");
+assert.equal(read(imported("## Acceptance", "- a", "```", "- b")), FENCE, "a fence left open must not hide a criterion");
+assert.equal(read(imported("## Acceptance", "- a", "```", "open", "```bash", "# b", "```", "- c", "```js", "open")), FENCE, "two open fences do not pair up");
+assert.equal(read(imported("## Acceptance", "- a", "````", "```", "# b", "```", "````", "- c")), FENCE, "a fence inside a longer one does not close it");
+assert.equal(read(imported("## Acceptance", "- a", "  ```bash", "# b", "  ```", "- c")), 2, "a closed fence hides only what is in it");
+assert.equal(read(imported("```", "never closed")), 0, "a code block that cannot hold an Acceptance section is not judged");
+
+// The gate is never looser than the one of #770 (the script of PR 783). Its verdict on each input
+// with which the reviews of #785 showed a criterion going unasked, or a fix for that letting one
+// through: refused, or a count that the gate must still reach or refuse.
+const REFUSED = Infinity;
+const earlier = {
+  lettered: 1, letteredLine: 1, letteredLabel: REFUSED, note: REFUSED, numberedBullet: 1, leadingBullet: 2, looseBullet: 2, looseLetters: 2, markerLine: 1,
+  markerBullet: 1, wrappedImport: 1, openFence: 2, evidence: 3, evidenceHeading: 3, evidenceList: 2, evidenceNumbered: REFUSED, evidenceLines: REFUSED,
+  evidenceParagraphs: REFUSED, evidenceAfterLabel: 2, evidenceWord: 2, evidenceImport: REFUSED, otherMark: 1,
+};
+const neverLooser = (name, html, before) => {
+  const { count, unclear } = readCriteria(html);
+  assert.ok(unclear || count >= before, `${name}: passes with ${count} criteria, where the gate of #770 ${before === REFUSED ? "refused" : `asked for ${before}`}`);
+};
+for (const [name, before] of Object.entries(earlier)) neverLooser(name, fixtures[name].html, before);
+for (const [name, between] of AFTER_LIST) neverLooser(name, imported("**Acceptance:**", "- a", "- b", ...between, "(1) c; (2) d"), REFUSED);
+neverLooser("a sentence that starts with Notes", "<h2>Acceptance</h2><ul><li>a</li></ul><p>Notes can be (1) created offline and (2) synced later.</p>", REFUSED);
+neverLooser("evidence and no list", "<p><strong>Acceptance:</strong> the export opens.</p><p><strong>Acceptance evidence:</strong> the run.</p>", 2);
 
 // --- the gate, as the job runs it, against a recorded API ----------------------------------------
 let items = {}, commits = [];
@@ -160,12 +166,7 @@ try {
   await passes("the sweep executor's form", body(["Completed: #10 — remainder: #30", ...met(10, 1, 2), "#10.3: split → #30"]));
   await passes("no issue", body(["None. Wording only."]));
   for (const word of ["Refs", "refs:", "Refs:", "REFS", "Implements"]) await passes(`"${word}" is a reference`, body([`${word} #10`, ...met(10, 1, 2, 3)]));
-  await passes("a sentence that starts with None beside a reference", body(["refs #10", ...met(10, 1, 2, 3), "None of these needs a migration."]));
-  for (const none of ["None", "None.", "none — wording only"]) await passes(`"${none}" is None`, body([none]));
   await passes("a title and a commit that repeat the section's reference", body(["refs #10", ...met(10, 1, 2, 3)]), { title: "Add the gate (refs #10)", messages: ["Subject\n\npart of #10"] });
-  // A pushed message cannot be edited, so nothing in the description could clear a refusal of it.
-  const gone = await passes("None and a commit that references a number that is no issue", body(["None"]), { messages: ["Subject\n\npart of #99"] });
-  assert.match(gone.out, /^Commit cccccccc references #99, which does not exist: nothing to account for\.$/m);
   await passes("ten visible characters", body(["refs #10", "#10.1: met — 1234567890", ...met(10, 2, 3)]));
 
   // What no line accounts for, and lines that account for nothing.
@@ -185,9 +186,9 @@ try {
 
   // An issue whose criteria cannot be counted: the author is told what to change in it, whatever
   // the lines say. The first is the shape of an issue stating three criteria that counted as one.
-  await refuses("criteria numbered inside a paragraph", /^The acceptance criteria of #60 cannot be counted: a paragraph numbers or letters them\. Edit that issue so that each criterion is a top-level bullet under a "## Acceptance" heading\. .+ Then re-run this job\.$/, body(["refs #60", ...met(60, 1)]), { more: { 60: issue(fixtures.enumerated.html) } });
+  await refuses("criteria numbered inside a paragraph", /^The acceptance criteria of #60 cannot be counted: a paragraph or bullet has a mark .+\. Edit that issue so that each criterion is a top-level bullet under a "## Acceptance" heading/, body(["refs #60", ...met(60, 1)]), { more: { 60: issue(fixtures.enumerated.html) } });
   await refuses("a bold paragraph between two criteria", /^The acceptance criteria of #60 cannot be counted: a bold paragraph/, body(["refs #60", ...met(60, 1)]), { more: { 60: issue(fixtures.boldItem.html) } });
-  for (const name of ["bullet", "mentions", "noCriteria"]) await refuses(`"no acceptance section" on an issue that mentions one (${name})`, /^The acceptance criteria of #60 cannot be counted: its text mentions acceptance.+If it has none, take the word out of its text; .+ Then re-run this job\.$/, body(["refs #60", "#60: no acceptance section — the symptom is gone"]), { more: { 60: issue(fixtures[name].html) } });
+  for (const name of ["bullet", "mentions", "noCriteria"]) await refuses(`"no acceptance section" on an issue that mentions one (${name})`, /^The acceptance criteria of #60 cannot be counted: its text mentions acceptance.+take the word out of its text/, body(["refs #60", "#60: no acceptance section — the symptom is gone"]), { more: { 60: issue(fixtures[name].html) } });
 
   // Work moved to a place where nobody will find it.
   await refuses("a split to a closed issue", /^#10\.3 cites #40, which is closed/, body(["refs #10", ...met(10, 1, 2), "#10.3: split → #40"]));
@@ -210,21 +211,21 @@ try {
   await refuses("an issue both finished and unfinished", /^#10 is referenced both/, body(["refs #10, part of #10", ...met(10, 1, 2, 3)]));
   await refuses("None beside a reference", /^The Issues section says `None` and references an issue/, body(["None", "refs #10", ...met(10, 1, 2, 3)]));
   await refuses("None beside a bare number", /^The Issues section names #10 without/, body(["None, see #10"]));
-  await refuses("a sentence that starts with None and no reference", /^The "## Issues" section must reference an issue/, body(["None of these needs a migration."]));
+  await refuses("a sentence that starts with None beside a reference", /^The Issues section says `None` and references an issue.+reword one that means something else\.$/, body(["refs #10", ...met(10, 1, 2, 3), "None of these needs a migration."]));
   for (const lines of [["None"], ["refs #30", ...met(30, 1, 2, 3)]]) {
-    await refuses(`"${lines[0]}" and another issue in the title`, /^The title references #10, but the Issues section does not\. Take it out of the title, or list it there: `refs #10` and a line for each of its criteria\./, body(lines), { title: "Add the gate (refs #10)" });
-    await refuses(`"${lines[0]}" and another issue in a commit`, /^Commit cccccccc references #10, but the Issues section does not\. Changing a pushed message means rewriting history, so list the issue there instead: `refs #10` and a line for each of its criteria\. If work on it remains, write `part of #10`, and `#10\.k: not in this PR → #M`/, body(lines), { messages: ["Quiet", "Subject\n\nrefs #10"] });
-    for (const list of ["#30, #10", "#30; #10", "#30 and #10", "#30,\n#10", "#30 #10"]) {
-      if (lines.length > 1) await refuses(`a second issue in a commit's list (${JSON.stringify(list)})`, /^Commit cccccccc references #10/, body(lines), { messages: [`Subject\n\nrefs ${list}`] });
+    const beside = `beside "${lines[0]}"`;
+    await refuses(`another issue in the title ${beside}`, /^The title references #10, but the Issues section does not\. List it there/, body(lines), { title: "Add the gate (refs #10)" });
+    for (const text of ["refs #10", "Part of #10", "Completed: #10", "Refs: #10"]) {
+      await refuses(`"${text}" in a commit ${beside}`, /^Commit cccccccc references #10, but the Issues section does not\. List it there/, body(lines), { messages: ["Quiet", `Subject\n\n${text}`] });
     }
+    await refuses(`a number that is no issue in a commit ${beside}`, /^Commit cccccccc references #99, .+It is no issue of this repository: .+new branch/, body(lines), { messages: ["Subject\n\npart of #99"] });
+    await refuses(`an issue moved to another repository in a commit ${beside}`, /^Commit cccccccc references #97, .+It is no issue of this repository/, body(lines), { more: { 97: 301 }, messages: ["Subject\n\nrefs #97"] });
+  }
+  for (const list of ["#30, #10", "#30; #10", "#30 and #10", "#30,\n#10", "#30 #10"]) {
+    await refuses(`a second issue in a commit's list (${JSON.stringify(list)})`, /^Commit cccccccc references #10/, body(["refs #30", ...met(30, 1, 2, 3)]), { messages: [`Subject\n\nrefs ${list}`] });
   }
   await passes("the remedy that message names", body(["part of #10", ...[1, 2, 3].map((k) => `#10.${k}: not in this PR → #10`)]), { messages: ["Subject\n\nrefs #10"] });
-  await refuses("None and a commit that references an issue moved to another repository", /^Commit cccccccc references #97, which was moved to another repository.+new branch/, body(["None"]), { more: { 97: 301 }, messages: ["Subject\n\nrefs #97"] });
-  await refuses("a number that is no issue in the title", /^The title references #99/, body(["None"]), { title: "Add the gate (refs #99)" });
   await refuses("a second issue in a list outside the section", /^#10 is referenced outside the Issues section only/, `<p>This is part of #30, #10.</p>${body(["refs #30", ...met(30, 1, 2, 3)])}`);
-  for (const text of ["refs #10", "Part of #10", "Completed: #10", "Refs: #10"]) {
-    await refuses(`None and "${text}" in a commit`, /^Commit cccccccc references #10/, body(["None"]), { messages: ["Quiet", `Subject\n\n${text}`] });
-  }
   await refuses("None and \"Implements\" in the description", /^#10 is referenced outside the Issues section only/, `<p>Implements #10.</p>${body(["None"])}`);
   await refuses("an empty Issues section", /^The "## Issues" section must reference an issue/, body([]));
   await refuses("no Issues section", /^The "## Issues" section must reference an issue/, "<p>Hello.</p>");

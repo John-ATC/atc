@@ -44,103 +44,73 @@ function visibleLines(html) {
 
 /** The same entries for a code block's text, read as Markdown: an issue imported from the old
  * account keeps its whole original body, Acceptance section included, in one. Null when a fence in
- * it has no partner: which lines are code, and so which are criteria, is then a guess.
- * content is the column where the last top-level bullet's text starts. After a blank line, or when
- * it opens another block (a fence, rule, quote, table or tag), a line left of it is not the bullet's. */
+ * it is not closed by the marks that opened it: which lines are criteria is then a guess. */
 function markdownLines(text) {
-  let fence = "", unpaired = false, content = 0, gap = false;
-  const lines = text.split("\n").flatMap((written) => {
-    // A rule may have spaces in it, "- - -" or "* * *": without them it is not read as a bullet.
-    const raw = written.replace(/^(\s*)([-*])(?:\s*\2){2,}\s*$/, "$1---");
-    const [, ticks, info] = raw.match(/^\s*(`{3,}(?!.*`)|~{3,})(.*)$/) ?? [];
+  let fenced = "", unpaired = false;
+  const lines = text.split("\n").flatMap((raw) => {
+    if (/^\s*(?:```|~~~)/.test(raw)) {
+      if (fenced && raw.trim() !== fenced) unpaired = true;
+      fenced = fenced ? "" : raw.match(/`+|~+/)[0];
+      return [];
+    }
     const [, indent, mark, rest] = raw.match(/^(\s*)(#{1,6}\s|[-*+]\s|\d+[.)]\s)?\s*(.*)$/);
-    if (ticks && !fence) {
-      fence = ticks;
-      gap = true;
-      if (indent.length < content) content = 0;
-      return [];
-    }
-    if (ticks?.startsWith(fence)) {
-      // "```bash" inside an open "```" opens a second block: the first was never closed.
-      if (info.trim()) unpaired = true;
-      fence = "";
-      return [];
-    }
-    if (!rest) gap = true;
-    if (fence || !rest) return [];
+    if (fenced || !rest) return [];
     const heading = mark?.[0] === "#" ? mark.trim().length : 0, item = Boolean(mark) && !heading;
-    const depth = item ? (indent.length < 2 ? 1 : 2) : 0;
-    if (depth === 1) content = raw.length - rest.length;
-    else if (heading || (!item && indent.length < content && (gap || /^(?:[-_=>|<]|\*{3})/.test(rest)))) content = 0;
-    gap = false;
-    return { text: rest.replace(/^\*\*/, ""), item, depth, heading, code: false, bold: rest.startsWith("**"), inItem: content > 0 };
+    return { text: rest.replace(/^\*\*/, ""), item, depth: item ? (indent.length < 2 ? 1 : 2) : 0, heading, code: false, bold: rest.startsWith("**") };
   });
-  return fence || unpaired ? null : lines;
+  return fenced || unpaired ? null : lines;
 }
 
-// "(1) …; (2) …", "a) … b) …" or "i. … ii. …", but not "either (a) … or (b) …", which is one
-// criterion, nor the calls "f(a)" and "f(b)".
-const MARKS = [["1", "2"], ["a", "b"], ["i", "ii"]].map(([first, second]) => `(?<![\\w.]|\\beither:?\\s\\(?)${first}(?:\\)|\\.\\s)[\\s\\S]*?(?<!\\w\\(|[\\w.])${second}(?:\\)|\\.\\s)`).join("|");
-const ENUMERATED = new RegExp(MARKS, "i");
-// At the start of a bullet: behind a space (a bullet whose text is a paragraph), a task box, bold marks or a label.
-const LEADING = new RegExp(`^(?:[\\s*]|\\[[ x]\\])*(?:[^.:]{1,60}:[\\s*]*)?\\(?(?:${MARKS})`, "i");
-
-const BULLETS = 'each criterion is a top-level bullet under a "## Acceptance" heading';
+// The second of a numbered or lettered series: "2. …", "(b) …", "ii) …". The first is not required,
+// because Markdown takes the one that starts a line for a list marker.
+const SECOND = /(?<![\w.])(?:2|b|ii)(?:\)|\.\s)/i;
 
 /** How many criteria an issue states: the top-level list items of its Acceptance sections, counted
  * on from one section to the next, those in code blocks last. A section that is one paragraph is
  * one criterion. `unclear` says why the count cannot be trusted: a criterion missed here is one
- * nobody is asked about, so the gate refuses rather than guess. Each reason ends with its remedy. */
+ * nobody is asked about, so the gate refuses rather than guess. */
 export function readCriteria(html) {
   const lines = visibleLines(html);
   let count = 0, unclear = "";
   for (const part of [lines, ...lines.filter((line) => line.code && /acceptance/i.test(line.text)).map((line) => markdownLines(line.text))]) {
     if (!part) {
-      unclear = "a code fence inside its code block is never closed. Edit that issue to close it";
+      unclear = "a code fence inside its code block is not closed by the marks that opened it (close it)";
       continue;
     }
     // level: 0 outside a section, 1-6 under a heading, 7 under a label ("**Acceptance:** …").
-    let level = 0, items = [], prose = [], otherLabel = false;
+    // said: the text checked for a series. It never changes the count.
+    let level = 0, items = 0, prose = [], said = [], otherLabel = false;
     const end = () => {
-      if (level && ENUMERATED.test(prose.join(" "))) unclear = `a paragraph numbers or letters them. Edit that issue so that ${BULLETS}. A note goes after the list and starts with "Note:"; alternatives are written "either (a) … or (b) …", with "either" directly before the first mark`;
-      // In a list of several, marks inside a bullet's sentence are its detail, as a nested list is.
-      else if (level && items.some((item) => (items.length > 1 ? LEADING : ENUMERATED).test(item))) unclear = "one bullet numbers or letters several. Edit that issue to give each its own bullet, or reword that bullet";
-      else if (level && !items.length && prose.length > 1) unclear = `the section has several paragraphs and no list. Edit that issue so that ${BULLETS}`;
-      if (level) count += items.length || Number(prose.length > 0);
+      if (level && SECOND.test(said.join(" "))) unclear = 'a paragraph or bullet has a mark such as "2." or "(b)" in it, so it may state several (leave such marks out of a note, and of choices or details within one criterion)';
+      else if (level && !items && prose.length > 1) unclear = "the section has several paragraphs and no list";
+      if (level) count += items || Number(prose.length > 0);
       level = 0;
     };
     for (const line of part) {
       const paragraph = !line.code && !line.depth && !line.heading;
-      // "Acceptance evidence: …" after a labelled list is no criterion, but what it says is checked for
-      // numbering with the lines after it. As a heading it starts a section like any other.
-      if (level === 7 && items.length && paragraph && /^acceptance evidence\**\s*:/i.test(line.text)) {
-        if (line.inItem) items.push(`${items.pop()} ${line.text}`);
-        else prose.push(line.text);
-        otherLabel = false;
-        continue;
-      }
       const starts = /^acceptance\b/i.test(line.text) && (line.heading || (paragraph && (line.bold || /^[^.]*:/.test(line.text))));
       if (line.heading ? line.heading <= level : starts && level === 7) end();
       if (!level) {
         if (!starts) continue;
         const rest = line.heading ? "" : line.text.replace(/^[^.:]*[.:]?\**:?\s*/, "");
-        [level, items, prose, otherLabel] = [line.heading || 7, [], rest ? [rest] : [], false];
-      } else if (line.item && line.depth === 1) {
-        items.push(line.text);
-        if (otherLabel) unclear = `another label follows them, and a list follows that. Edit that issue so that ${BULLETS}, and the other list is under a heading of its own`;
-      } else if (items.length && !line.item && (line.depth === 1 || line.inItem)) {
-        items.push(`${items.pop()} ${line.text}`);
+        [level, items, prose, said, otherLabel] = [line.heading || 7, 0, rest ? [rest] : [], [rest], false];
+        continue;
+      }
+      const label = level === 7 && !line.depth && line.text.match(/^[^.:]{1,60}:/)?.[0];
+      said.push(label || line.text);
+      if (line.item && line.depth === 1) {
+        items++;
+        if (otherLabel) unclear = "another label follows them, and a list follows that";
       } else if (!line.depth) {
         // Under a label, a later "Why deferred: …" paragraph is not a criterion; other bold text may be one.
-        // "(2) import: …" is the next of a numbered paragraph, not a label.
-        if (level === 7 && /^(?!\(?\w{1,3}\))[^.:]{1,60}:/.test(line.text)) otherLabel = true;
-        else if (level === 7 && line.bold && !otherLabel) unclear = `a bold paragraph follows them, which may be one more or the end of them. Edit that issue so that ${BULLETS}`;
-        else if (!otherLabel && !(items.length && /^notes?\**\s*:/i.test(line.text))) prose.push(line.text);
+        if (label) otherLabel = true;
+        else if (level === 7 && line.bold && !otherLabel) unclear = "a bold paragraph follows them, which may be one more or the end of them";
+        else if (!otherLabel) prose.push(line.text);
       }
     }
     end();
   }
-  if (!count && !unclear && lines.some((line) => /acceptance/i.test(line.text))) unclear = `its text mentions acceptance, but no Acceptance section states any. If it has none, take the word out of its text; otherwise edit it so that ${BULLETS}`;
+  if (!count && !unclear && lines.some((line) => /acceptance/i.test(line.text))) unclear = "its text mentions acceptance, but no Acceptance section states any (if it has none, take the word out of its text)";
   return { count, unclear };
 }
 
@@ -169,14 +139,13 @@ const DISPOSITION = /^#(\d+)(?:\.(\d+))?: (?:(met|question|no acceptance section
 const numbers = (text) => [...text.matchAll(/(?<![\w/-])#(\d+)/g)].map((m) => Number(m[1]));
 
 export async function check({ api, repo, number, token }) {
-  const problems = [], notes = [], moved = new Set();
+  const problems = [], notes = [];
   const get = async (path) => {
     const response = await fetch(`${api}/repos/${repo}/${path}`, {
       redirect: "manual",
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github.full+json", "x-github-api-version": "2022-11-28" },
     });
     // Moved to another repository, never filed, or deleted: none is an issue here.
-    if (response.status === 301) moved.add(path);
     if ([301, 404, 410].includes(response.status)) return null;
     if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${path}`);
     return response.json();
@@ -247,19 +216,16 @@ export async function check({ api, repo, number, token }) {
     const stray = text.replace(REFERENCE, "").replace(REMAINDER, "").match(/#\d+/);
     if (stray) problems.push(`The Issues section names ${stray[0]} without \`refs\` or \`part of\` in front of it. Write one for each issue; an issue named only for context belongs in another section.`);
   }
-  const none = issues.some((line) => /^none\s*(?:$|[^\s\w])/i.test(line.text));
-  if (none && partial.size) problems.push("The Issues section says `None` and references an issue: remove one of them.");
+  const none = issues.some((line) => /^none\b/i.test(line.text));
+  if (none && partial.size) problems.push('The Issues section says `None` and references an issue: remove one of them. Any line that starts with the word "None" says so: reword one that means something else.');
   for (const [where, text] of texts.filter(([where]) => where !== "The description")) {
     for (const n of referenced(text)) {
-      if (partial.has(n)) continue;
-      // Listing a number that is no issue fails below, so no edit of the description could clear a refusal.
-      const title = where === "The title";
-      if (title || await issue(n)) problems.push(`${where} references #${n}, but the Issues section does not. ${title ? "Take it out of the title, or list it there" : "Changing a pushed message means rewriting history, so list the issue there instead"}: \`refs #${n}\` and a line for each of its criteria. If work on it remains, write \`part of #${n}\`, and \`#${n}.k: not in this PR → #M\` (M: an open issue) for each criterion not done here.`);
-      else if (moved.has(`issues/${n}`)) problems.push(`${where} references #${n}, which was moved to another repository, so its criteria cannot be read. Move the change to a new branch whose commits do not reference it.`);
-      else notes.push(`${where} references #${n}, which does not exist: nothing to account for.`);
+      if (!partial.has(n)) problems.push(`${where} references #${n}, but the Issues section does not. ${await issue(n)
+        ? `List it there with a line for each of its criteria: as \`part of #${n}\`, with \`not in this PR → #M\` lines, when it is not finished here.`
+        : "It is no issue of this repository: take it out of the title, or move the change to a new branch whose commit messages do not reference it."}`);
     }
   }
-  if (!partial.size && !none) problems.push('The "## Issues" section must reference an issue (`refs #N`, `part of #N`) or say `None` (alone, or followed by punctuation).');
+  if (!partial.size && !none) problems.push('The "## Issues" section must reference an issue (`refs #N`, `part of #N`) or say `None`.');
   for (const n of lines.filter((line) => !line.code && !issues.includes(line)).flatMap((line) => referenced(line.text))) {
     if (!partial.has(n)) problems.push(`#${n} is referenced outside the Issues section only: list it there too.`);
   }
@@ -269,7 +235,7 @@ export async function check({ api, repo, number, token }) {
     if (!found) { problems.push(`The Issues section references #${n}, which does not exist.`); continue; }
     const { count, unclear } = found.pull_request ? { count: 0, unclear: "" } : readCriteria(found.body_html);
     if (unclear) {
-      problems.push(`The acceptance criteria of #${n} cannot be counted: ${unclear}. Then re-run this job.`);
+      problems.push(`The acceptance criteria of #${n} cannot be counted: ${unclear}. Edit that issue so that each criterion is a top-level bullet under a "## Acceptance" heading, then re-run this job.`);
       continue;
     }
     if (found.pull_request) notes.push(`#${n} is a pull request: it has no criteria to account for.`);

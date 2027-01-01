@@ -33,6 +33,7 @@ workflow. Nothing checks that yet.
 | Audit notes | MR notes, single-member private project | PR comments; the gate keeps only comments from the repository's owner or a collaborator (`OWNER`/`COLLABORATOR`: on a user-owned repository, exactly the accounts that can push), because the repository is public |
 | Diff base | `diff_refs.base_sha` | merge base with the target's current tip, fetched in the job and by the publisher |
 | Skipping heavy jobs on doc-only changes | `rules: changes:` | `classify` job outputs; one required check, `verify`, fails if any needed job failed or the classifier did not finish |
+| Who may report the required check | no named check: "Pipelines must succeed" reads the whole pipeline | only the GitHub Actions app: `dev`'s protection names it with the check (`github-actions`, id 15368) since 2027-01-01 (#789). By GitHub's documentation a result named `verify` from another app no longer counts; not tested here. Anything posted with a workflow's token still comes from that app, so this does not stop a workflow on a branch from reporting `verify` itself, nor a pull request from editing the workflow it runs (#669). Read the setting with `gh api repos/John-ATC/atc/branches/dev/protection --jq .required_status_checks.checks` |
 | Unrebased merges | semi-linear merge method | not enforced since 2026-12-09 (D-415): the Verify run on `dev` after each merge is the safeguard |
 | New workflow files | — | `.yaml`. The seventeen GitHub-era `*.yml` files, the migration record `ci/gitlab/verify.rb` pins, live in `ci/legacy-github-workflows/`, where GitHub never reads them; `verify.rb` fails if any `*.yml` appears in `.github/workflows/` |
 | `@harvieux/verify-guard` | installed with the job token | not installed (optional dependency, private GitLab repo); no CI job calls it |
@@ -440,47 +441,37 @@ workflow. Nothing checks that yet.
      `Completed: #N`) means this pull request finishes the issue; `part of #N` means the issue stays open, and only then may a criterion be
      `not in this PR`. Any other `#N` in the section fails, so `refs #1, #2` cannot hide the second
      issue, and so does a `refs` or `part of` elsewhere in the description that the section does
-     not repeat. So does one in the title or a commit message. In all three places every number of a
-     list ("refs #1, #2; #3") counts. Changing a pushed message means rewriting history, so the remedy
-     is in the description: list that issue with a line for each criterion, as `part of` with
-     `not in this PR →` lines when it is not finished here. A commit's reference to a number that
-     does not exist is only noted in the log; one to an issue moved to another repository fails,
-     because its criteria cannot be read, and needs a new branch without that commit message. With
-     no reference the section must say `None`, alone or followed by punctuation ("None for this
-     change" fails), which is refused beside a reference. A referenced number that is a pull request
-     has nothing to account for.
+     not repeat, or one in the title or a commit message. In those places every number of a list
+     ("refs #1, #2; #3") counts. A pushed message cannot be edited, so list its issue in the section,
+     as `part of` with `not in this PR →` lines when it is not finished here. If its number is no
+     issue of this repository (never filed, deleted or moved), the change needs a new branch without
+     that message. With no reference the section must say `None`, which is refused beside a
+     reference; any line that starts with that word says it. A referenced number that is a pull
+     request has nothing to account for.
    - **Criteria** are the top-level list items (bullets, numbers or task-list items) that GitHub
      renders under a heading, or a bold or `Acceptance:` label, starting with "Acceptance". A
      nested item belongs to its parent. A headed section ends at the next heading of its level or
      higher, a labelled one at the next heading. Several sections are numbered on, those inside a
      code block last (issues imported from the old account keep their original text in one). A
      section that is one paragraph is one criterion, `#N.1`. An issue with no section needs the
-     line `#N: no acceptance section — <what was checked>`. An
-     "Acceptance evidence: …" paragraph after a labelled list is no criterion, but one that numbers
-     or letters several items, on one line or over several, is refused; a list under it still
-     counts, and a heading of that name starts a section like any other. Only the issue's
-     description counts, not its comments.
-   - **Criteria that cannot be counted** fail the gate until the issue is edited, in most cases so
-     that each is a top-level bullet under an `## Acceptance` heading. Each message ends with its
-     own remedy:
-     - criteria numbered or lettered inside a paragraph ("(1) …; (2) …", "(a) …; (b) …"). Two forms
-       are not refused: alternatives with "either" directly before the first mark ("either (a) … or
-       (b) …", not "either the job is (a) … or (b) …") are one criterion, and a paragraph after the list that starts with "Note:" is a note;
-     - the same inside a bullet, when it is the only one or the numbering starts it. Inside the
-       sentence of one of several bullets it is that bullet's detail, as a nested list is;
+     line `#N: no acceptance section — <what was checked>`. Only the issue's description counts, not
+     its comments.
+   - **Criteria that cannot be counted** fail the gate until the issue is edited so that each is a
+     top-level bullet under an `## Acceptance` heading:
+     - the second mark of a series ("2.", "2)", "(b)", "ii.") in a paragraph, a bullet or a nested
+       item of the section, or in a label ("(b) Import: …"). The gate does not judge what the series
+       is, so a numbered note, and lettered choices or details of one criterion, are refused too:
+       leave the marks out;
      - several paragraphs and no list;
-     - a bold paragraph or another label's list after a labelled section; the other list needs a
-       heading of its own. A labelled paragraph
-       there ("Why deferred: …") is taken to be something else, not a criterion;
-     - a code fence that is never closed inside an imported issue's code block: close it;
-     - an issue with no section whose text has the word "acceptance" anywhere. If it really states
-       no criteria, take the word out of its text and use the `no acceptance section` line.
+     - a bold paragraph or another label's list after a labelled section. Another labelled paragraph
+       there ("Why deferred: …") is taken to be something else, not a criterion, but one that starts
+       with "Acceptance" ("Acceptance evidence: …") counts as one more;
+     - a code fence inside an imported issue's code block that is not closed by the marks that
+       opened it;
+     - an issue with no section whose text has the word "acceptance" anywhere: if it states no
+       criteria, take the word out.
 
-     On 2026-12-31 this refused 10 of 137 open issues (#784).
-
-     Known limit: "1) …; 2) …" or "1. … 2. …" on one line counts as one criterion. Markdown takes
-     the first number as a list marker, so the HTML the gate reads holds only the second. No issue
-     had this on 2026-12-31.
+     On 2027-01-01 this refused 15 of 136 open issues (#784).
    - **Evidence, question and reason texts** need 10 visible characters: spaces, zero-width and
      other invisible characters do not count.
    - **Issues cited as holding work** (`split →`, `not in this PR →`, `remainder:`, and every `#N`

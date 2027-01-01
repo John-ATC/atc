@@ -25,8 +25,8 @@
      open. Never "Closes/Fixes/Resolves #N", not even in backticks: GitHub would close the issue on merge,
      and the check refuses it here, in the title and in every commit message. Close each issue by hand
      after the merge, with evidence for every acceptance criterion (docs/runbooks/pr-workflow.md).
-     No issue: write "None", alone or followed by punctuation. An issue that the title or a commit message
-     references belongs here too, with its lines: as `part of #N` when this PR does not finish it.
+     No issue: write "None". An issue that the title or a commit message references belongs here too,
+     with its lines: as `part of #N` when this PR does not finish it.
 
      Then one line for EVERY criterion of each issue, numbered by the top-level bullets of its
      Acceptance section (1, 2, 3 …). The `acceptance_gate` check refuses a missing or invented one:
@@ -39,7 +39,7 @@
 
      Evidence, question and reason texts need 10 visible characters. End a text with a full stop when its
      last word is "fixed" or "closed". 250 commits or more fail, because GitHub does not list the rest.
-     If the check cannot count an issue's criteria, edit the issue as its message says.
+     If the check cannot count an issue's criteria, edit the issue: top-level bullets under "## Acceptance".
      Only a pull request opened by Dependabot itself is exempt from `acceptance_gate`.
      Name no other issue here. After editing this text, re-run the `acceptance_gate` job. -->
 
