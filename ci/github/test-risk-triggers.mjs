@@ -119,10 +119,29 @@ try {
       file("apps/main/src/lib/a.ts", "M", [], ["            .eq(", '              "access_token",', "              token,", "            )"]),
       file("apps/main/src/lib/a.ts", "M", ["    .match({", "              tenant_id: t,", "              access_token: token,", "    })"]),
       file("apps/main/src/lib/a.ts", "M", [], ["    .or(", "      `id.eq.${id},access_token.eq.${token}`,", "    )"]),
+      // A helper call at the start of a line must not run into the word that ends the line before.
+      file("apps/main/src/lib/a.ts", "M", ["  const row = await", "resolveShareToken(token);"]),
+      // A comment before the column, on its own line or inline, in each place one fits.
+      file("apps/main/src/lib/a.ts", "M", [], ["    .eq(", "      // the visitor's link", "      // (never logged)", '      "access_token",', "      token,", "    )"]),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .eq(/* the link */ "access_token", token)']),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match(/* the link */ { access_token: token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ // the link", "      access_token: token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ tenant_id: t, /* the link */ access_token: token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ tenant_id: t, // the link", "      access_token: token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ tenant_id: t, token // the link", "    })"]),
+      file("apps/main/src/lib/a.ts", "M", [], [`    .eq(${"/**/".repeat(5)}"access_token", token)`]),
+      file("apps/main/src/lib/a.ts", "M", [], [`    .eq(/*${"x".repeat(200)}*/"access_token", token)`]),
+      file("apps/main/src/lib/a.ts", "M", [], [`    .eq(//${"x".repeat(200)}`, '      "access_token", token)']),
+      // A JSON field as a .match key.
+      file("apps/main/src/lib/a.ts", "M", [], ['    .match({ "meta->>share_token": t })']),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ tenant_id: t, 'meta->>share_token': t })"]),
+      file("apps/main/src/lib/a.ts", "M", [], [`    .match({ "${"x".repeat(200)}token": t })`]),
+      file("apps/main/src/lib/a.ts", "M", [], [`    .match({ ${"x".repeat(200)}token: t })`]),
       // A long call is read 400 characters in.
       file("apps/main/src/lib/a.ts", "M", [], [`.match({${"x".repeat(400)},token})`]),
       file("apps/main/src/lib/a.ts", "M", [], [`.or(${"x".repeat(400)}token.eq.`]),
       file("apps/main/src/lib/a.ts", "M", [], ["  const row = await resolveShareToken<Row>(token);"]),
+      file("apps/main/src/lib/a.ts", "M", [], [`  const row = await resolveShareToken<${"x".repeat(200)}>(token);`]),
       file("apps/main/src/lib/a.ts", "M", [], ["  if (!isPublicTokenViewable(resolved)) return gone();"]),
       file("apps/main/src/lib/a.ts", "M", [], ["  const resolved = await resolvePublicToken(svc, token);"]),
     ],
@@ -213,8 +232,35 @@ try {
   assert.deepEqual(ids(file("apps/main/src/app/group/invite/[token]/page.tsx", "M", ["  const title = 'Trip';"])), [], "a page that only renders the group-invite API's answer decides nothing");
   assert.deepEqual(ids(file("apps/main/src/app/api/itineraries/[id]/route.ts", "M", ["      access_token: string;", '    .is("token_revoked_at", null)', '    .or("token_revoked_at.is.null")', "    .match({ id: token })", "  const cap = args.max_tokens;"])), [], "naming a token column is not looking a token up by its value");
   assert.deepEqual(ids(file("apps/main/src/lib/a.ts", "M", ['    .eq("token_count", n)', "  const n = unresolvedToken(row);"])), [], "a name that only contains a token name is another column or another helper");
+  for (const line of ["    .match({ token_count: 5 })", '    .match({ "token_count": 5 })']) assert.deepEqual(ids(file("apps/main/src/lib/a.ts", "M", [line])), [], `another column whose name starts with token is not a token lookup: ${line}`);
+  // Added and removed lines are two texts: an added line never completes a call with a removed one.
+  for (const [plus, minus] of [["    .eq(", '      "access_token",'], ['      "access_token",', "    .eq("]]) assert.deepEqual(ids(file("apps/main/src/lib/a.ts", "M", [plus], [minus])), [], `added and removed lines must not be read as one text: +${plus} -${minus}`);
   // The limits the trigger's description states: whoever moves one must change the description too.
-  assert.deepEqual(ids(file("apps/main/src/lib/a.ts", "M", [`.match({${"x".repeat(401)},token})`]), file("apps/main/src/lib/a.ts", "M", [`.or(${"x".repeat(401)}token.eq.`]), file("apps/main/src/lib/a.ts", "M", ['      "access_token",'])), [], "a column past 400 characters, or on a changed line without its call, is described as not seen");
+  for (const [limit, added, removed = []] of [
+    ["a column past 400 characters into a .match", [`.match({${"x".repeat(401)},token})`]],
+    ["a column past 400 characters into an .or", [`.or(${"x".repeat(401)}token.eq.`]],
+    ["the column's line alone", ['      "access_token",']],
+    ["the line opening the call alone", ["    .neq("], ["    .eq("]],
+    ["the value's line alone", ["      other,"], ["      token,"]],
+    ["a column after six comments", [`.eq(${"/**/".repeat(6)}"access_token", token)`]],
+    ["a column after a block comment over 200 characters", [`.eq(/*${"x".repeat(201)}*/"access_token", token)`]],
+    ["a column after a line comment over 200 characters", [`.eq(//${"x".repeat(201)}`, '"access_token", token)']],
+    ["a computed .match key", ['    .match({ ["access_token"]: token })']],
+    ["a quoted .match key with over 200 characters before token", [`.match({ "${"x".repeat(201)}token": t })`]],
+    ["a bare .match key with over 200 characters before token", [`.match({ ${"x".repeat(201)}token: t })`]],
+    ["a type argument over 200 characters", [`resolveShareToken<${"x".repeat(201)}>(token)`]],
+    ["a column named through a constant", ["    .eq(TOKEN_COLUMN, token)"]],
+  ]) assert.deepEqual(ids(file("apps/main/src/lib/a.ts", "M", added, removed)), [], `${limit} is described as not seen`);
+  // The lines are read as one text, so a pattern part without a limit takes time that grows with
+  // the square of the change and can hold the gate job until it times out. Each of these took under
+  // two seconds when written, and the first took over twenty without its limit.
+  for (const line of ["resolveToken<A", ".eq( //", ".eq( /*", ".eq( /**/", ".match({,", ".match({, //", ".match({, /*", ".match({,'a", ".or(", "token"]) {
+    const change = file("apps/main/src/lib/a.ts", "M", Array(Math.ceil(1e6 / (line.length + 1))).fill(line));
+    const start = performance.now();
+    assert.deepEqual(ids(change), [], `${line} repeated is not a token lookup`);
+    const ms = Math.round(performance.now() - start);
+    assert.ok(ms < 10_000, `a megabyte of "${line}" took ${ms} ms to read, so the pattern has a part without a limit`);
+  }
   assert.deepEqual(ids(file("apps/main/test/webhooks/state-machine.ts", "M", ["x"])), [], "a test helper that shares an owned file's name is still a test");
 
   // --- readChange: the lines the triggers read must be the real ones ----
