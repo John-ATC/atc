@@ -30,6 +30,8 @@ const isAsset = (p) => /\.(png|jpe?g|gif|webp|ico|woff2?)$/i.test(p);
 
 const added = (pattern) => (f) => readsAsCode(f) && f.added.some((line) => pattern.test(line));
 const touched = (pattern) => (f) => readsAsCode(f) && [...f.added, ...f.removed].some((line) => pattern.test(line));
+// The added lines as one text and the removed lines as another, for a call written over several lines.
+const touchedText = (pattern) => (f) => readsAsCode(f) && [f.added, f.removed].some((lines) => pattern.test(lines.join("\n")));
 // Files that own a risk: any change to one counts, because a rule table or a deleted check
 // carries no telltale name on the changed line.
 const owned = (pattern) => (f) => readsAsCode(f) && pattern.test(f.path);
@@ -77,19 +79,25 @@ const VERIFYING_FILES = new Set([
   "packages/contracts/src/rag-events.ts",
 ]);
 
-// A line that looks a token up in the database by its value, or calls one of the helpers that do
+// Code that looks a token up in the database by its value, or calls one of the helpers that do
 // it for the public chat (resolvePublicToken, isPublicTokenViewable). The row found is the whole
-// check: whoever holds the link is let in (#774). The test reads every code file with this
-// pattern and fails unless the link-token or the webhook rule owns the file.
+// check: whoever holds the link is let in (#774). It is matched against several lines at once,
+// because a long call puts its column on a line of its own (#782). The test reads every code file
+// with this pattern and fails unless the link-token or the webhook rule owns the file. Each part
+// that could run on over such a long text has a limit, so the time stays in step with its length.
+// GAP is what may stand before a column, or after a .match key: space (up to 500 characters at a
+// time), and up to five comments.
+const GAP = /\s{0,500}((\/\/[^\n]{0,200}\n|\/\*([^*]|\*(?!\/)){0,200}\*\/)\s{0,500}){0,5}/.source;
 export const LOOKS_UP_TOKEN = new RegExp([
-  /\.(eq|filter|in)\(\s{0,9}["']\w*token(_hash)?["']/, // .eq("access_token", token)
-  /\.match\(\s{0,9}\{([^}]{0,400},)?\s{0,9}["']?\w*token(_hash)?["']?\s{0,9}[,:}]/, // .match({ tenant_id: t, access_token: token })
+  /\.(eq|filter|in)\(GAP["'`][^"'`]{0,200}token(_hash)?["'`]/, // .eq("access_token", token), .eq("quotes.access_token", token)
+  /\.match\(GAP\{(.{0,400},)?GAP(["'][^"'`]{0,200}|[\w.]{0,200})token(_hash)?["']?GAP[,:}]/, // .match({ tenant_id: t, access_token: token })
   /\.or\(.{0,400}token(_hash)?\.(eq|in)\./, // .or(`access_token.eq.${token},…`)
-  /\b(resolve\w*Token|is\w*TokenViewable)(<[^()]*>)?\(/,
-].map((r) => r.source).join("|"), "i");
-// Everything under a [token] route segment, catch-all forms included, so a new link page or route is owned from its first
-// commit, and the resolver the public chat route calls.
-const LINK_TOKEN_FILES = /^apps\/[^/]+\/src\/app\/(.+\/)?\[[^/\]]*token[^/\]]*\]{1,2}\/|\/public-token-resolver\.ts$/i;
+  /\b(resolve\w*Token|is\w*TokenViewable)(<[^()]{0,200}>)?\(/,
+].map((r) => r.source.replaceAll("GAP", GAP)).join("|"), "is");
+// Everything under a [token] route segment, catch-all and intercepting forms ((.)[token])
+// included, so a new link page or route is owned from its first commit, and the resolver the
+// public chat route calls.
+const LINK_TOKEN_FILES = /^apps\/[^/]+\/src\/app\/(.+\/)?(\(\.{1,3}\))*\[[^/\]]*token[^/\]]*\]{1,2}\/|\/public-token-resolver\.ts$/i;
 // The [token] files whose token is signed. The companion page and the group-invite API verify it
 // and belong to the webhook rule; the two group-invite pages only render what that API answers.
 const SIGNED_TOKEN_FILES = /^apps\/main\/src\/app\/(api\/groups\/invite\/|(companion\/\[token\]|group\/invite\/\[token\](\/chat)?)\/page\.tsx$)/;
@@ -115,8 +123,8 @@ export const TRIGGERS = [
     hits: (f) => owned(/webhook/i)(f) || owned(/^apps\/[^/]+\/src\/lib\/(auth|rag-auth)\//)(f) || owned(VERIFYING_FOLDERS)(f) || owned(RAG_API)(f)
       || (readsAsCode(f) && VERIFYING_FILES.has(f.path)) || touched(VERIFIES)(f) },
   { id: "link-token",
-    what: "Any change to a file that grants access on an unsigned link token, where holding the link is the whole check: every file under a [token], [...token] or [[...token]] route segment in apps/*/src/app/ (the public chat and quote-select routes, the /q and /i pages, and any new one), and public-token-resolver.ts. Also a line, anywhere, that looks a token up in the database by its value (.eq, .filter, .in, .match or .or on a …token or …token_hash column) or calls resolve…Token or is…TokenViewable, and is added or removed. Outside the owned files, a lookup whose column name is written on the line after the call is not seen, and neither is a column with another kind of name. The [token] files whose token is signed are not included: the companion page and the group-invite API belong to webhook-verification, and the two group-invite pages only render that API's answer.",
-    hits: (f) => (owned(LINK_TOKEN_FILES)(f) && !SIGNED_TOKEN_FILES.test(f.path)) || touched(LOOKS_UP_TOKEN)(f) },
+    what: "Any change to a file that grants access on an unsigned link token, where holding the link is the whole check: every file under a [token], [...token] or [[...token]] route segment in apps/*/src/app/, an intercepting one such as (.)[token] included (the public chat and quote-select routes, the /q and /i pages, and any new one), and public-token-resolver.ts. Also code, anywhere, that looks a token up in the database by its value (.eq, .filter, .in or .match on a …token or …token_hash column, or an .or holding an eq or in filter on one, a JSON field or an embedded table's column included, on one line or several, with or without comments before the column) or calls resolve…Token or is…TokenViewable, and is added or removed. Only the changed lines are read, so outside the owned files a change to part of a call written over several lines is not seen unless it changes both the line opening the call and the column's line: turning only .eq( into .neq(, or changing only the value, is missed. Other forms known not to be seen there: a column more than 400 characters into a .match or .or, one behind more than 500 characters of space, an .eq, .filter or .in column with more than 200 characters before the word token, an .or with another operator on the column (access_token.ilike.x), an .eq, .filter or .in column or a .match key next to more than five comments or one longer than 200 characters, a computed .match key (['access_token']: token), a .match key with more than 200 characters before the word token, a helper call whose type argument is longer than 200 characters, and a column with another kind of name or named through a constant. The [token] files whose token is signed are not included: the companion page and the group-invite API belong to webhook-verification, and the two group-invite pages only render that API's answer.",
+    hits: (f) => (owned(LINK_TOKEN_FILES)(f) && !SIGNED_TOKEN_FILES.test(f.path)) || touchedText(LOOKS_UP_TOKEN)(f) },
   { id: "idempotency",
     what: "Any change to an idempotency.ts file, or a line naming idempotency (a key, a row, a column) or the stripe_webhook_events dedup table is added or removed.",
     hits: (f) => owned(/(^|\/)idempotency\.ts$/)(f) || touched(/idempoten|stripe_webhook_events/i)(f) },
