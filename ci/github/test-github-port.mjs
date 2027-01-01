@@ -432,6 +432,7 @@ try {
       const from = steps.indexOf(head), to = steps.indexOf("      - name: Require every needed job\n");
       assert.ok(from !== -1 && to > from, "the refusal is the first step of `verify`, unconditional, and the tally follows it");
       assert.doesNotMatch(gate, /continue-on-error/, "nothing lets a failed step pass");
+      assert.match(steps.slice(from + head.length, to), /^(?:(?: {10}.*)?\n)+$/, "nothing but the script follows `run:`: an `if:` or `continue-on-error:` after it would switch the step off (#791)");
       const refusal = steps.slice(from + head.length, to).replace(/^ {10}/gm, "");
       const status = env => spawnSync("bash", ["-euo", "pipefail", "-c", refusal], { env: { PATH: process.env.PATH, DEFAULT_REF: "refs/heads/dev", ...env }, encoding: "utf8" });
       for (const [event, ref] of [["pull_request", "refs/pull/7/merge"], ["push", "refs/heads/dev"], ["push", "refs/heads/release/1.2.3"], ["workflow_dispatch", "refs/heads/dev"]]) {
