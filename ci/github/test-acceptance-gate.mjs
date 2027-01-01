@@ -18,9 +18,10 @@ const fixtures = JSON.parse(readFileSync(path.join(import.meta.dirname, "accepta
 // --- what counts as a criterion: one missed here is a criterion nobody is asked about -----------
 // Each refusal's whole text, because each ends with its own remedy.
 const EDIT = 'Edit that issue so that each criterion is a top-level bullet under a "## Acceptance" heading';
-const PARAGRAPH = `a paragraph numbers or letters them. ${EDIT}. A note goes after the list and starts with "Note:"; alternatives start with "either"`;
+const PARAGRAPH = `a paragraph numbers or letters them. ${EDIT}. A note goes after the list and starts with "Note:"; alternatives are written "either (a) … or (b) …", with "either" directly before the first mark`;
 const BULLET = "one bullet numbers or letters several. Edit that issue to give each its own bullet, or reword that bullet";
 const BOLD = `a bold paragraph follows them, which may be one more or the end of them. ${EDIT}`;
+const SEVERAL = `the section has several paragraphs and no list. ${EDIT}`;
 const LABEL = `another label follows them, and a list follows that. ${EDIT}, and the other list is under a heading of its own`;
 const FENCE = "a code fence inside its code block is never closed. Edit that issue to close it";
 const MENTION = 'its text mentions acceptance, but no Acceptance section states any. If it has none, take the word out of its text; otherwise edit it so that each criterion is a top-level bullet under a "## Acceptance" heading';
@@ -49,13 +50,16 @@ assert.deepEqual(Object.fromEntries(Object.entries(fixtures).map(([name, { html 
   unmarkedNote: PARAGRAPH,
   nearNote: PARAGRAPH, // a sentence that only starts with "Notes" is no note
   evidenceNumbered: PARAGRAPH,
+  evidenceLines: PARAGRAPH, // nor when the second number is on the next line
+  evidenceParagraphs: PARAGRAPH, // or in the next paragraph
+  evidenceAfterLabel: PARAGRAPH, // or is followed by a colon, after another labelled paragraph
   numberedBullet: BULLET,
   leadingBullet: BULLET,
   looseBullet: BULLET, // blank lines between bullets make GitHub wrap each one's text in a paragraph
   looseLetters: BULLET,
   wrappedImport: BULLET,
   openFence: FENCE,
-  paragraphs: `the section has several paragraphs and no list. ${EDIT}`,
+  paragraphs: SEVERAL,
   bullet: MENTION,
   mentions: MENTION,
   noCriteria: MENTION,
@@ -68,7 +72,7 @@ assert.equal(read("<pre>## Acceptance\n- a\n```\n~~~\n# b\n```\n- c</pre>"), 2, 
 assert.equal(read("<pre>```\nnever closed</pre>"), 0, "a code block that cannot hold an Acceptance section is not judged");
 // In an imported issue, which lines after a bullet are still that bullet's text, as GitHub would render them.
 const imported = (...lines) => read(`<pre>${lines.join("\n")}</pre>`);
-for (const [name, between] of [["a blank line", [""]], ["a fenced block", ["```", "x", "```"]], ["a fenced block inside the bullet", ["  ```", "  x", "  ```"]], ["a rule", ["---"]], ["a quote", ["> x"]]]) {
+for (const [name, between] of [["a blank line", [""]], ["a fenced block", ["```", "x", "```"]], ["a fenced block inside the bullet", ["  ```", "  x", "  ```"]], ["a rule", ["---"]], ["a rule of spaced dashes", ["- - -"]], ["a rule of spaced stars", ["* * *"]], ["a quote", ["> x"]]]) {
   assert.equal(imported("## Acceptance", "- a", "- b", ...between, "(1) c; (2) d"), PARAGRAPH, `a numbered paragraph after ${name} is not the last bullet's`);
   assert.equal(imported("**Acceptance:**", "- a", "- b", ...between, "**c must hold**"), BOLD, `a bold paragraph after ${name} is not the last bullet's`);
 }
@@ -78,6 +82,14 @@ assert.equal(imported("## Acceptance", "- a", "- b", "", "  which covers (1) c; 
 assert.equal(imported("## Acceptance", "- a", "- b covers", "(1) c; (2) d"), 2, "so is a line the bullet wraps onto");
 for (const start of ["[ ] ", "[x] **", "**Both:** "]) assert.equal(imported("## Acceptance", "- a", `- ${start}(1) c; (2) d`), BULLET, `"${start}" does not hide the numbering that starts a bullet`);
 assert.equal(imported("**Acceptance:**", "- a", "- Acceptance evidence: the run is linked"), 2, "a bullet is a criterion whatever it starts with");
+assert.equal(imported("## Acceptance", "", "- a", "- b covers", "(1) c; (2) d"), 2, "a blank line before the list does not end its last bullet");
+assert.equal(imported("**Acceptance:**", "- a", "**Acceptance evidence:** the run"), 1, "evidence the bullet wraps onto is not one more criterion");
+assert.equal(imported("**Acceptance:**", "- a", "**Acceptance evidence:** (1) c;", "(2) d"), BULLET, "nor does it hide its numbering");
+assert.equal(imported("## Acceptance", "- a", "- b", "", "**Note**: (1) c; (2) d"), 2, "a note's colon may follow the bold marks");
+// Only after a list are evidence and a note something other than criteria.
+assert.equal(read("<p><strong>Acceptance:</strong> the export opens.</p><p><strong>Acceptance evidence:</strong> the run.</p>"), 2, "with no list, an evidence paragraph counts");
+assert.equal(read("<h2>Acceptance</h2><ul><li>a</li></ul><h2>Other</h2><p><strong>Acceptance evidence:</strong> b</p>"), 2, "so does one after another heading has ended the list's section");
+assert.equal(read("<h2>Acceptance</h2><p>The export opens.</p><p>Note: the import works too.</p>"), SEVERAL, "with no list, a note may be a criterion");
 assert.equal(read("<h2>Acceptance</h2><p>i. the export opens; ii. the import works</p>"), PARAGRAPH, "Roman numerals count as well");
 assert.equal(read("<h2>Acceptance</h2><ul><li>call f(a), then f(b)</li></ul>"), 1, "two calls are not two criteria");
 

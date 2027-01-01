@@ -49,7 +49,9 @@ function visibleLines(html) {
  * it opens another block (a fence, rule, quote, table or tag), a line left of it is not the bullet's. */
 function markdownLines(text) {
   let fence = "", unpaired = false, content = 0, gap = false;
-  const lines = text.split("\n").flatMap((raw) => {
+  const lines = text.split("\n").flatMap((written) => {
+    // A rule may have spaces in it, "- - -" or "* * *": without them it is not read as a bullet.
+    const raw = written.replace(/^(\s*)([-*])(?:\s*\2){2,}\s*$/, "$1---");
     const [, ticks, info] = raw.match(/^\s*(`{3,}(?!.*`)|~{3,})(.*)$/) ?? [];
     const [, indent, mark, rest] = raw.match(/^(\s*)(#{1,6}\s|[-*+]\s|\d+[.)]\s)?\s*(.*)$/);
     if (ticks && !fence) {
@@ -100,7 +102,7 @@ export function readCriteria(html) {
     // level: 0 outside a section, 1-6 under a heading, 7 under a label ("**Acceptance:** …").
     let level = 0, items = [], prose = [], otherLabel = false;
     const end = () => {
-      if (level && ENUMERATED.test(prose.join(" "))) unclear = `a paragraph numbers or letters them. Edit that issue so that ${BULLETS}. A note goes after the list and starts with "Note:"; alternatives start with "either"`;
+      if (level && ENUMERATED.test(prose.join(" "))) unclear = `a paragraph numbers or letters them. Edit that issue so that ${BULLETS}. A note goes after the list and starts with "Note:"; alternatives are written "either (a) … or (b) …", with "either" directly before the first mark`;
       // In a list of several, marks inside a bullet's sentence are its detail, as a nested list is.
       else if (level && items.some((item) => (items.length > 1 ? LEADING : ENUMERATED).test(item))) unclear = "one bullet numbers or letters several. Edit that issue to give each its own bullet, or reword that bullet";
       else if (level && !items.length && prose.length > 1) unclear = `the section has several paragraphs and no list. Edit that issue so that ${BULLETS}`;
@@ -109,8 +111,14 @@ export function readCriteria(html) {
     };
     for (const line of part) {
       const paragraph = !line.code && !line.depth && !line.heading;
-      // "Acceptance evidence: …" after a labelled list is no criterion. As a heading it starts a section like any other.
-      if (level === 7 && items.length && paragraph && /^acceptance evidence\**\s*:/i.test(line.text) && !ENUMERATED.test(line.text)) continue;
+      // "Acceptance evidence: …" after a labelled list is no criterion, but what it says is checked for
+      // numbering with the lines after it. As a heading it starts a section like any other.
+      if (level === 7 && items.length && paragraph && /^acceptance evidence\**\s*:/i.test(line.text)) {
+        if (line.inItem) items.push(`${items.pop()} ${line.text}`);
+        else prose.push(line.text);
+        otherLabel = false;
+        continue;
+      }
       const starts = /^acceptance\b/i.test(line.text) && (line.heading || (paragraph && (line.bold || /^[^.]*:/.test(line.text))));
       if (line.heading ? line.heading <= level : starts && level === 7) end();
       if (!level) {
@@ -124,7 +132,8 @@ export function readCriteria(html) {
         items.push(`${items.pop()} ${line.text}`);
       } else if (!line.depth) {
         // Under a label, a later "Why deferred: …" paragraph is not a criterion; other bold text may be one.
-        if (level === 7 && /^[^.:]{1,60}:/.test(line.text)) otherLabel = true;
+        // "(2) import: …" is the next of a numbered paragraph, not a label.
+        if (level === 7 && /^(?!\(?\w{1,3}\))[^.:]{1,60}:/.test(line.text)) otherLabel = true;
         else if (level === 7 && line.bold && !otherLabel) unclear = `a bold paragraph follows them, which may be one more or the end of them. Edit that issue so that ${BULLETS}`;
         else if (!otherLabel && !(items.length && /^notes?\**\s*:/i.test(line.text))) prose.push(line.text);
       }

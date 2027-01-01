@@ -119,6 +119,18 @@
     "markdown": "**Acceptance:**\n\n- the first\n\n**Acceptance evidence:** (1) the export opens; (2) the import works.",
     "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\"><strong>Acceptance evidence:</strong> (1) the export opens; (2) the import works.</p>"
   },
+  "evidenceLines": {
+    "markdown": "**Acceptance:**\n\n- the first\n\n**Acceptance evidence:** (1) the export opens;\n(2) the import works.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\"><strong>Acceptance evidence:</strong> (1) the export opens;<br>\n(2) the import works.</p>"
+  },
+  "evidenceParagraphs": {
+    "markdown": "**Acceptance:**\n\n- the first\n\n**Acceptance evidence:** (1) the export opens;\n\n(2) the import works.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\"><strong>Acceptance evidence:</strong> (1) the export opens;</p>\n<p dir=\"auto\">(2) the import works.</p>"
+  },
+  "evidenceAfterLabel": {
+    "markdown": "**Acceptance:**\n\n- the first\n\nWhy deferred: no time.\n\n**Acceptance evidence:** (1) export: it opens;\n(2) import: it works.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\">Why deferred: no time.</p>\n<p dir=\"auto\"><strong>Acceptance evidence:</strong> (1) export: it opens;<br>\n(2) import: it works.</p>"
+  },
   "nearNote": {
     "markdown": "## Acceptance\n\n- the first\n\nNotes can be (1) created offline and (2) synced later.",
     "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>the first</li>\n</ul>\n<p dir=\"auto\">Notes can be (1) created offline and (2) synced later.</p>"

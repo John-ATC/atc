@@ -440,8 +440,8 @@ workflow. Nothing checks that yet.
      `Completed: #N`) means this pull request finishes the issue; `part of #N` means the issue stays open, and only then may a criterion be
      `not in this PR`. Any other `#N` in the section fails, so `refs #1, #2` cannot hide the second
      issue, and so does a `refs` or `part of` elsewhere in the description that the section does
-     not repeat. So does one in the title or a commit message, where every number of a list
-     ("refs #1, #2; #3") counts. Changing a pushed message means rewriting history, so the remedy
+     not repeat. So does one in the title or a commit message. In all three places every number of a
+     list ("refs #1, #2; #3") counts. Changing a pushed message means rewriting history, so the remedy
      is in the description: list that issue with a line for each criterion, as `part of` with
      `not in this PR →` lines when it is not finished here. A commit's reference to a number that
      does not exist is only noted in the log; one to an issue moved to another repository fails,
@@ -456,15 +456,16 @@ workflow. Nothing checks that yet.
      code block last (issues imported from the old account keep their original text in one). A
      section that is one paragraph is one criterion, `#N.1`. An issue with no section needs the
      line `#N: no acceptance section — <what was checked>`. An
-     "Acceptance evidence: …" paragraph after a labelled list is no criterion; a list under it still
+     "Acceptance evidence: …" paragraph after a labelled list is no criterion, but one that numbers
+     or letters several items, on one line or over several, is refused; a list under it still
      counts, and a heading of that name starts a section like any other. Only the issue's
      description counts, not its comments.
    - **Criteria that cannot be counted** fail the gate until the issue is edited, in most cases so
      that each is a top-level bullet under an `## Acceptance` heading. Each message ends with its
      own remedy:
      - criteria numbered or lettered inside a paragraph ("(1) …; (2) …", "(a) …; (b) …"). Two forms
-       are not refused: alternatives that start with "either" ("either (a) … or (b) …") are one
-       criterion, and a paragraph after the list that starts with "Note:" is a note;
+       are not refused: alternatives with "either" directly before the first mark ("either (a) … or
+       (b) …", not "either the job is (a) … or (b) …") are one criterion, and a paragraph after the list that starts with "Note:" is a note;
      - the same inside a bullet, when it is the only one or the numbering starts it. Inside the
        sentence of one of several bullets it is that bullet's detail, as a nested list is;
      - several paragraphs and no list;
@@ -475,7 +476,11 @@ workflow. Nothing checks that yet.
      - an issue with no section whose text has the word "acceptance" anywhere. If it really states
        no criteria, take the word out of its text and use the `no acceptance section` line.
 
-     On 2026-12-31 this refused 10 of 138 open issues (#784).
+     On 2026-12-31 this refused 10 of 137 open issues (#784).
+
+     Known limit: "1) …; 2) …" or "1. … 2. …" on one line counts as one criterion. Markdown takes
+     the first number as a list marker, so the HTML the gate reads holds only the second. No issue
+     had this on 2026-12-31.
    - **Evidence, question and reason texts** need 10 visible characters: spaces, zero-width and
      other invisible characters do not count.
    - **Issues cited as holding work** (`split →`, `not in this PR →`, `remainder:`, and every `#N`
