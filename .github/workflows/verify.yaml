@@ -14,7 +14,8 @@ on:
       - dev
       - "release/[0-9]+.[0-9]+.[0-9]+"
   # dev-head-watch.yaml starts a run this way for a head commit that has none (#769). It runs as a
-  # push does: every job, on the branch it was started from.
+  # push does: every job but the pull-request gates. For that reason `verify` fails a run started
+  # this way on any branch but the default one (#786).
   workflow_dispatch:
 
 permissions:
@@ -442,9 +443,11 @@ jobs:
 
   # GitHub-only (#770): the description accounts for every acceptance criterion of the issues it
   # references. The script comes from the default branch and nothing here runs a file of the pull
-  # request, so a branch cannot loosen the check that judges it; the description and the issues
-  # reach the script through the API only, as data. This workflow does not run when a description
-  # is edited: fix it, then re-run this job, which reads the live text.
+  # request, so a branch cannot loosen the script that judges it; the description and the issues
+  # reach the script through the API only, as data. Only the script is protected that way: this
+  # workflow file is read from the pull request, which can therefore change the job itself (#669).
+  # This workflow does not run when a description is edited: fix it, then re-run this job, which
+  # reads the live text.
   acceptance_gate:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -514,6 +517,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A run started by hand has no pull request, so audit_marker_gate and acceptance_gate are
+      # skipped, and on a pull request's branch its result lands on the head commit under the
+      # required name. In the one probe of #786 GitHub kept reading the pull request's own result,
+      # but which of two same-named results it reads is not documented, so this does not rely on
+      # it. Written as the events that may pass: a trigger added later is refused until listed.
+      - name: Refuse a hand-started run off the default branch
+        if: >-
+          github.event_name != 'pull_request' && github.event_name != 'push' &&
+          !(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        run: |
+          echo "::error::Verify started by $GITHUB_EVENT_NAME on $GITHUB_REF_NAME does not run the pull-request gates, so it cannot count as the required check."
+          exit 1
       - name: Require every needed job
         env:
           NEEDS: ${{ toJSON(needs) }}

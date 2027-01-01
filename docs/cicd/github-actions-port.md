@@ -417,7 +417,11 @@ workflow. Nothing checks that yet.
    `default-branch-red`, or comments on it while it is open, and fails the watch's own run. The
    watch closes the issue once Verify and Integration have both passed on the head. A head with no
    Verify run 15 minutes after its commit gets one started (`verify.yaml` takes
-   `workflow_dispatch` for this). A head with no Integration run 2 hours after its commit raises the
+   `workflow_dispatch` for this). A run started that way has no pull request, so it skips
+   `audit_marker_gate` and `acceptance_gate`; on any branch but the default one `verify` fails it
+   (#786), because its result lands on a pull request's head commit under the required name. In the
+   one probe (PR 788) GitHub kept reading the pull request's own result; that choice is not
+   documented, so the refusal does not rely on it. A head with no Integration run 2 hours after its commit raises the
    same issue and fails the watch (#775), so that a person starts one by merging or pushing to
    `dev`: `integration.yaml` reads Environment secrets and has no manual trigger, so the watch
    cannot start it. Before that a missing Integration run is only printed. The job has no

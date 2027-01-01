@@ -422,6 +422,19 @@ try {
     // What the watch starts must exist: verify.yaml takes a manual run, integration.yaml (secrets) does not.
     assert.match(readFileSync(path.join(root, ".github/workflows/verify.yaml"), "utf8"), /\n  workflow_dispatch:\n\npermissions:/);
     assert.doesNotMatch(readFileSync(path.join(root, ".github/workflows/integration.yaml"), "utf8"), /workflow_dispatch/);
+    // A manual run skips the pull-request gates, so off the default branch `verify` must fail (#786):
+    // its result lands on a pull request's head commit under the required check's name.
+    {
+      const verify = readFileSync(path.join(root, ".github/workflows/verify.yaml"), "utf8");
+      const gate = verify.slice(verify.indexOf("\n  verify:\n"));
+      const steps = gate.split("\n").filter(line => !/^\s*#/.test(line)).join("\n");
+      const refusal = "      - name: Refuse a hand-started run off the default branch\n        if: >-\n          github.event_name != 'pull_request' && github.event_name != 'push' &&\n          !(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))\n        run: |\n";
+      assert.ok(steps.includes(`    steps:\n${refusal}`), "the refusal is the first step of `verify`, with exactly this condition");
+      assert.match(steps.slice(steps.indexOf(refusal) + refusal.length), /^ {10}echo "::error::[^\n]+\n {10}exit 1\n {6}- name: Require every needed job\n/, "it fails the job and the tally follows");
+      assert.doesNotMatch(gate, /continue-on-error/, "nothing lets a failed step pass");
+      for (const name of ["audit_marker_gate", "acceptance_gate"]) assert.ok(verify.includes(`\n  ${name}:\n    if: github.event_name == 'pull_request'\n`), `${name} runs on pull requests only, which is why the refusal exists`);
+      assert.deepEqual(verify.slice(verify.indexOf("\non:\n"), verify.indexOf("\npermissions:")).split("\n").filter(line => /^  \w/.test(line)), ["  pull_request:", "  push:", "  workflow_dispatch:"], "a new trigger needs a decision in the refusal");
+    }
 
     // The script itself, against a recorded `gh`.
     const script = file.slice(file.indexOf("          node <<'WATCH'\n") + "          node <<'WATCH'\n".length, file.indexOf("\n          WATCH\n")).replace(/^ {10}/gm, "");
