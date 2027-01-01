@@ -418,7 +418,7 @@ workflow. Nothing checks that yet.
    watch closes the issue once Verify and Integration have both passed on the head. A head with no
    Verify run 15 minutes after its commit gets one started (`verify.yaml` takes
    `workflow_dispatch` for this). A run started that way has no pull request, so it skips
-   `audit_marker_gate` and `acceptance_gate`; on any branch but the default one `verify` fails it
+   `audit_marker_gate`, `acceptance_gate` and `classification_guard`; on any branch but the default one `verify` fails it
    (#786), because its result lands on a pull request's head commit under the required name. In the
    one probe (PR 788) GitHub kept reading the pull request's own result; that choice is not
    documented, so the refusal does not rely on it. A head with no Integration run 2 hours after its commit raises the
