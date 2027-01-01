@@ -623,3 +623,5 @@ unit test: the sandbox runs above are their only proof.
   `ci/github/classify.mjs` reads its allowlists from `.gitlab-ci.yml`, so retiring that file moves them.
 - #668 — port `scripts/review-rounds.sh` and `scripts/review-metrics.sh`.
 - #669 — run the audit gate from a context a pull request cannot edit.
+
+<!-- Probe for #786. Not for merge. -->
