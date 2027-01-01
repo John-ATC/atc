@@ -55,6 +55,50 @@
     "markdown": "Nothing here says how it is judged.\n\nThe acceptance check is procedure only.",
     "html": "<p dir=\"auto\">Nothing here says how it is judged.</p>\n<p dir=\"auto\">The acceptance check is procedure only.</p>"
   },
+  "lettered": {
+    "markdown": "**Acceptance:** (a) the export opens; (b) the import works.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong> (a) the export opens; (b) the import works.</p>"
+  },
+  "numberedBullet": {
+    "markdown": "## Acceptance\n\n- (1) the export opens;\n  (2) the import works.",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>(1) the export opens;<br>\n(2) the import works.</li>\n</ul>"
+  },
+  "leadingBullet": {
+    "markdown": "## Acceptance\n\n- Criteria: (a) the export opens; (b) the import works.\n- the help page says so",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>Criteria: (a) the export opens; (b) the import works.</li>\n<li>the help page says so</li>\n</ul>"
+  },
+  "detail": {
+    "markdown": "## Acceptance\n\n- The preflight rejects bad input. It covers: (a) no name; (b) a long name.\n- Either (a) the job is ported or (b) the decision is written down.",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>The preflight rejects bad input. It covers: (a) no name; (b) a long name.</li>\n<li>Either (a) the job is ported or (b) the decision is written down.</li>\n</ul>"
+  },
+  "either": {
+    "markdown": "**Acceptance:** either (a) the check exists, or (b) no path needs it.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong> either (a) the check exists, or (b) no path needs it.</p>"
+  },
+  "note": {
+    "markdown": "## Acceptance\n\n- the first\n- the second\n\n**Note:** the run needs (1) a sample and (2) a licence.",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>the first</li>\n<li>the second</li>\n</ul>\n<p dir=\"auto\"><strong>Note:</strong> the run needs (1) a sample and (2) a licence.</p>"
+  },
+  "unmarkedNote": {
+    "markdown": "## Acceptance\n\n- the first\n- the second\n\nThe run needs (1) a sample and (2) a licence.",
+    "html": "<h2 dir=\"auto\">Acceptance</h2>\n<ul dir=\"auto\">\n<li>the first</li>\n<li>the second</li>\n</ul>\n<p dir=\"auto\">The run needs (1) a sample and (2) a licence.</p>"
+  },
+  "noCriteria": {
+    "markdown": "No acceptance criteria.",
+    "html": "<p dir=\"auto\">No acceptance criteria.</p>"
+  },
+  "evidence": {
+    "markdown": "**Acceptance:**\n\n- the first\n- the second\n\n**Acceptance evidence:** the run linked below.",
+    "html": "<p dir=\"auto\"><strong>Acceptance:</strong></p>\n<ul dir=\"auto\">\n<li>the first</li>\n<li>the second</li>\n</ul>\n<p dir=\"auto\"><strong>Acceptance evidence:</strong> the run linked below.</p>"
+  },
+  "openFence": {
+    "markdown": "````markdown\n## Acceptance criteria\n\n- the first\n\n```\nan example that is never closed\n\n- the second\n\n```bash\n# a comment\n```\n\n- the third\n````",
+    "html": "<div class=\"highlight highlight-text-md\" dir=\"auto\"><pre class=\"notranslate\"><span class=\"pl-mh\">## <span class=\"pl-en\">Acceptance criteria</span></span>\n\n<span class=\"pl-v\">-</span> the first\n\n<span class=\"pl-s\">```</span><span class=\"pl-c1\"></span>\n<span class=\"pl-c1\">an example that is never closed</span>\n<span class=\"pl-c1\"></span>\n<span class=\"pl-c1\">- the second</span>\n<span class=\"pl-c1\"></span>\n<span class=\"pl-c1\">```bash</span>\n<span class=\"pl-c1\"># a comment</span>\n<span class=\"pl-c1\"></span><span class=\"pl-s\">```</span>\n\n<span class=\"pl-v\">-</span> the third</pre></div>"
+  },
+  "wrappedImport": {
+    "markdown": "````markdown\n## Acceptance criteria\n\n- (1) the export opens;\n  (2) the import works.\n````",
+    "html": "<div class=\"highlight highlight-text-md\" dir=\"auto\"><pre class=\"notranslate\"><span class=\"pl-mh\">## <span class=\"pl-en\">Acceptance criteria</span></span>\n\n<span class=\"pl-v\">-</span> (1) the export opens;\n  (2) the import works.</pre></div>"
+  },
   "pull": {
     "markdown": "## What changed\r\n\r\nA `<br>` & more: see #640.\r\n\r\n## Issues\r\n\r\n<!-- #770.1: met — hidden, so it must not count\r\n     refs #651 -->\r\n\r\nrefs #770, part of #769\r\n\r\n#770.1: met — `pnpm verify` (exit 0), \"quoted\"\r\n#770.2: split → #751\r\n- #770.3: question - should this run on forks?\r\n- #769.1: not in this PR -> #769\r\n\r\n```\r\n#769.2: met — inside a code block, so it must not count\r\n```\r\n\r\n## Follow-ups / not in scope\r\n\r\n- #752: the rest.",
     "html": "<h2 dir=\"auto\">What changed</h2>\n<p dir=\"auto\">A <code class=\"notranslate\">&lt;br&gt;</code> &amp; more: see <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"6888323852\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/640\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/640/hovercard\" href=\"https://github.com/John-ATC/atc/issues/640\">#640</a>.</p>\n<h2 dir=\"auto\">Issues</h2>\n\n<p dir=\"auto\">refs <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"7368429326\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/770\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/770/hovercard\" href=\"https://github.com/John-ATC/atc/issues/770\">#770</a>, part of <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"7368428923\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/769\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/769/hovercard\" href=\"https://github.com/John-ATC/atc/issues/769\">#769</a></p>\n<p dir=\"auto\"><a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"7368429326\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/770\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/770/hovercard\" href=\"https://github.com/John-ATC/atc/issues/770\">#770</a>.1: met — <code class=\"notranslate\">pnpm verify</code> (exit 0), \"quoted\"<br>\n<a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"7368429326\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/770\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/770/hovercard\" href=\"https://github.com/John-ATC/atc/issues/770\">#770</a>.2: split → <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"6921438984\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/751\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/751/hovercard\" href=\"https://github.com/John-ATC/atc/issues/751\">#751</a></p>\n<ul dir=\"auto\">\n<li><a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"7368429326\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/770\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/770/hovercard\" href=\"https://github.com/John-ATC/atc/issues/770\">#770</a>.3: question - should this run on forks?</li>\n<li><a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"7368428923\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/769\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/769/hovercard\" href=\"https://github.com/John-ATC/atc/issues/769\">#769</a>.1: not in this PR -&gt; <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"7368428923\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/769\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/769/hovercard\" href=\"https://github.com/John-ATC/atc/issues/769\">#769</a></li>\n</ul>\n<pre class=\"notranslate\"><code class=\"notranslate\">#769.2: met — inside a code block, so it must not count\n</code></pre>\n<h2 dir=\"auto\">Follow-ups / not in scope</h2>\n<ul dir=\"auto\">\n<li><a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"6921439385\" data-permission-text=\"Title is private\" data-url=\"https://github.com/John-ATC/atc/issues/752\" data-hovercard-type=\"issue\" data-hovercard-url=\"/John-ATC/atc/issues/752/hovercard\" href=\"https://github.com/John-ATC/atc/issues/752\">#752</a>: the rest.</li>\n</ul>"

@@ -16,6 +16,9 @@ const root = path.resolve(import.meta.dirname, "../..");
 const fixtures = JSON.parse(readFileSync(path.join(import.meta.dirname, "acceptance-gate-fixtures.json"), "utf8"));
 
 // --- what counts as a criterion: one missed here is a criterion nobody is asked about -----------
+const PARAGRAPH = 'a paragraph numbers or letters them (start a note with "Note" and put it after the list; start alternatives with "either")';
+const BULLET = "one bullet numbers or letters several (give each its own bullet, or reword that bullet)";
+const MENTION = "its text mentions acceptance, but no Acceptance section states any (if it has none, take the word out of its text)";
 const read = (html) => { const { count, unclear } = readCriteria(html); return unclear || count; };
 assert.deepEqual(Object.fromEntries(Object.entries(fixtures).map(([name, { html }]) => [name, read(html)])), {
   list: 3, // not the bullets of other sections, nor one in an HTML comment
@@ -26,18 +29,34 @@ assert.deepEqual(Object.fromEntries(Object.entries(fixtures).map(([name, { html 
   imported: 3, // an issue imported from the old account keeps its original text in a code block
   none: 0,
   pull: 0,
+  detail: 2, // "(a) …; (b) …" inside one of several bullets is that bullet's detail, like a nested list
+  either: 1, // "either (a) … or (b) …" is one criterion
+  note: 2, // a numbered note after the list adds nothing and hides nothing
+  evidence: 2, // "Acceptance evidence: …" is not one more criterion
   // Shapes that could hold more criteria than would be counted: refused, never guessed.
   label: "another label follows them, and a list follows that",
   otherList: "another label follows them, and a list follows that",
   boldItem: "a bold paragraph follows them, which may be one more or the end of them",
-  enumerated: "they are numbered inside a paragraph",
+  enumerated: PARAGRAPH,
+  lettered: PARAGRAPH,
+  unmarkedNote: PARAGRAPH,
+  numberedBullet: BULLET,
+  leadingBullet: BULLET,
+  wrappedImport: BULLET,
+  openFence: "a code fence inside its code block is never closed (close it)",
   paragraphs: "the section has several paragraphs and no list",
-  bullet: "its text mentions acceptance, but no Acceptance section states any",
-  mentions: "its text mentions acceptance, but no Acceptance section states any",
+  bullet: MENTION,
+  mentions: MENTION,
+  noCriteria: MENTION,
 });
 assert.equal(read(null), 0, "an issue with no body");
 assert.equal(read(fixtures.list.html + fixtures.inline.html), 4, "a second section is counted on from the first");
-assert.equal(read("<pre>## Acceptance\n- a\n```\n- b</pre>"), 2, "a fence left open must not hide a criterion");
+assert.match(read("<pre>## Acceptance\n- a\n```\n- b</pre>"), /never closed/, "a fence left open must not hide a criterion");
+assert.match(read("<pre>## Acceptance\n- a\n```\nopen\n```bash\n# b\n```\n- c\n```js\nopen</pre>"), /never closed/, "two open fences do not pair up");
+assert.equal(read("<pre>## Acceptance\n- a\n```\n~~~\n# b\n```\n- c</pre>"), 2, "a fence closes only with its own marks");
+assert.equal(read("<pre>```\nnever closed</pre>"), 0, "a code block that cannot hold an Acceptance section is not judged");
+assert.equal(read("<h2>Acceptance</h2><p>i. the export opens; ii. the import works</p>"), PARAGRAPH, "Roman numerals count as well");
+assert.equal(read("<h2>Acceptance</h2><ul><li>call f(a), then f(b)</li></ul>"), 1, "two calls are not two criteria");
 
 // --- the gate, as the job runs it, against a recorded API ----------------------------------------
 let items = {}, commits = [];
@@ -49,6 +68,8 @@ const server = createServer((req, res) => {
   const page = Number(url.searchParams.get("page"));
   const body = number ? items[number] : url.pathname === "/repos/o/r/pulls/7/commits" ? commits.slice((page - 1) * 100, page * 100) : undefined;
   res.statusCode = typeof body === "number" ? body : body ? 200 : 404;
+  // GitHub names the new address of a moved issue; here it is an open one, so following it would pass.
+  if (body === 301) res.setHeader("location", "/repos/o/r/issues/30");
   res.setHeader("content-type", "application/json");
   res.end(JSON.stringify(body ?? { message: "Not Found" }));
 });
@@ -104,6 +125,12 @@ try {
   await passes("the sweep executor's form", body(["Completed: #10 — remainder: #30", ...met(10, 1, 2), "#10.3: split → #30"]));
   await passes("no issue", body(["None. Wording only."]));
   for (const word of ["Refs", "refs:", "Refs:", "REFS", "Implements"]) await passes(`"${word}" is a reference`, body([`${word} #10`, ...met(10, 1, 2, 3)]));
+  await passes("a sentence that starts with None beside a reference", body(["refs #10", ...met(10, 1, 2, 3), "None of these needs a migration."]));
+  for (const none of ["None", "None.", "none — wording only"]) await passes(`"${none}" is None`, body([none]));
+  await passes("a title and a commit that repeat the section's reference", body(["refs #10", ...met(10, 1, 2, 3)]), { title: "Add the gate (refs #10)", messages: ["Subject\n\npart of #10"] });
+  // A pushed message cannot be edited, so nothing in the description could clear a refusal of it.
+  const gone = await passes("None and a commit that references a number that is no issue", body(["None"]), { messages: ["Subject\n\npart of #99"] });
+  assert.match(gone.out, /^Commit cccccccc references #99, which does not exist: nothing to account for\.$/m);
   await passes("ten visible characters", body(["refs #10", "#10.1: met — 1234567890", ...met(10, 2, 3)]));
 
   // What no line accounts for, and lines that account for nothing.
@@ -116,15 +143,16 @@ try {
   await refuses("a bare met", /^#10\.1: "met" needs its evidence/, body(["refs #10", "#10.1: met — done", ...met(10, 2, 3)]));
   await refuses("a malformed line", /^The line for #10\.4 is not one of the forms/, body(["refs #10", ...met(10, 1, 2, 3), "#10.4 mostly met"]));
   await refuses("no acceptance section and no line saying so", /^#20 has no acceptance section: say so/, body(["refs #20"]));
+  await refuses("a claim of no acceptance section on a pull request", /^#50 is said to have no acceptance section, but it is a pull request/, body(["refs #50", "#50: no acceptance section — nothing to check"]));
   await refuses("a false claim of no acceptance section", /^#10 is said to have no acceptance section, but it states 3/, body(["refs #10", ...met(10, 1, 2, 3), "#10: no acceptance section — nothing to check"]));
 
   await refuses("nine visible characters and invisible ones", /^#10\.1: "met" needs its evidence/, body(["refs #10", "#10.1: met — 123456789\u200b\u2060\u00ad\ufe0f\u3164 \u2800", ...met(10, 2, 3)]));
 
   // An issue whose criteria cannot be counted: the author is told what to change in it, whatever
   // the lines say. The first is the shape of an issue stating three criteria that counted as one.
-  await refuses("criteria numbered inside a paragraph", /^The acceptance criteria of #60 cannot be counted: they are numbered inside a paragraph\. Edit that issue so that each criterion is a top-level bullet under a "## Acceptance" heading/, body(["refs #60", ...met(60, 1)]), { more: { 60: issue(fixtures.enumerated.html) } });
+  await refuses("criteria numbered inside a paragraph", /^The acceptance criteria of #60 cannot be counted: a paragraph numbers or letters them \(.+\)\. Edit that issue so that each criterion is a top-level bullet under a "## Acceptance" heading/, body(["refs #60", ...met(60, 1)]), { more: { 60: issue(fixtures.enumerated.html) } });
   await refuses("a bold paragraph between two criteria", /^The acceptance criteria of #60 cannot be counted: a bold paragraph/, body(["refs #60", ...met(60, 1)]), { more: { 60: issue(fixtures.boldItem.html) } });
-  for (const name of ["bullet", "mentions"]) await refuses(`"no acceptance section" on an issue that mentions one (${name})`, /^The acceptance criteria of #60 cannot be counted: its text mentions acceptance/, body(["refs #60", "#60: no acceptance section — the symptom is gone"]), { more: { 60: issue(fixtures[name].html) } });
+  for (const name of ["bullet", "mentions", "noCriteria"]) await refuses(`"no acceptance section" on an issue that mentions one (${name})`, /^The acceptance criteria of #60 cannot be counted: its text mentions acceptance.+take the word out of its text/, body(["refs #60", "#60: no acceptance section — the symptom is gone"]), { more: { 60: issue(fixtures[name].html) } });
 
   // Work moved to a place where nobody will find it.
   await refuses("a split to a closed issue", /^#10\.3 cites #40, which is closed/, body(["refs #10", ...met(10, 1, 2), "#10.3: split → #40"]));
@@ -147,9 +175,18 @@ try {
   await refuses("an issue both finished and unfinished", /^#10 is referenced both/, body(["refs #10, part of #10", ...met(10, 1, 2, 3)]));
   await refuses("None beside a reference", /^The Issues section says `None` and references an issue/, body(["None", "refs #10", ...met(10, 1, 2, 3)]));
   await refuses("None beside a bare number", /^The Issues section names #10 without/, body(["None, see #10"]));
-  await refuses("None and a reference in the title", /^The Issues section says `None`, but the title references #10/, body(["None"]), { title: "Add the gate (refs #10)" });
+  await refuses("a sentence that starts with None and no reference", /^The "## Issues" section must reference an issue/, body(["None of these needs a migration."]));
+  for (const lines of [["None"], ["refs #30", ...met(30, 1, 2, 3)]]) {
+    await refuses(`"${lines[0]}" and another issue in the title`, /^The title references #10, but the Issues section does not: reference it there, or take it out of the title\.$/, body(lines), { title: "Add the gate (refs #10)" });
+    await refuses(`"${lines[0]}" and another issue in a commit`, /^Commit cccccccc references #10, but the Issues section does not: reference it there\.$/, body(lines), { messages: ["Quiet", "Subject\n\nrefs #10"] });
+    for (const list of ["#30, #10", "#30 and #10", "#30,\n#10", "#30 #10"]) {
+      if (lines.length > 1) await refuses(`a second issue in a commit's list (${JSON.stringify(list)})`, /^Commit cccccccc references #10/, body(lines), { messages: [`Subject\n\nrefs ${list}`] });
+    }
+  }
+  await refuses("a number that is no issue in the title", /^The title references #99/, body(["None"]), { title: "Add the gate (refs #99)" });
+  await refuses("a second issue in a list outside the section", /^#10 is referenced outside the Issues section only/, `<p>This is part of #30, #10.</p>${body(["refs #30", ...met(30, 1, 2, 3)])}`);
   for (const text of ["refs #10", "Part of #10", "Completed: #10", "Refs: #10"]) {
-    await refuses(`None and "${text}" in a commit`, /^The Issues section says `None`, but commit cccccccc references #10/, body(["None"]), { messages: ["Quiet", `Subject\n\n${text}`] });
+    await refuses(`None and "${text}" in a commit`, /^Commit cccccccc references #10/, body(["None"]), { messages: ["Quiet", `Subject\n\n${text}`] });
   }
   await refuses("None and \"Implements\" in the description", /^#10 is referenced outside the Issues section only/, `<p>Implements #10.</p>${body(["None"])}`);
   await refuses("an empty Issues section", /^The "## Issues" section must reference an issue/, body([]));
@@ -193,7 +230,7 @@ try {
   const down = await gate(body(["refs #10", ...met(10, 1, 2, 3)]), { more: { 10: 500 } });
   assert.ok(down.status !== 0 && /GitHub answered 500/.test(down.err), "an API error must fail the gate");
   assert.ok((await gate(body(["None"]), { env: { ATC_PR_NUMBER: "" } })).status !== 0, "no pull request number is not a pass");
-  assert.ok((await gate("", { more: { 7: issue("") } })).status !== 0, "an issue is not a pull request");
+  assert.match((await gate(body(["None"]), { more: { 7: issue(body(["None"])) } })).err ?? "", /#7 is not a pull request/, "an issue is not a pull request");
   const hostile = await gate(body(["refs #10", "#10.1: ::add-mask::x ##[group]x", "::error::x"]));
   assert.doesNotMatch(hostile.out + hostile.err, /::|##\[/, "the runner acts on such text in a log");
 
