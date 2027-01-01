@@ -124,6 +124,7 @@ try {
       // A comment before the column, on its own line or inline, in each place one fits.
       file("apps/main/src/lib/a.ts", "M", [], ["    .eq(", "      // the visitor's link", "      // (never logged)", '      "access_token",', "      token,", "    )"]),
       file("apps/main/src/lib/a.ts", "M", [], ['    .eq(/* the link */ "access_token", token)']),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .eq(", "      /**", "       * the visitor's link", "       */", '      "access_token", token)']),
       file("apps/main/src/lib/a.ts", "M", [], ["    .match(/* the link */ { access_token: token })"]),
       file("apps/main/src/lib/a.ts", "M", [], ["    .match({ // the link", "      access_token: token })"]),
       file("apps/main/src/lib/a.ts", "M", [], ["    .match({ tenant_id: t, /* the link */ access_token: token })"]),
@@ -249,17 +250,30 @@ try {
     ["a quoted .match key with over 200 characters before token", [`.match({ "${"x".repeat(201)}token": t })`]],
     ["a bare .match key with over 200 characters before token", [`.match({ ${"x".repeat(201)}token: t })`]],
     ["a type argument over 200 characters", [`resolveShareToken<${"x".repeat(201)}>(token)`]],
+    ["a column behind over 500 characters of space", [`.eq(${" ".repeat(501)}"access_token", token)`]],
+    ["an .eq column with over 200 characters before token", [`.eq("${"x".repeat(201)}token", t)`]],
+    ["an .or with another operator on the column", ["    .or(`access_token.ilike.${token}`)"]],
     ["a column named through a constant", ["    .eq(TOKEN_COLUMN, token)"]],
   ]) assert.deepEqual(ids(file("apps/main/src/lib/a.ts", "M", added, removed)), [], `${limit} is described as not seen`);
   // The lines are read as one text, so a pattern part without a limit takes time that grows with
   // the square of the change and can hold the gate job until it times out. Each of these took under
   // two seconds when written, and the first took over twenty without its limit.
-  for (const line of ["resolveToken<A", ".eq( //", ".eq( /*", ".eq( /**/", ".match({,", ".match({, //", ".match({, /*", ".match({,'a", ".or(", "token"]) {
+  for (const line of ["resolveToken<A", ".eq( //", ".eq( /*", ".eq( /**/", ".match({,", ".match({, //", ".match({, /*", ".match({,'a", ".or(", "token", ".eq(/*/*/*/*/*/* ", '.eq("a']) {
     const change = file("apps/main/src/lib/a.ts", "M", Array(Math.ceil(1e6 / (line.length + 1))).fill(line));
     const start = performance.now();
     assert.deepEqual(ids(change), [], `${line} repeated is not a token lookup`);
     const ms = Math.round(performance.now() - start);
     assert.ok(ms < 10_000, `a megabyte of "${line}" took ${ms} ms to read, so the pattern has a part without a limit`);
+  }
+  // Space after comments that themselves hold call openers: without the limit on a run of space
+  // this took almost thirty seconds, each opener reading the whole megabyte again.
+  {
+    const comment = (part) => `/*${part.repeat(Math.floor(190 / part.length))}*/`;
+    const text = `${comment(".match(/*").repeat(5)}{${comment(",/*").repeat(6)}${" ".repeat(1e6)}`;
+    const start = performance.now();
+    assert.equal(LOOKS_UP_TOKEN.test(text), false);
+    const ms = Math.round(performance.now() - start);
+    assert.ok(ms < 10_000, `a megabyte of space after nested openers took ${ms} ms to read, so a run of space has no limit`);
   }
   assert.deepEqual(ids(file("apps/main/test/webhooks/state-machine.ts", "M", ["x"])), [], "a test helper that shares an owned file's name is still a test");
 
