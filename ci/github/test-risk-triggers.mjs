@@ -88,6 +88,10 @@ try {
       file("apps/main/src/app/r/[token]/page.tsx", "A", ["export default function Page() {"]),
       file("apps/main/src/app/r/[...token]/page.tsx", "M", [], ["  if (!row) notFound();"]),
       file("apps/main/src/app/r/[[...token]]/page.tsx", "M", [], ["  if (!row) notFound();"]),
+      // The same page opened as a modal: Next.js puts (.), (..) or (...) before the bracket (#782).
+      file("apps/main/src/app/@modal/(.)[token]/page.tsx", "M", [], ["  if (!row) notFound();"]),
+      file("apps/main/src/app/r/(..)(..)[token]/page.tsx", "M", [], ["  if (!row) notFound();"]),
+      file("apps/main/src/app/(...)[token]/page.tsx", "M", [], ["  if (!row) notFound();"]),
       file("apps/main/src/lib/a.ts", "M", ['    .eq("access_token", token)']),
       file("apps/main/src/app/r/[shareTokenId]/page.tsx", "M", [], ["  if (!row) notFound();"]),
       file("apps/main/src/lib/a.ts", "M", [], ['    .eq("share_token_hash", hash)']),
@@ -103,6 +107,21 @@ try {
       file("apps/main/src/lib/a.ts", "M", [], ["    .match({ 'token': t })"]),
       file("apps/main/src/lib/a.ts", "M", [], ["    .or(`access_token.eq.${token},id.eq.${id}`)"]),
       file("apps/main/src/lib/a.ts", "M", [], ["    .or(`id.eq.${id},share_token_hash.in.(${hashes})`)"]),
+      // Forms the first version missed (#782): a column in backticks, one of an embedded table or
+      // a JSON field, and a token key after a nested object or a "}" in a value.
+      file("apps/main/src/lib/a.ts", "M", [], ["    .eq(`access_token`, token)"]),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .eq("quotes.access_token", token)']),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .eq("meta->>share_token", token)']),
+      file("apps/main/src/lib/a.ts", "M", [], ['    .match({ "quotes.access_token": token })']),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ meta: { kind: 1 }, access_token: token })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .match({ slug: `q-${id}`, access_token: token })"]),
+      // A call the formatter broke over several lines, added or deleted whole.
+      file("apps/main/src/lib/a.ts", "M", [], ["            .eq(", '              "access_token",', "              token,", "            )"]),
+      file("apps/main/src/lib/a.ts", "M", ["    .match({", "              tenant_id: t,", "              access_token: token,", "    })"]),
+      file("apps/main/src/lib/a.ts", "M", [], ["    .or(", "      `id.eq.${id},access_token.eq.${token}`,", "    )"]),
+      // A long call is read 400 characters in.
+      file("apps/main/src/lib/a.ts", "M", [], [`.match({${"x".repeat(400)},token})`]),
+      file("apps/main/src/lib/a.ts", "M", [], [`.or(${"x".repeat(400)}token.eq.`]),
       file("apps/main/src/lib/a.ts", "M", [], ["  const row = await resolveShareToken<Row>(token);"]),
       file("apps/main/src/lib/a.ts", "M", [], ["  if (!isPublicTokenViewable(resolved)) return gone();"]),
       file("apps/main/src/lib/a.ts", "M", [], ["  const resolved = await resolvePublicToken(svc, token);"]),
@@ -148,7 +167,7 @@ try {
   const tracked = execFileSync("git", ["ls-files", "-z", "apps", "packages"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
   const isTest = (p) => /(^|\/)(tests?|__tests__|e2e)\/|\.(test|spec)\./.test(p);
   const codeNaming = (pattern) => tracked.filter((p) => /\.[cm]?[jt]sx?$/.test(p) && !isTest(p) && existsSync(path.join(root, p))
-    && readFileSync(path.join(root, p), "utf8").split("\n").some((line) => pattern.test(line)));
+    && pattern.test(readFileSync(path.join(root, p), "utf8")));
 
   // Every file in this repository that checks a signature must be one the webhook rule owns:
   // a guard deleted from it names nothing on the changed line. A new verifying file fails here
@@ -170,7 +189,10 @@ try {
     ]);
     const owners = (p) => ids(file(p, "M", ["x"])).filter((id) => id === "link-token" || id === "webhook-verification");
     const lookups = codeNaming(LOOKS_UP_TOKEN);
-    const segments = tracked.filter((p) => /\/\[[^/\]]*token[^/\]]*\]{1,2}\//i.test(p) && !isTest(p));
+    const underToken = (p) => /\/(\(\.{1,3}\))*\[[^/\]]*token[^/\]]*\]{1,2}\//i.test(p);
+    // No tracked file uses an intercepting folder yet, so the search is shown one (#782).
+    for (const folder of ["(.)[token]", "(..)(..)[token]", "(...)[[...token]]"]) assert.ok(underToken(`apps/main/src/app/@modal/${folder}/page.tsx`), `the search must see a page under ${folder}`);
+    const segments = tracked.filter((p) => underToken(p) && !isTest(p));
     assert.ok(lookups.length >= 5 && segments.length >= 5, "the search for link-token files found too few to be trusted");
     // A page excused for only rendering loses the excuse the moment it does a lookup of its own.
     const unowned = [...lookups, ...segments.filter((p) => !RENDERS_ONLY.has(p))].filter((p) => !owners(p).length);
@@ -190,6 +212,9 @@ try {
   assert.deepEqual(ids(file("apps/main/src/lib/env.ts", "M", ["  // assertCronAuth additionally accepts the previous secret.", "  // fail-closed via assertCronAuth (Bearer token)."])), [], "a comment naming a helper is not a call to it");
   assert.deepEqual(ids(file("apps/main/src/app/group/invite/[token]/page.tsx", "M", ["  const title = 'Trip';"])), [], "a page that only renders the group-invite API's answer decides nothing");
   assert.deepEqual(ids(file("apps/main/src/app/api/itineraries/[id]/route.ts", "M", ["      access_token: string;", '    .is("token_revoked_at", null)', '    .or("token_revoked_at.is.null")', "    .match({ id: token })", "  const cap = args.max_tokens;"])), [], "naming a token column is not looking a token up by its value");
+  assert.deepEqual(ids(file("apps/main/src/lib/a.ts", "M", ['    .eq("token_count", n)', "  const n = unresolvedToken(row);"])), [], "a name that only contains a token name is another column or another helper");
+  // The limits the trigger's description states: whoever moves one must change the description too.
+  assert.deepEqual(ids(file("apps/main/src/lib/a.ts", "M", [`.match({${"x".repeat(401)},token})`]), file("apps/main/src/lib/a.ts", "M", [`.or(${"x".repeat(401)}token.eq.`]), file("apps/main/src/lib/a.ts", "M", ['      "access_token",'])), [], "a column past 400 characters, or on a changed line without its call, is described as not seen");
   assert.deepEqual(ids(file("apps/main/test/webhooks/state-machine.ts", "M", ["x"])), [], "a test helper that shares an owned file's name is still a test");
 
   // --- readChange: the lines the triggers read must be the real ones ----
