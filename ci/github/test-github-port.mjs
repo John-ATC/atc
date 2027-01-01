@@ -422,6 +422,28 @@ try {
     // What the watch starts must exist: verify.yaml takes a manual run, integration.yaml (secrets) does not.
     assert.match(readFileSync(path.join(root, ".github/workflows/verify.yaml"), "utf8"), /\n  workflow_dispatch:\n\npermissions:/);
     assert.doesNotMatch(readFileSync(path.join(root, ".github/workflows/integration.yaml"), "utf8"), /workflow_dispatch/);
+    // A manual run skips the pull-request jobs, so off the default branch `verify` must fail (#786):
+    // its result lands on a pull request's head commit under the required check's name.
+    {
+      const verify = readFileSync(path.join(root, ".github/workflows/verify.yaml"), "utf8");
+      const gate = verify.slice(verify.indexOf("\n  verify:\n"));
+      const steps = gate.split("\n").filter(line => !/^\s*#/.test(line)).join("\n");
+      const head = "    steps:\n      - name: Refuse a hand-started run off the default branch\n        env:\n          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}\n        run: |\n";
+      const from = steps.indexOf(head), to = steps.indexOf("      - name: Require every needed job\n");
+      assert.ok(from !== -1 && to > from, "the refusal is the first step of `verify`, unconditional, and the tally follows it");
+      assert.doesNotMatch(gate, /continue-on-error/, "nothing lets a failed step pass");
+      const refusal = steps.slice(from + head.length, to).replace(/^ {10}/gm, "");
+      const status = env => spawnSync("bash", ["-euo", "pipefail", "-c", refusal], { env: { PATH: process.env.PATH, DEFAULT_REF: "refs/heads/dev", ...env }, encoding: "utf8" });
+      for (const [event, ref] of [["pull_request", "refs/pull/7/merge"], ["push", "refs/heads/dev"], ["push", "refs/heads/release/1.2.3"], ["workflow_dispatch", "refs/heads/dev"]]) {
+        assert.equal(status({ GITHUB_EVENT_NAME: event, GITHUB_REF: ref }).status, 0, `${event} on ${ref} passes`);
+      }
+      for (const [event, ref] of [["workflow_dispatch", "refs/heads/feature/x"], ["workflow_dispatch", "refs/heads/DEV"], ["workflow_dispatch", "refs/tags/dev"], ["workflow_dispatch", "refs/heads/dev/x"], ["schedule", "refs/heads/dev"], ["workflow_run", "refs/heads/dev"], ["", "refs/heads/dev"]]) {
+        const run = status({ GITHUB_EVENT_NAME: event, GITHUB_REF: ref });
+        assert.equal(run.status, 1, `${event || "no event"} on ${ref} is refused`);
+        assert.match(run.stdout, /^::error::Verify started by /, "and says why");
+      }
+      for (const name of ["audit_marker_gate", "acceptance_gate", "classification_guard"]) assert.ok(verify.includes(`\n  ${name}:\n    if: github.event_name == 'pull_request'\n`), `${name} runs on pull requests only, which is why the refusal exists`);
+    }
 
     // The script itself, against a recorded `gh`.
     const script = file.slice(file.indexOf("          node <<'WATCH'\n") + "          node <<'WATCH'\n".length, file.indexOf("\n          WATCH\n")).replace(/^ {10}/gm, "");
