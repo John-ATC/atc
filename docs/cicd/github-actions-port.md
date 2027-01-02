@@ -445,9 +445,9 @@ workflow. Nothing checks that yet.
      ("refs #1, #2; #3") counts. A pushed message cannot be edited, so list its issue in the section,
      as `part of` with `not in this PR →` lines when it is not finished here. If its number is no
      issue of this repository (never filed, deleted or moved), the change needs a new branch without
-     that message. With no reference the section must say `None`, which is refused beside a
-     reference; any line that starts with that word says it. A referenced number that is a pull
-     request has nothing to account for.
+     that message; if it is a pull request, `refs #N` alone is enough, because a pull request has
+     nothing to account for. With no reference the section must say `None`, which is refused beside
+     a reference; any line that starts with that word says it.
    - **Criteria** are the top-level list items (bullets, numbers or task-list items) that GitHub
      renders under a heading, or a bold or `Acceptance:` label, starting with "Acceptance". A
      nested item belongs to its parent. A headed section ends at the next heading of its level or
@@ -461,17 +461,21 @@ workflow. Nothing checks that yet.
      - the second mark of a series ("2.", "2)", "(b)", "ii.") in a paragraph, a bullet or a nested
        item of the section, or in a label ("(b) Import: …"). The gate does not judge what the series
        is, so a numbered note, and lettered choices or details of one criterion, are refused too:
-       leave the marks out;
+       leave the marks out. Code samples and tables in the section are checked as well
+       (`merge(a, b)` is refused), except a fenced sample inside an imported issue's code block;
      - several paragraphs and no list;
      - a bold paragraph or another label's list after a labelled section. Another labelled paragraph
-       there ("Why deferred: …") is taken to be something else, not a criterion, but one that starts
-       with "Acceptance" ("Acceptance evidence: …") counts as one more;
+       there ("Why deferred: …") is taken to be something else, not a criterion, and only its label
+       is checked for a series. One that starts with "Acceptance" ("Acceptance evidence: …") counts
+       as one more. When it has no line, the message says so: start the paragraph with another word
+       ("Evidence: …") if it states no criterion, or give it its own line;
      - a code fence inside an imported issue's code block that is not closed by the marks that
        opened it;
      - an issue with no section whose text has the word "acceptance" anywhere: if it states no
        criteria, take the word out.
 
-     On 2027-01-01 this refused 15 of 136 open issues (#784).
+     On 2027-01-01 this refused 15 of 136 open issues: the ten listed in #784, and five with a
+     series mark, listed in #796. Those five were reworded the same day, which left the ten.
    - **Evidence, question and reason texts** need 10 visible characters: spaces, zero-width and
      other invisible characters do not count.
    - **Issues cited as holding work** (`split →`, `not in this PR →`, `remainder:`, and every `#N`
