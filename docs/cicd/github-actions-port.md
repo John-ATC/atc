@@ -441,8 +441,12 @@ workflow. Nothing checks that yet.
      `Completed: #N`) means this pull request finishes the issue; `part of #N` means the issue stays open, and only then may a criterion be
      `not in this PR`. Any other `#N` in the section fails, so `refs #1, #2` cannot hide the second
      issue, and so does a `refs` or `part of` elsewhere in the description that the section does
-     not repeat. With no reference the section must say `None`, which is refused beside a reference
-     and when the title or a commit message has one. A referenced number that is a pull
+     not repeat, or one in the title or a commit message. In those places every number of a list
+     ("refs #1, #2; #3") counts. A pushed message cannot be edited, so list its issue in the section,
+     as `part of` with `not in this PR →` lines when it is not finished here. If its number is no
+     issue of this repository (never filed, deleted or moved), the change needs a new branch without
+     that message. With no reference the section must say `None`, which is refused beside a
+     reference; any line that starts with that word says it. A referenced number that is a pull
      request has nothing to account for.
    - **Criteria** are the top-level list items (bullets, numbers or task-list items) that GitHub
      renders under a heading, or a bold or `Acceptance:` label, starting with "Acceptance". A
@@ -453,11 +457,21 @@ workflow. Nothing checks that yet.
      line `#N: no acceptance section — <what was checked>`. Only the issue's description counts, not
      its comments.
    - **Criteria that cannot be counted** fail the gate until the issue is edited so that each is a
-     top-level bullet under an `## Acceptance` heading: criteria numbered inside a paragraph
-     ("(1) …; (2) …"), several paragraphs and no list, a bold paragraph or another label's list
-     after a labelled section, and an issue with no section whose text has the word "acceptance"
-     anywhere. A labelled paragraph after a labelled section ("Why deferred: …") is taken to be
-     something else, not a criterion. On 2026-12-31 this refused 10 of 134 open issues (#784).
+     top-level bullet under an `## Acceptance` heading:
+     - the second mark of a series ("2.", "2)", "(b)", "ii.") in a paragraph, a bullet or a nested
+       item of the section, or in a label ("(b) Import: …"). The gate does not judge what the series
+       is, so a numbered note, and lettered choices or details of one criterion, are refused too:
+       leave the marks out;
+     - several paragraphs and no list;
+     - a bold paragraph or another label's list after a labelled section. Another labelled paragraph
+       there ("Why deferred: …") is taken to be something else, not a criterion, but one that starts
+       with "Acceptance" ("Acceptance evidence: …") counts as one more;
+     - a code fence inside an imported issue's code block that is not closed by the marks that
+       opened it;
+     - an issue with no section whose text has the word "acceptance" anywhere: if it states no
+       criteria, take the word out.
+
+     On 2027-01-01 this refused 15 of 136 open issues (#784).
    - **Evidence, question and reason texts** need 10 visible characters: spaces, zero-width and
      other invisible characters do not count.
    - **Issues cited as holding work** (`split →`, `not in this PR →`, `remainder:`, and every `#N`

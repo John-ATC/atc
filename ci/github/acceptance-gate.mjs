@@ -43,21 +43,27 @@ function visibleLines(html) {
 }
 
 /** The same entries for a code block's text, read as Markdown: an issue imported from the old
- * account keeps its whole original body, Acceptance section included, in one. */
+ * account keeps its whole original body, Acceptance section included, in one. Null when a fence in
+ * it is not closed by the marks that opened it: which lines are criteria is then a guess. */
 function markdownLines(text) {
-  let fenced = false;
+  let fenced = "", unpaired = false;
   const lines = text.split("\n").flatMap((raw) => {
-    if (/^\s*(?:```|~~~)/.test(raw)) { fenced = !fenced; return []; }
+    if (/^\s*(?:```|~~~)/.test(raw)) {
+      if (fenced && raw.trim() !== fenced) unpaired = true;
+      fenced = fenced ? "" : raw.match(/`+|~+/)[0];
+      return [];
+    }
     const [, indent, mark, rest] = raw.match(/^(\s*)(#{1,6}\s|[-*+]\s|\d+[.)]\s)?\s*(.*)$/);
     if (fenced || !rest) return [];
     const heading = mark?.[0] === "#" ? mark.trim().length : 0, item = Boolean(mark) && !heading;
     return { text: rest.replace(/^\*\*/, ""), item, depth: item ? (indent.length < 2 ? 1 : 2) : 0, heading, code: false, bold: rest.startsWith("**") };
   });
-  // A fence left open would hide everything after it.
-  return fenced ? markdownLines(text.replace(/^\s*(?:```|~~~).*$/gm, "")) : lines;
+  return fenced || unpaired ? null : lines;
 }
 
-const ENUMERATED = /(?<![\w.])1(?:\)|\.\s)[\s\S]*?(?<![\w.])2(?:\)|\.\s)/;
+// The second of a numbered or lettered series: "2. …", "(b) …", "ii) …". The first is not required,
+// because Markdown takes the one that starts a line for a list marker.
+const SECOND = /(?<![\w.])(?:2|b|ii)(?:\)|\.\s)/i;
 
 /** How many criteria an issue states: the top-level list items of its Acceptance sections, counted
  * on from one section to the next, those in code blocks last. A section that is one paragraph is
@@ -66,11 +72,16 @@ const ENUMERATED = /(?<![\w.])1(?:\)|\.\s)[\s\S]*?(?<![\w.])2(?:\)|\.\s)/;
 export function readCriteria(html) {
   const lines = visibleLines(html);
   let count = 0, unclear = "";
-  for (const part of [lines, ...lines.filter((line) => line.code).map((line) => markdownLines(line.text))]) {
+  for (const part of [lines, ...lines.filter((line) => line.code && /acceptance/i.test(line.text)).map((line) => markdownLines(line.text))]) {
+    if (!part) {
+      unclear = "a code fence inside its code block is not closed by the marks that opened it (close it)";
+      continue;
+    }
     // level: 0 outside a section, 1-6 under a heading, 7 under a label ("**Acceptance:** …").
-    let level = 0, items = 0, prose = [], otherLabel = false;
+    // said: the text checked for a series. It never changes the count.
+    let level = 0, items = 0, prose = [], said = [], otherLabel = false;
     const end = () => {
-      if (level && ENUMERATED.test(prose.join(" "))) unclear = "they are numbered inside a paragraph";
+      if (level && SECOND.test(said.join(" "))) unclear = 'a paragraph or bullet has a mark such as "2." or "(b)" in it, so it may state several (leave such marks out of a note, and of choices or details within one criterion)';
       else if (level && !items && prose.length > 1) unclear = "the section has several paragraphs and no list";
       if (level) count += items || Number(prose.length > 0);
       level = 0;
@@ -82,20 +93,24 @@ export function readCriteria(html) {
       if (!level) {
         if (!starts) continue;
         const rest = line.heading ? "" : line.text.replace(/^[^.:]*[.:]?\**:?\s*/, "");
-        [level, items, prose, otherLabel] = [line.heading || 7, 0, rest ? [rest] : [], false];
-      } else if (line.item && line.depth === 1) {
+        [level, items, prose, said, otherLabel] = [line.heading || 7, 0, rest ? [rest] : [], [rest], false];
+        continue;
+      }
+      const label = level === 7 && !line.depth && line.text.match(/^[^.:]{1,60}:/)?.[0];
+      said.push(label || line.text);
+      if (line.item && line.depth === 1) {
         items++;
         if (otherLabel) unclear = "another label follows them, and a list follows that";
       } else if (!line.depth) {
         // Under a label, a later "Why deferred: …" paragraph is not a criterion; other bold text may be one.
-        if (level === 7 && /^[^.:]{1,60}:/.test(line.text)) otherLabel = true;
+        if (label) otherLabel = true;
         else if (level === 7 && line.bold && !otherLabel) unclear = "a bold paragraph follows them, which may be one more or the end of them";
         else if (!otherLabel) prose.push(line.text);
       }
     }
     end();
   }
-  if (!count && lines.some((line) => /acceptance/i.test(line.text))) unclear = "its text mentions acceptance, but no Acceptance section states any";
+  if (!count && !unclear && lines.some((line) => /acceptance/i.test(line.text))) unclear = "its text mentions acceptance, but no Acceptance section states any (if it has none, take the word out of its text)";
   return { count, unclear };
 }
 
@@ -116,6 +131,9 @@ const CLOSING = /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:(?:[\w.-]
 // `Completed: #N` is the line .claude/agents/sweep-executor.md writes for an issue the change finishes.
 const REFERENCE = /\b(refs:?|part of:?|completed:|implements:?)\s*#(\d+)/gi;
 const INVISIBLE = /[\s\p{C}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+// Elsewhere "refs #1, #2" references both; the Issues section refuses that form.
+const REFERENCES = new RegExp(`${REFERENCE.source}(?:[^\\S\\n]*(?:(?:[,;&+/]|and\\b)\\s*)*#\\d+)*`, "gi");
+const referenced = (text) => [...text.matchAll(REFERENCES)].flatMap(([list]) => [...list.matchAll(/#(\d+)/g)].map((m) => Number(m[1])));
 const REMAINDER = /\bremainder: #(\d+)/gi;
 const DISPOSITION = /^#(\d+)(?:\.(\d+))?: (?:(met|question|no acceptance section) (?:—|–|--?) (.+)|(split|not in this PR) (?:→|->) (#\d.*))$/i;
 const numbers = (text) => [...text.matchAll(/(?<![\w/-])#(\d+)/g)].map((m) => Number(m[1]));
@@ -199,13 +217,17 @@ export async function check({ api, repo, number, token }) {
     if (stray) problems.push(`The Issues section names ${stray[0]} without \`refs\` or \`part of\` in front of it. Write one for each issue; an issue named only for context belongs in another section.`);
   }
   const none = issues.some((line) => /^none\b/i.test(line.text));
-  if (none && partial.size) problems.push("The Issues section says `None` and references an issue: remove one of them.");
-  for (const [where, text] of none ? texts.filter(([where]) => where !== "The description") : []) {
-    for (const [, , n] of text.matchAll(REFERENCE)) problems.push(`The Issues section says \`None\`, but ${where[0].toLowerCase()}${where.slice(1)} references #${n}: reference it in the section.`);
+  if (none && partial.size) problems.push('The Issues section says `None` and references an issue: remove one of them. Any line that starts with the word "None" says so: reword one that means something else.');
+  for (const [where, text] of texts.filter(([where]) => where !== "The description")) {
+    for (const n of referenced(text)) {
+      if (!partial.has(n)) problems.push(`${where} references #${n}, but the Issues section does not. ${await issue(n)
+        ? `List it there with a line for each of its criteria: as \`part of #${n}\`, with \`not in this PR → #M\` lines, when it is not finished here.`
+        : "It is no issue of this repository: take it out of the title, or move the change to a new branch whose commit messages do not reference it."}`);
+    }
   }
   if (!partial.size && !none) problems.push('The "## Issues" section must reference an issue (`refs #N`, `part of #N`) or say `None`.');
-  for (const [, , n] of lines.filter((line) => !line.code && !issues.includes(line)).flatMap((line) => [...line.text.matchAll(REFERENCE)])) {
-    if (!partial.has(Number(n))) problems.push(`#${n} is referenced outside the Issues section only: list it there too.`);
+  for (const n of lines.filter((line) => !line.code && !issues.includes(line)).flatMap((line) => referenced(line.text))) {
+    if (!partial.has(n)) problems.push(`#${n} is referenced outside the Issues section only: list it there too.`);
   }
 
   for (const [n, part] of partial) {
