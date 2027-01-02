@@ -16,7 +16,7 @@ const root = path.resolve(import.meta.dirname, "../..");
 const fixtures = JSON.parse(readFileSync(path.join(import.meta.dirname, "acceptance-gate-fixtures.json"), "utf8"));
 
 // --- what counts as a criterion: one missed here is a criterion nobody is asked about -----------
-const SERIES = 'a paragraph or bullet has a mark such as "2." or "(b)" in it, so it may state several (leave such marks out of a note, and of choices or details within one criterion)';
+const SERIES = 'a paragraph or bullet has a mark such as "2." or "(b)" in it, so it may state several (leave such marks out of a note, and of choices or details within one criterion; code samples and tables in the section are checked too)';
 const LABEL = "another label follows them, and a list follows that";
 const BOLD = "a bold paragraph follows them, which may be one more or the end of them";
 const FENCE = "a code fence inside its code block is not closed by the marks that opened it (close it)";
@@ -66,6 +66,7 @@ assert.deepEqual(Object.fromEntries(Object.entries(fixtures).map(([name, { html 
 });
 assert.equal(read(null), 0, "an issue with no body");
 assert.equal(read(fixtures.list.html + fixtures.inline.html), 4, "a second section is counted on from the first");
+for (const sample of ["<pre>merge(a, b)</pre>", "<table><tbody><tr><td>merge(a, b)</td></tr></tbody></table>"]) assert.equal(read(`<h2>Acceptance</h2><ul><li>a</li></ul>${sample}`), SERIES, "the message says that code samples and tables are checked");
 assert.equal(read("<h2>Acceptance</h2><p>I. the export opens; II. the import works</p>"), SERIES, "Roman numerals and capitals are a series too");
 
 // An imported issue's code block, read as Markdown.
@@ -97,6 +98,7 @@ const neverLooser = (name, html, before) => {
 for (const [name, before] of Object.entries(earlier)) neverLooser(name, fixtures[name].html, before);
 for (const [name, between] of AFTER_LIST) neverLooser(name, imported("**Acceptance:**", "- a", "- b", ...between, "(1) c; (2) d"), REFUSED);
 neverLooser("a sentence that starts with Notes", "<h2>Acceptance</h2><ul><li>a</li></ul><p>Notes can be (1) created offline and (2) synced later.</p>", REFUSED);
+neverLooser("numbered evidence under a heading", "<h2>Acceptance</h2><ul><li>a</li></ul><p>Acceptance evidence: (1) the export opens; (2) the import works.</p>", REFUSED);
 neverLooser("evidence and no list", "<p><strong>Acceptance:</strong> the export opens.</p><p><strong>Acceptance evidence:</strong> the run.</p>", 2);
 
 // --- the gate, as the job runs it, against a recorded API ----------------------------------------
@@ -172,6 +174,16 @@ try {
   // What no line accounts for, and lines that account for nothing.
   await refuses("a skipped criterion", /^#10\.2 has no line/, body(["refs #10", ...met(10, 1, 3)]));
   await refuses("a line inside a comment or a code block", /^#769\.2 has no line/, fixtures.pull.html, { more: { 770: issue(fixtures.list.html), 769: issue(TWO), 751: issue(""), 752: issue("") } });
+  // An evidence paragraph after a labelled list counts as one more: the message says so, and its remedy works.
+  const evidence = (html) => ({ more: { 60: issue(html) } });
+  await refuses("an evidence paragraph nobody answered", /^#60\.3 has no line in the Issues section \(#60 states 3 criteria\)\. It is the paragraph after the list .+starts with another word \("Evidence: …"\).+give it its own line\.$/, body(["refs #60", ...met(60, 1, 2)]), evidence(fixtures.evidence.html));
+  await passes("its own line", body(["refs #60", ...met(60, 1, 2, 3)]), evidence(fixtures.evidence.html));
+  await passes("the paragraph starting with another word", body(["refs #60", ...met(60, 1, 2)]), evidence(fixtures.evidence.html.replace("Acceptance evidence:", "Evidence:")));
+  await refuses("a bullet before that paragraph, without its hint", /^#60\.2 has no line in the Issues section \(#60 states 3 criteria\)\.$/, body(["refs #60", ...met(60, 1, 3)]), evidence(fixtures.evidence.html));
+  // U+2028 crashes the reading of a code block as Markdown, so a block without the word "acceptance" is not read so.
+  const separator = evidence(TWO + "<pre>x\u2028y</pre>");
+  await passes("a code block with a line separator", body(["refs #60", ...met(60, 1, 2)]), separator);
+  await refuses("a second criterion beside that code block", /^#60\.2 has no line/, body(["refs #60", ...met(60, 1)]), separator);
   await refuses("an invented criterion", /^#10\.4 is not a criterion of #10, which states 3/, body(["refs #10", ...met(10, 1, 2, 3, 4)]));
   await refuses("criterion zero", /^#10\.0 is not a criterion/, body(["refs #10", ...met(10, 0, 1, 2, 3)]));
   await refuses("a criterion answered twice", /^#10\.1 has more than one line/, body(["refs #10", ...met(10, 1, 1, 2, 3)]));
@@ -218,12 +230,15 @@ try {
     for (const text of ["refs #10", "Part of #10", "Completed: #10", "Refs: #10"]) {
       await refuses(`"${text}" in a commit ${beside}`, /^Commit cccccccc references #10, but the Issues section does not\. List it there/, body(lines), { messages: ["Quiet", `Subject\n\n${text}`] });
     }
+    await refuses(`a pull request in the title ${beside}`, /^The title references #50, but the Issues section does not\. List it there as `refs #50`: it is a pull request, which has no criteria to give lines for\.$/, body(lines), { title: "Follow up on the gate (refs #50)" });
+    await refuses(`a pull request in a commit ${beside}`, /^Commit cccccccc references #50, .+it is a pull request, which has no criteria to give lines for\.$/, body(lines), { messages: ["Subject\n\nrefs #50"] });
     await refuses(`a number that is no issue in a commit ${beside}`, /^Commit cccccccc references #99, .+It is no issue of this repository: .+new branch/, body(lines), { messages: ["Subject\n\npart of #99"] });
     await refuses(`an issue moved to another repository in a commit ${beside}`, /^Commit cccccccc references #97, .+It is no issue of this repository/, body(lines), { more: { 97: 301 }, messages: ["Subject\n\nrefs #97"] });
   }
   for (const list of ["#30, #10", "#30; #10", "#30 and #10", "#30,\n#10", "#30 #10"]) {
     await refuses(`a second issue in a commit's list (${JSON.stringify(list)})`, /^Commit cccccccc references #10/, body(["refs #30", ...met(30, 1, 2, 3)]), { messages: [`Subject\n\nrefs ${list}`] });
   }
+  await passes("the remedy for a pull request", body(["refs #50"]), { messages: ["Subject\n\nrefs #50"] });
   await passes("the remedy that message names", body(["part of #10", ...[1, 2, 3].map((k) => `#10.${k}: not in this PR → #10`)]), { messages: ["Subject\n\nrefs #10"] });
   await refuses("a second issue in a list outside the section", /^#10 is referenced outside the Issues section only/, `<p>This is part of #30, #10.</p>${body(["refs #30", ...met(30, 1, 2, 3)])}`);
   await refuses("None and \"Implements\" in the description", /^#10 is referenced outside the Issues section only/, `<p>Implements #10.</p>${body(["None"])}`);

@@ -68,10 +68,12 @@ const SECOND = /(?<![\w.])(?:2|b|ii)(?:\)|\.\s)/i;
 /** How many criteria an issue states: the top-level list items of its Acceptance sections, counted
  * on from one section to the next, those in code blocks last. A section that is one paragraph is
  * one criterion. `unclear` says why the count cannot be trusted: a criterion missed here is one
- * nobody is asked about, so the gate refuses rather than guess. */
+ * nobody is asked about, so the gate refuses rather than guess. `trailing` holds the numbers of
+ * those that are an "Acceptance …: …" paragraph after a labelled list, for the message only. */
 export function readCriteria(html) {
   const lines = visibleLines(html);
   let count = 0, unclear = "";
+  const trailing = [];
   for (const part of [lines, ...lines.filter((line) => line.code && /acceptance/i.test(line.text)).map((line) => markdownLines(line.text))]) {
     if (!part) {
       unclear = "a code fence inside its code block is not closed by the marks that opened it (close it)";
@@ -79,11 +81,13 @@ export function readCriteria(html) {
     }
     // level: 0 outside a section, 1-6 under a heading, 7 under a label ("**Acceptance:** …").
     // said: the text checked for a series. It never changes the count.
-    let level = 0, items = 0, prose = [], said = [], otherLabel = false;
+    let level = 0, items = 0, prose = [], said = [], otherLabel = false, labelledList = false;
     const end = () => {
-      if (level && SECOND.test(said.join(" "))) unclear = 'a paragraph or bullet has a mark such as "2." or "(b)" in it, so it may state several (leave such marks out of a note, and of choices or details within one criterion)';
+      if (level && SECOND.test(said.join(" "))) unclear = 'a paragraph or bullet has a mark such as "2." or "(b)" in it, so it may state several (leave such marks out of a note, and of choices or details within one criterion; code samples and tables in the section are checked too)';
       else if (level && !items && prose.length > 1) unclear = "the section has several paragraphs and no list";
       if (level) count += items || Number(prose.length > 0);
+      if (level === 7 && items) labelledList = true;
+      else if (level === 7 && labelledList && prose.length) trailing.push(count);
       level = 0;
     };
     for (const line of part) {
@@ -111,7 +115,7 @@ export function readCriteria(html) {
     end();
   }
   if (!count && !unclear && lines.some((line) => /acceptance/i.test(line.text))) unclear = "its text mentions acceptance, but no Acceptance section states any (if it has none, take the word out of its text)";
-  return { count, unclear };
+  return { count, unclear, trailing };
 }
 
 function section(lines, title) {
@@ -220,8 +224,11 @@ export async function check({ api, repo, number, token }) {
   if (none && partial.size) problems.push('The Issues section says `None` and references an issue: remove one of them. Any line that starts with the word "None" says so: reword one that means something else.');
   for (const [where, text] of texts.filter(([where]) => where !== "The description")) {
     for (const n of referenced(text)) {
-      if (!partial.has(n)) problems.push(`${where} references #${n}, but the Issues section does not. ${await issue(n)
-        ? `List it there with a line for each of its criteria: as \`part of #${n}\`, with \`not in this PR → #M\` lines, when it is not finished here.`
+      if (partial.has(n)) continue;
+      const found = await issue(n);
+      problems.push(`${where} references #${n}, but the Issues section does not. ${found?.pull_request
+        ? `List it there as \`refs #${n}\`: it is a pull request, which has no criteria to give lines for.`
+        : found ? `List it there with a line for each of its criteria: as \`part of #${n}\`, with \`not in this PR → #M\` lines, when it is not finished here.`
         : "It is no issue of this repository: take it out of the title, or move the change to a new branch whose commit messages do not reference it."}`);
     }
   }
@@ -233,7 +240,7 @@ export async function check({ api, repo, number, token }) {
   for (const [n, part] of partial) {
     const found = await issue(n);
     if (!found) { problems.push(`The Issues section references #${n}, which does not exist.`); continue; }
-    const { count, unclear } = found.pull_request ? { count: 0, unclear: "" } : readCriteria(found.body_html);
+    const { count, unclear, trailing } = found.pull_request ? { count: 0, unclear: "", trailing: [] } : readCriteria(found.body_html);
     if (unclear) {
       problems.push(`The acceptance criteria of #${n} cannot be counted: ${unclear}. Edit that issue so that each criterion is a top-level bullet under a "## Acceptance" heading, then re-run this job.`);
       continue;
@@ -246,7 +253,9 @@ export async function check({ api, repo, number, token }) {
     }
     for (let k = 1; k <= count; k++) {
       const line = given.get(`${n}.${k}`);
-      if (!line) problems.push(`#${n}.${k} has no line in the Issues section (#${n} states ${count} criteria).`);
+      if (!line) problems.push(`#${n}.${k} has no line in the Issues section (#${n} states ${count} criteria).${trailing.includes(k)
+        ? ` It is the paragraph after the list that starts with "Acceptance" (such as "Acceptance evidence: …"), which counts as one. If it states no criterion, edit that issue so that the paragraph starts with another word ("Evidence: …"), then re-run this job; if it does, give it its own line.`
+        : ""}`);
       else if (line.word === "not in this pr" && !part) problems.push(`#${n}.${k} is "not in this PR", but #${n} is referenced as finished: write \`part of #${n}\`, or split the criterion to its own issue.`);
     }
     for (const line of given.values()) {
